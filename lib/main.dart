@@ -27,7 +27,8 @@ Future<void> main() async {
   }
 
   // Ads (nécessite google_mobile_ads dans pubspec.yaml).
-  await MobileAds.instance.initialize();
+  // Sans attendre : une pub lente ou en erreur ne doit jamais retarder (ni empêcher) le démarrage.
+  MobileAds.instance.initialize().then((_) {}, onError: (_) {});
 
   // Init des dépendances, puis on lance la vraie racine.
   final store = CookieStore();

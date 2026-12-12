@@ -109,6 +109,11 @@ class ProductCard extends StatelessWidget {
           const SizedBox(height: _gap),
 
           // ── Prix (16,00 TND) ──
+          if (p.priceLocked)
+            // Prix réservé aux comptes vérifiés : le backend renvoie 0 → ne pas l'afficher.
+            Text('Prix réservé',
+                style: AppTheme.body(size: 14, weight: FontWeight.w700, color: const Color(0xFF00A3C4)).copyWith(height: 1.1))
+          else
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 5, children: [
             Text.rich(TextSpan(
               text: '${_price(mn)}${p.isPriceRange ? '+' : ''} ',

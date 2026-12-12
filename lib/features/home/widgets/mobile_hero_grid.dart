@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,12 +10,49 @@ import 'package:palette_generator/palette_generator.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import '../../../data/api/api_client.dart';
 import '../../../data/storage/shared_preferences_provider.dart';
+import 'home_header.dart' show homeHeaderBottomColor;
 
 const _heroSlidesCacheKey = 'mobile_hero_slides';
 
-/// Couleur dominante (assombrie) de l'image du hero actuellement affichée.
-/// Le header l'écoute pour l'utiliser comme fond. `null` = pas d'image → le
-/// header retombe sur son dégradé orange de repli.
+// ═══════════════ Réglages rapides ═══════════════
+
+/// Marge à gauche / droite de la bannière (0 = pleine largeur).
+const _sideMargin = 12.0;
+
+/// Espace entre les onglets du header et le haut de la bannière.
+const _topGap = 6.0;
+
+/// Arrondi des coins de la bannière.
+const _radius = 14.0;
+
+/// Proportion largeur / hauteur des images de bannière.
+/// Mets la proportion réelle de tes visuels (ex. 1200×560 → 2.14) pour
+/// qu'ils ne soient pas recadrés.
+const _aspect = 2.14;
+
+/// Dégradé derrière la bannière, en fraction de la HAUTEUR DE LA BANNIÈRE
+/// (0 = son haut, 0.5 = son milieu, 1 = son bas) :
+///  • orange plein jusqu'à [_orangeSolid] ;
+///  • fondu orange → pêche pâle jusqu'à [_fadeEnd] (= la limite, au milieu) ;
+///  • puis pêche pâle → blanc jusqu'en bas.
+const _orangeSolid = 0.15;
+const _fadeEnd = 0.50;
+
+/// Teinte claire après le fondu (0 = orange, 1 = blanc pur).
+/// 0.90 ≈ pêche très pâle, comme la maquette.
+const _tintWhiteness = 0.90;
+
+/// Nuance de la COULEUR DE LA BANNIÈRE dans la tranche du bas.
+/// [_bannerTintStart] = début de la tranche (0.80 = les 20 % du bas).
+/// [_bannerTintWhiteness] = pâleur de la nuance (0 = couleur pure, 1 = blanc).
+/// [_bottomBleed] = petite zone sous la bannière où la nuance s'efface en blanc.
+const _bannerTintStart = 0.80;
+const _bannerTintWhiteness = 0.72;
+const _bottomBleed = 14.0;
+
+/// Couleur dominante de l'image du hero actuellement affichée.
+/// Le header l'utilise pour un léger reflet (couleurs chaudes uniquement).
+/// `null` = pas d'image.
 final heroColorProvider = StateProvider<Color?>((ref) => null);
 
 /// Chemin relatif — dioProvider porte déjà la base URL, qui inclut déjà `/api`
@@ -77,8 +115,7 @@ List<HeroSlide> _parseBanners(dynamic data) {
       ? decoded
       : (decoded is Map ? (decoded['results'] as List? ?? const []) : const []);
 
-  // On prend TOUTES les bannières actives (plus de filtre de zone), puis on
-  // les ordonne par zone (_zoneOrder) puis par position.
+  // Toutes les bannières actives, ordonnées par zone puis par position.
   final banners = list
       .whereType<Map>()
       .where((b) => b['is_active'] == true)
@@ -122,7 +159,6 @@ class MobileHeroGrid extends ConsumerStatefulWidget {
 }
 
 class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
-  static const _height = 180.0;
   static const _autoScrollInterval = Duration(milliseconds: 4500);
 
   late List<HeroSlide> _slides;
@@ -139,8 +175,7 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
   void initState() {
     super.initState();
 
-    // Peinture instantanée depuis le cache (0 flash au remontage) —
-    // équivalent de useState(() => JSON.parse(localStorage.getItem(...))).
+    // Peinture instantanée depuis le cache (0 flash au remontage).
     final prefs = ref.read(sharedPreferencesProvider);
     _slides = _decodeSlides(prefs.getString(_heroSlidesCacheKey));
 
@@ -164,8 +199,6 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
   }
 
   Color _pickHeaderColor(PaletteGenerator p) {
-    // Couleur vive/dominante brute (PAS d'assombrissement) — c'est le header
-    // qui l'éclaircit et gère le contraste du texte.
     return p.vibrantColor?.color ??
         p.lightVibrantColor?.color ??
         p.dominantColor?.color ??
@@ -188,7 +221,6 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     _computeColor(url);
   }
 
-  // Petit utilitaire : Color → "#AARRGGBB".
   String _hex(Color c) =>
       '#${c.value.toRadixString(16).padLeft(8, '0').toUpperCase()}';
 
@@ -196,15 +228,13 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     final token = ++_paletteToken;
     try {
       final palette = await PaletteGenerator.fromImageProvider(
-        // ✅ même cache que l'affichage → une seule descente réseau par image.
+        // même cache que l'affichage → une seule descente réseau par image.
         CachedNetworkImageProvider(url),
         size: const Size(140, 90), // downscale → rapide
         maximumColorCount: 12,
       );
       final color = _pickHeaderColor(palette);
-
-      // 🔎 DEBUG : couleur extraite de l'image du hero (retire-le en prod).
-      debugPrint('HERO COLOR = ${_hex(color)}  ←  $url');
+      if (kDebugMode) debugPrint('HERO COLOR = ${_hex(color)}  ←  $url');
 
       _colorCache[url] = color;
       if (!mounted || token != _paletteToken) return;
@@ -221,8 +251,6 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
       final res = await dio.get(_bannersPath);
       if (!mounted) return;
 
-      // res.data peut être une List/Map (dio décode) OU une String (dio ne
-      // décode pas) — _parseBanners gère les deux cas.
       final slides = _parseBanners(res.data);
 
       setState(() {
@@ -240,7 +268,7 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
       if (_controller.hasClients) {
         _controller.jumpToPage(0);
       }
-      _restartAutoScroll();
+      _startAutoScroll();
     } catch (_) {
       // silencieux, comme le .catch(() => {}) côté web
     }
@@ -260,8 +288,6 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     });
   }
 
-  void _restartAutoScroll() => _startAutoScroll();
-
   void _goToSlide(int idx) {
     _controller.animateToPage(
       idx,
@@ -275,83 +301,157 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     if (link.startsWith('http://') || link.startsWith('https://')) {
       await launchUrlString(link, mode: LaunchMode.externalApplication);
     } else {
-      // route interne de l'app (équivalent navigate(l) côté web)
       if (mounted) context.push(link);
     }
+  }
+
+  /// Dégradé derrière la bannière :
+  /// orange plein → fondu → pêche pâle → nuance de la bannière (20 % du bas)
+  /// → blanc sous la bannière. La nuance suit le carrousel en fondu.
+  Widget _backdrop(double cardH, Color? bannerColor) {
+    final orange = homeHeaderBottomColor();
+    final peach = Color.lerp(orange, Colors.white, _tintWhiteness)!;
+    final target = bannerColor == null
+        ? peach
+        : Color.lerp(bannerColor, Colors.white, _bannerTintWhiteness)!;
+
+    final total = _topGap + cardH + _bottomBleed;
+    double at(double f) => ((_topGap + cardH * f) / total).clamp(0.0, 1.0);
+    final solidEnd = at(_orangeSolid);
+    final fadeEnd = at(_fadeEnd).clamp(solidEnd, 1.0);
+    final tintStart = at(_bannerTintStart).clamp(fadeEnd, 1.0);
+    final tintFull = at((_bannerTintStart + 1) / 2).clamp(tintStart, 1.0);
+    final cardEnd = at(1.0).clamp(tintFull, 1.0);
+
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: target),
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeOut,
+      builder: (_, c, __) {
+        final tint = c ?? target;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              // finit en blanc → aucune ligne avec la section suivante
+              colors: [orange, orange, peach, peach, tint, tint, Colors.white],
+              stops: [0, solidEnd, fadeEnd, tintStart, tintFull, cardEnd, 1],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     if (_slides.isEmpty) return const SizedBox.shrink();
 
-    return SizedBox(
-      height: _height,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Listener(
-            onPointerDown: (_) => setState(() => _paused = true),
-            onPointerUp: (_) => setState(() => _paused = false),
-            onPointerCancel: (_) => setState(() => _paused = false),
-            child: PageView.builder(
-              controller: _controller,
-              itemCount: _slides.length,
-              onPageChanged: (idx) {
-                setState(() => _i = idx);
-                _publishCurrentColor(); // → met à jour la couleur du header
-              },
-              itemBuilder: (_, k) {
-                final s = _slides[k];
-                // ✅ image en cache + décodée en petit + fondu doux.
-                final img = CachedNetworkImage(
-                  imageUrl: s.url,
-                  width: double.infinity,
-                  height: _height,
-                  fit: BoxFit.cover,
-                  memCacheHeight: 360,
-                  fadeInDuration: const Duration(milliseconds: 200),
-                  placeholder: (_, __) =>
-                      const ColoredBox(color: Color(0xFFF1F3F5)),
-                  errorWidget: (_, __, ___) =>
-                      const ColoredBox(color: Color(0xFFF1F3F5)),
-                );
-                return GestureDetector(
-                  onTap: s.link.isNotEmpty ? () => _openLink(s.link) : null,
-                  child: img,
-                );
-              },
-            ),
-          ),
+    return LayoutBuilder(builder: (context, c) {
+      final bannerColor = ref.watch(heroColorProvider);
+      final cardW = c.maxWidth - _sideMargin * 2;
+      final cardH = cardW / _aspect;
+      final dpr = MediaQuery.devicePixelRatioOf(context);
 
-          if (_slides.length > 1)
+      return SizedBox(
+        height: _topGap + cardH + _bottomBleed,
+        child: Stack(
+          children: [
+            // Fond : orange du header derrière le haut de la bannière, puis
+            // fondu vers une teinte pêche très pâle (pas un blanc sec).
+            Positioned.fill(child: _backdrop(cardH, bannerColor)),
+
+            // Bannière : marges latérales + coins arrondis + ombre douce.
             Positioned(
-              bottom: 10,
-              left: 0,
-              right: 0,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(_slides.length, (k) {
-                  final active = k == _i;
-                  return GestureDetector(
-                    onTap: () => _goToSlide(k),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 250),
-                      margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                      width: active ? 16 : 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: active
-                            ? Colors.white
-                            : Colors.white.withOpacity(0.7),
-                        borderRadius: BorderRadius.circular(3),
+              top: _topGap,
+              left: _sideMargin,
+              right: _sideMargin,
+              height: cardH,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(_radius),
+                  boxShadow: const [
+                    BoxShadow(
+                        color: Color(0x1F000000),
+                        blurRadius: 12,
+                        offset: Offset(0, 4)),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(_radius),
+                  child: Stack(
+                    children: [
+                      Listener(
+                        onPointerDown: (_) => _paused = true,
+                        onPointerUp: (_) => _paused = false,
+                        onPointerCancel: (_) => _paused = false,
+                        child: PageView.builder(
+                          controller: _controller,
+                          itemCount: _slides.length,
+                          onPageChanged: (idx) {
+                            setState(() => _i = idx);
+                            _publishCurrentColor();
+                          },
+                          itemBuilder: (_, k) {
+                            final s = _slides[k];
+                            return GestureDetector(
+                              onTap: s.link.isNotEmpty
+                                  ? () => _openLink(s.link)
+                                  : null,
+                              child: CachedNetworkImage(
+                                imageUrl: s.url,
+                                width: cardW,
+                                height: cardH,
+                                fit: BoxFit.cover,
+                                memCacheHeight: (cardH * dpr).round(),
+                                fadeInDuration:
+                                    const Duration(milliseconds: 200),
+                                placeholder: (_, __) => const ColoredBox(
+                                    color: Color(0xFFF1F3F5)),
+                                errorWidget: (_, __, ___) => const ColoredBox(
+                                    color: Color(0xFFF1F3F5)),
+                              ),
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  );
-                }),
+                      if (_slides.length > 1)
+                        Positioned(
+                          bottom: 8,
+                          left: 0,
+                          right: 0,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: List.generate(_slides.length, (k) {
+                              final active = k == _i;
+                              return GestureDetector(
+                                onTap: () => _goToSlide(k),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 250),
+                                  margin: const EdgeInsets.symmetric(
+                                      horizontal: 2.5),
+                                  width: active ? 16 : 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: active
+                                        ? Colors.white
+                                        : Colors.white.withOpacity(0.7),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
-        ],
-      ),
-    );
+          ],
+        ),
+      );
+    });
   }
 }

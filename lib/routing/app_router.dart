@@ -37,6 +37,12 @@ import '../features/boutiques/boutiques_suivies_screen.dart';
 import '../features/orders/commandes_screen.dart';
 import '../features/assistance/assistance_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/settings/notification_prefs_screen.dart';
+import '../features/addresses/addresses_screen.dart';
+import '../features/orders/submit_review_screen.dart';
+import '../features/auth/pending_screen.dart';
+import '../features/supplier/supplier_plan_screen.dart';
+import '../features/trending/trending_screen.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -64,11 +70,13 @@ class _RouterNotifier extends ChangeNotifier {
         loc.startsWith('/checkout') || // /checkout + /checkout/paiement
         loc.startsWith('/commande/') || // /commande/confirmation
         loc == '/favoris' ||
+        loc == '/adresses' ||
+        loc == '/avis' ||
         loc == '/historique' ||
         loc == '/boutiques-suivies' ||
         loc == '/commandes' ||
         loc == '/assistance' ||
-        loc == '/parametres';
+        loc.startsWith('/parametres');
 
     if (!loggedIn) return protected ? '/login' : null;
 
@@ -135,6 +143,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           imageUrl: s.uri.queryParameters['url'],
         ),
       ),
+      // Best Sellers plein écran (titre de la section sur l'accueil).
+      GoRoute(path: '/tendances', builder: (_, __) => const TrendingScreen()),
       GoRoute(path: '/produit/:id', builder: (_, s) => ProductScreen(id: s.pathParameters['id']!)),
       // Vitrine publique fournisseur (par slug).
       GoRoute(path: '/fournisseur/:slug', builder: (_, s) => SupplierProfileScreen(slug: s.pathParameters['slug']!)),
@@ -184,11 +194,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/commande/:id/confirmation',
         builder: (_, s) => OrderConfirmationScreen(orderId: s.pathParameters['id']),
       ),
-      GoRoute(path: '/dashboard/addresses', builder: (_, __) => const _Stub('Mes adresses')),
+      GoRoute(path: '/dashboard/addresses', builder: (_, __) => const AddressesScreen()),
+      GoRoute(path: '/adresses', builder: (_, __) => const AddressesScreen()),
+      GoRoute(
+        path: '/avis',
+        builder: (_, s) => SubmitReviewScreen(item: s.extra is Map ? Map<String, dynamic>.from(s.extra as Map) : null),
+      ),
 
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
       GoRoute(path: '/signup', builder: (_, __) => const SignupScreen()),
-      GoRoute(path: '/pending', builder: (_, __) => const _Stub('Compte en attente')),
+      GoRoute(path: '/pending', builder: (_, __) => const PendingScreen()),
 
       // ── Commandes acheteur (?tab=pending|in_production|shipped|delivered|review) ──
       GoRoute(
@@ -199,6 +214,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       // ── Assistance (chat centre d'aide) & paramètres ──
       GoRoute(path: '/assistance', builder: (_, __) => const AssistanceScreen()),
       GoRoute(path: '/parametres', builder: (_, __) => const SettingsScreen()),
+      GoRoute(path: '/parametres/notifications', builder: (_, __) => const NotificationPrefsScreen()),
 
       // ── Mon activité ──
       GoRoute(path: '/favoris', builder: (_, __) => const FavorisScreen()),
@@ -226,7 +242,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/supplier/products/:id/edit',
         builder: (_, s) => SupplierProductFormScreen(productId: s.pathParameters['id']),
       ),
-      GoRoute(path: '/supplier/plan', builder: (_, __) => const _Stub('Choisir un plan')),
+      GoRoute(path: '/supplier/plan', builder: (_, __) => const SupplierPlanScreen()),
     ],
   );
 });

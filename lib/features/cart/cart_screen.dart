@@ -1,11 +1,15 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lottie/lottie.dart';
 import '../../core/theme.dart';
+import '../../data/api/products_api.dart' show recommendedProvider;
 import '../../data/models/cart.dart';
 import '../../state/auth_provider.dart';
 import '../../state/cart_provider.dart';
+import '../../widgets/product_card.dart';
 import '../checkout/checkout_screen.dart' show CheckoutLine;
 
 const _orange = Color(0xFFFF7A00);
@@ -16,6 +20,12 @@ const _line = Color(0xFFEDEDED);
 const _soft = Color(0xFFFFF0E8);
 const _green = Color(0xFF05C46B);
 const _red = Color(0xFFDC2626);
+const _bg = Color(0xFFF4F5F7);
+
+/// Animation du panier vide (même fichier que le web : « Add to basket.json »).
+/// ⚠️ À copier dans assets/lottie/ SANS espaces dans le nom, et à déclarer
+/// dans pubspec.yaml (tes Lottie y sont listés un par un).
+const _basketLottie = 'assets/lottie/add_to_basket.json';
 
 String _fmt(num n) {
   final s = n.toStringAsFixed(2);
@@ -69,14 +79,25 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final auth = ref.watch(authProvider).valueOrNull;
     final cart = ref.watch(cartProvider);
 
+    // Invité → même écran que le web (animation + Se connecter / Créer un compte).
     if (auth == null || !auth.isAuthenticated) {
-      return _prompt(Icons.lock_outline, 'Connectez-vous', 'pour voir votre panier', 'Se connecter', () => context.go('/login'));
+      return _EmptyCart(
+        isGuest: true,
+        onLogin: () => context.push('/login'),
+        onSignup: () => context.push('/signup'),
+        onDiscover: () => context.go('/'),
+      );
     }
     if (cart.loading && cart.items.isEmpty) {
-      return const Scaffold(backgroundColor: Color(0xFFF4F5F7), body: Center(child: CircularProgressIndicator(color: _orange)));
+      return const Scaffold(backgroundColor: _bg, body: Center(child: CircularProgressIndicator(color: _orange)));
     }
     if (cart.items.isEmpty) {
-      return _prompt(Icons.shopping_cart_outlined, 'Panier vide', 'Ajoutez des produits pour commander', 'Découvrir les produits', () => context.go('/'));
+      return _EmptyCart(
+        isGuest: false,
+        onLogin: () => context.push('/login'),
+        onSignup: () => context.push('/signup'),
+        onDiscover: () => context.go('/'),
+      );
     }
 
     _syncSelection(cart.items);
@@ -98,7 +119,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final allSelected = _selected.length == cart.items.length;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F5F7),
+      backgroundColor: _bg,
       body: SafeArea(
         bottom: false,
         child: Column(children: [
@@ -318,7 +339,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.5),
               child: GestureDetector(
-                onTap: selCount == 0 ? null : () => _goToCheckout(items), // ⭐ vers le récapitulatif
+                onTap: selCount == 0 ? null : () => _goToCheckout(items),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                   decoration: BoxDecoration(color: selCount == 0 ? const Color(0xFFDDDDDD) : _orange, borderRadius: BorderRadius.circular(26)),
@@ -360,30 +381,174 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               child: Text('Vider', style: AppTheme.body(weight: FontWeight.w600, color: _red))),
         ],
       ));
+}
 
-  Widget _prompt(IconData icon, String title, String sub, String cta, VoidCallback onTap) => Scaffold(
-        backgroundColor: const Color(0xFFF4F5F7),
-        body: Center(
-          // Scroll si l'écran est trop bas (paysage, clavier, grande police).
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 96, height: 96,
-                decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(26)),
-                child: Icon(icon, size: 42, color: _orange)),
-              const SizedBox(height: 18),
-              Text(title, textAlign: TextAlign.center,
-                  style: AppTheme.body(size: 18, weight: FontWeight.w700, color: _ink)),
-              const SizedBox(height: 6),
-              Text(sub, textAlign: TextAlign.center, style: AppTheme.body(size: 13, color: _faint)),
-              const SizedBox(height: 22),
-              GestureDetector(onTap: onTap, child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-                decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(28)),
-                child: Text(cta, textAlign: TextAlign.center,
-                    style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: Colors.white)))),
-            ]),
+// ═══════════════════════ Panier vide (comme le web) ═══════════════════════
+/// • Invité : animation, « Votre panier est vide », message de connexion,
+///   boutons « Se connecter » + « Créer un compte ».
+/// • Connecté sans article : même écran avec « Découvrir les produits ».
+/// • En dessous : « Vous aimerez aussi » — même provider que l'accueil
+///   (recommendedProvider), donc affichage instantané si l'accueil est chargé.
+class _EmptyCart extends ConsumerWidget {
+  final bool isGuest;
+  final VoidCallback onLogin;
+  final VoidCallback onSignup;
+  final VoidCallback onDiscover;
+  const _EmptyCart({
+    required this.isGuest,
+    required this.onLogin,
+    required this.onSignup,
+    required this.onDiscover,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reco = ref.watch(recommendedProvider);
+    final products = reco.valueOrNull ?? const [];
+
+    return Scaffold(
+      backgroundColor: _bg,
+      body: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          // Barre titre
+          Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(bottom: BorderSide(color: _line)),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Text('Panier', style: AppTheme.body(size: 20, weight: FontWeight.w600, color: _ink)),
           ),
-        ),
-      );
+          Expanded(
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    border: Border(bottom: BorderSide(color: _line)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 28),
+                  child: Column(children: [
+                    // Animation Lottie du panier
+                    SizedBox(
+                      width: 160,
+                      height: 160,
+                      child: Lottie.asset(
+                        _basketLottie,
+                        repeat: true,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => Container(
+                          margin: const EdgeInsets.all(32),
+                          decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(26)),
+                          child: const Icon(Icons.shopping_cart_outlined, size: 42, color: _orange),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text('Votre panier est vide',
+                        textAlign: TextAlign.center,
+                        style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink)),
+                    const SizedBox(height: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 300),
+                      child: Text(
+                        isGuest
+                            ? 'Connectez-vous pour retrouver les articles enregistrés sur votre compte.'
+                            : 'Parcourez les offres de nos fournisseurs et ajoutez vos premiers articles.',
+                        textAlign: TextAlign.center,
+                        style: AppTheme.body(size: 13, color: _mute).copyWith(height: 1.5),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 340),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: isGuest
+                            ? [
+                                _PillButton(label: 'Se connecter', onTap: onLogin),
+                                const SizedBox(height: 10),
+                                _PillButton(label: 'Créer un compte', onTap: onSignup, outline: true),
+                              ]
+                            : [
+                                _PillButton(label: 'Découvrir les produits', onTap: onDiscover),
+                              ],
+                      ),
+                    ),
+                  ]),
+                ),
+                ),
+
+                // ── « Vous aimerez aussi » ──
+                if (products.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
+                      child: Text('Vous aimerez aussi',
+                          style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                    sliver: SliverMasonryGrid.count(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childCount: products.length,
+                      itemBuilder: (_, i) => ProductCard(product: products[i]),
+                    ),
+                  ),
+                ] else if (reco.isLoading)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(child: CircularProgressIndicator(color: _orange)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Bouton pilule 48 px (plein orange ou contour gris), comme primaryBtn / outlineBtn du web.
+class _PillButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  final bool outline;
+  const _PillButton({required this.label, required this.onTap, this.outline = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 48,
+      child: outline
+          ? OutlinedButton(
+              onPressed: onTap,
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: _ink,
+                side: const BorderSide(color: Color(0xFFD1D5DB)),
+                shape: const StadiumBorder(),
+              ),
+              child: Text(label, style: AppTheme.body(size: 15, weight: FontWeight.w600, color: _ink)),
+            )
+          : ElevatedButton(
+              onPressed: onTap,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _orange,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: const StadiumBorder(),
+              ),
+              child: Text(label, style: AppTheme.body(size: 15, weight: FontWeight.w600, color: Colors.white)),
+            ),
+    );
+  }
 }

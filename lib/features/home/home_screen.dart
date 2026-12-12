@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import '../../core/theme.dart';
 import '../../data/api/products_api.dart';
 import '../../data/models/category.dart';
 import '../../data/models/product.dart';
@@ -12,6 +13,7 @@ import '../search/search_screen.dart' show SearchResultsView;
 import 'widgets/home_header.dart';
 import 'widgets/mobile_hero_grid.dart';
 import 'widgets/best_sellers.dart';
+import 'widgets/home_category_row.dart';
 
 /// Accueil : header FIXE + contenu qui glisse d'une catégorie à l'autre.
 ///
@@ -36,12 +38,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// Hauteur du header superposé (les contenus démarrent dessous).
   final _inset = ValueNotifier<double>(0);
+  bool _measured = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Estimation avant la 1re mesure : évite un saut du contenu au démarrage.
-    if (_inset.value == 0) _inset.value = MediaQuery.paddingOf(context).top + 102;
+    if (_inset.value == 0) _inset.value = MediaQuery.paddingOf(context).top + 138;
   }
 
   @override
@@ -109,7 +112,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             left: 0,
             right: 0,
             child: MeasureSize(
-              onChange: (size) => _inset.value = size.height,
+              // 1re mesure = valeur exacte ; ensuite on ne fait que GRANDIR :
+              // quand le logo se replie au scroll, le contenu ne saute pas.
+              onChange: (size) {
+                if (!_measured || size.height > _inset.value) _inset.value = size.height;
+                _measured = true;
+              },
               child: HomeHeader(
                 scrolled: _scrolledBy[currentKey] ?? false,
                 categories: categories,
@@ -307,12 +315,19 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         slivers: [
           const HeaderInsetSliver(),
           const SliverToBoxAdapter(child: MobileHeroGrid()),
+          // Catégories en UNE ligne qui défile horizontalement.
+          const SliverToBoxAdapter(child: HomeCategoryRow()),
           const SliverToBoxAdapter(child: BestSellers()),
-          const SliverToBoxAdapter(
-            child: SizedBox(height: 10, child: ColoredBox(color: Color(0xFFF5F6F7))),
+          // Fond blanc uni : plus de bande grise entre les sections.
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 22, 16, 0),
+              child: Text('Pour vous',
+                  style: AppTheme.body(size: 19, weight: FontWeight.w700, color: const Color(0xFF0F1419))),
+            ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
             sliver: SliverMasonryGrid.count(
               crossAxisCount: 2,
               crossAxisSpacing: 10,

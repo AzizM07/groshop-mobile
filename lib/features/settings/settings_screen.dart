@@ -184,9 +184,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   barrierDismissible: false,
                   builder: (_) => const _PasswordDialog(),
                 )),
-            _row(Icons.location_on_outlined, 'Adresses de livraison', onTap: () => showSoon(context, 'Adresses')),
+            _row(Icons.location_on_outlined, 'Adresses de livraison', onTap: () => context.push('/adresses')),
             _row(Icons.translate, 'Langue', value: langLabel, onTap: _pickLanguage),
-            _row(Icons.notifications_none, 'Notifications', onTap: () => showSoon(context, 'Notifications'), last: true),
+            _row(Icons.notifications_none, 'Notifications', onTap: () => context.push('/parametres/notifications'), last: true),
           ]),
 
           _group([
@@ -194,7 +194,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _row(Icons.work_outline, 'Devenir fournisseur', external: true,
                 onTap: () => openExternal(context, '/devenir-fournisseur')),
             _row(Icons.menu_book_outlined, 'Blog GROSHOP', external: true,
-                onTap: () => openExternal(context, '/blogs'), last: true),
+                onTap: () => openExternal(context, '/blogs')),
+            _row(Icons.description_outlined, 'Conditions générales', external: true,
+                onTap: () => openExternal(context, '/cgu')),
+            _row(Icons.privacy_tip_outlined, 'Confidentialité', external: true,
+                onTap: () => openExternal(context, '/confidentialite')),
+            _row(Icons.info_outline, 'À propos de GROSHOP', external: true,
+                onTap: () => openExternal(context, '/a-propos'), last: true),
           ]),
 
           if (user != null)

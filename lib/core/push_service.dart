@@ -12,6 +12,7 @@
 //   flutter pub add firebase_core firebase_messaging flutter_local_notifications
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -19,6 +20,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../firebase_options.dart'; // généré par `flutterfire configure`
 
@@ -64,7 +66,7 @@ class PushService {
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(),
       ),
-      onDidReceiveNotificationResponse: (r) => _open(r.payload),
+      onDidReceiveNotificationResponse: (r) => _openPayload(r.payload),
     );
     await _local
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
@@ -77,12 +79,12 @@ class PushService {
     FirebaseMessaging.onMessage.listen(_showForeground);
 
     // Tap sur une notification, app en arrière-plan
-    FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data['link']));
+    FirebaseMessaging.onMessageOpenedApp.listen(_openMessage);
 
     // Tap sur une notification, app complètement fermée
     final initial = await _fm.getInitialMessage();
     if (initial != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _open(initial.data['link']));
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openMessage(initial));
     }
 
     // Le token peut changer (réinstallation, nettoyage…) → on le renvoie
@@ -132,10 +134,30 @@ class PushService {
     }
   }
 
-  void _showForeground(RemoteMessage m) {
+  /// Télécharge l'image de la notification (Android : grande image « BigPicture »).
+  Future<String?> _downloadImage(String? url) async {
+    if (url == null || !url.startsWith('http')) return null;
+    try {
+      final r = await Dio().get<List<int>>(url,
+          options: Options(responseType: ResponseType.bytes, receiveTimeout: const Duration(seconds: 8)));
+      final bytes = r.data;
+      if (bytes == null || bytes.isEmpty) return null;
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/push_${url.hashCode}.jpg');
+      await f.writeAsBytes(Uint8List.fromList(bytes));
+      return f.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _showForeground(RemoteMessage m) async {
     final n = m.notification;
     if (n == null) return;
     if (Platform.isIOS) return; // iOS l'affiche déjà (presentation options)
+    final imgPath = await _downloadImage(n.android?.imageUrl);
+    // payload = « link|push_id » (le push_id sert à compter les ouvertures)
+    final payload = '${m.data['link'] ?? ''}|${m.data['push_id'] ?? ''}';
     _local.show(
       id: m.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
       title: n.title,
@@ -149,10 +171,70 @@ class PushService {
           priority: Priority.high,
           icon: '@mipmap/ic_launcher',
           color: const Color(0xFFFF7A00),
+          largeIcon: imgPath == null ? null : FilePathAndroidBitmap(imgPath),
+          styleInformation: imgPath == null
+              ? BigTextStyleInformation(n.body ?? '')
+              : BigPictureStyleInformation(
+                  FilePathAndroidBitmap(imgPath),
+                  contentTitle: n.title,
+                  summaryText: n.body,
+                  hideExpandedLargeIcon: true,
+                ),
         ),
       ),
-      payload: m.data['link'],
+      payload: payload,
     );
+  }
+
+  /// Tap sur un message FCM (arrière-plan / app fermée).
+  void _openMessage(RemoteMessage m) {
+    _trackOpened(m.data['push_id']);
+    _open(m.data['link']);
+  }
+
+  /// Tap sur une notification locale (app ouverte) : payload « link|push_id ».
+  void _openPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    final i = payload.lastIndexOf('|');
+    final link = i < 0 ? payload : payload.substring(0, i);
+    final pushId = i < 0 ? null : payload.substring(i + 1);
+    _trackOpened(pushId);
+    _open(link);
+  }
+
+  /// Dit au serveur que la notification a été ouverte (statistiques + relances).
+  Future<void> _trackOpened(String? pushId) async {
+    final d = _dio;
+    if (d == null || pushId == null || pushId.isEmpty) return;
+    try {
+      await d.post('/notifications/opened/', data: {'push_id': pushId});
+    } catch (_) {}
+  }
+
+  /// Adresses du SITE → écrans de l'app (les notifications envoyées depuis l'admin utilisent les liens web).
+  String _webToApp(String p) {
+    final q = p.indexOf('?');
+    final path = q < 0 ? p : p.substring(0, q);
+    final query = q < 0 ? '' : p.substring(q);
+    String? to;
+    if (path.startsWith('/medical/produit/')) {
+      to = path.replaceFirst('/medical', '');
+    } else if (path == '/dashboard/commandes') {
+      to = '/commandes';
+    } else if (path.startsWith('/dashboard/commandes/') && path.endsWith('/confirmation')) {
+      to = path.replaceFirst('/dashboard/commandes/', '/commande/');
+    } else if (path == '/dashboard/favoris') {
+      to = '/favoris';
+    } else if (path == '/dashboard/historique') {
+      to = '/historique';
+    } else if (path.startsWith('/dashboard/messages/')) {
+      to = path.replaceFirst('/dashboard', '');
+    } else if (path == '/dashboard/parametres') {
+      to = '/parametres';
+    } else if (path == '/dashboard/addresses') {
+      to = '/adresses';
+    }
+    return '${to ?? path}$query';
   }
 
   /// `link` peut être un chemin (« /produit/123 ») ou une URL complète
@@ -166,6 +248,7 @@ class PushService {
       path = uri.path.isEmpty ? '/' : uri.path;
       if (uri.hasQuery) path = '$path?${uri.query}';
     }
+    path = _webToApp(path);
     try {
       _router?.push(path);
     } catch (e) {

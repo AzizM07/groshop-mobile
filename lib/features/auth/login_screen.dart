@@ -1,14 +1,46 @@
+// lib/features/auth/login_screen.dart
+//
+// Connexion « email d'abord » — même parcours que la version web-mobile
+// (LoginPage.jsx → MobileLoginPage) :
+//   étape 1     : email → Continuer
+//   étape 2     : mot de passe (compte existant)
+//   étape 2 bis : aucun compte → proposer l'inscription
+
 import 'package:dio/dio.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
+
 import '../../core/config.dart';
 import '../../core/theme.dart';
 import '../../data/api/auth_api.dart';
 import '../../state/auth_provider.dart';
-import '../../pages/auth/_shared/social_buttons.dart';
-import '../../data/api/google_auth_helper.dart';
+import 'auth_widgets.dart';
+
+/// Vérifie si un compte existe pour cet email.
+/// true / false, ou null si l'endpoint n'existe pas ou échoue
+/// → on passe alors simplement à l'étape mot de passe (comme le web).
+Future<bool?> _checkEmailExists(String email) async {
+  try {
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 8),
+    ));
+    final res = await dio.post(
+      '${AppConfig.apiBaseUrl}/auth/check-email/',
+      data: {'email': email},
+    );
+    final data = res.data;
+    if (data is Map && data['exists'] is bool) return data['exists'] as bool;
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+enum _Step { email, password, newAccount }
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -19,20 +51,67 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _email = TextEditingController();
   final _pass = TextEditingController();
+  final _emailFocus = FocusNode();
+  final _passFocus = FocusNode();
+  late final _signupTap = TapGestureRecognizer()
+    ..onTap = () => context.go('/signup');
+
+  _Step _step = _Step.email;
   bool _obscure = true;
   bool _loading = false;
-  String? _error;
+  bool _checking = false;
+  bool _socialBusy = false;
+  String? _error; // erreur générale (étape email) ou du mot de passe
+  String? _emailError;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusAfter(_emailFocus);
+  }
 
   @override
   void dispose() {
     _email.dispose();
     _pass.dispose();
+    _emailFocus.dispose();
+    _passFocus.dispose();
+    _signupTap.dispose();
     super.dispose();
   }
 
-  /// Retour : s'il y a un écran précédent on y revient, sinon on va à l'accueil
-  /// (au lieu de laisser Android quitter l'app quand login est la racine).
-  void _handleBack() {
+  // ─────────────── Navigation ───────────────
+
+  /// Léger délai : laisse l'animation démarrer avant d'ouvrir le clavier.
+  void _focusAfter(FocusNode node) {
+    Future.delayed(const Duration(milliseconds: 250), () {
+      if (mounted) node.requestFocus();
+    });
+  }
+
+  void _goStep(_Step s) {
+    setState(() => _step = s);
+    switch (s) {
+      case _Step.email:
+        _focusAfter(_emailFocus);
+      case _Step.password:
+        _focusAfter(_passFocus);
+      case _Step.newAccount:
+        FocusScope.of(context).unfocus();
+    }
+  }
+
+  void _backToEmail() {
+    _pass.clear();
+    setState(() {
+      _error = null;
+      _obscure = true;
+    });
+    _goStep(_Step.email);
+  }
+
+  /// Bouton X : écran précédent s'il existe, sinon accueil.
+  void _close() {
     if (context.canPop()) {
       context.pop();
     } else {
@@ -40,9 +119,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  /// Traduit n'importe quelle erreur de connexion en message lisible.
+  /// Retour Android : revient d'abord à l'étape email, puis ferme.
+  void _handleBack() {
+    if (_step != _Step.email) {
+      _backToEmail();
+    } else {
+      _close();
+    }
+  }
+
+  // ─────────────── Erreurs ───────────────
+
   String _mapError(Object e) {
-    // Erreur réseau (serveur injoignable, pas d'internet, timeout)
     if (e is DioException) {
       return 'Pas de connexion au serveur. Vérifie ton internet.';
     }
@@ -52,7 +140,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final status = e is AuthException ? e.statusCode : null;
     final m = raw.toLowerCase();
 
-    if (status == 429 || m.contains('too many') || m.contains('throttl') || m.contains('limit')) {
+    if (status == 429 ||
+        m.contains('too many') ||
+        m.contains('throttl') ||
+        m.contains('limit')) {
       return 'Trop de tentatives. Réessaie dans quelques minutes.';
     }
     if (m.contains('incorrect') || m.contains('invalid')) {
@@ -67,34 +158,40 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return raw.isEmpty ? 'Connexion impossible.' : raw;
   }
 
-  /// Connexion : même schéma que l'inscription (qui, elle, affichait déjà
-  /// ses erreurs) → appel DIRECT de l'API, puis rafraîchissement du provider.
-  ///
-  /// Pourquoi pas `authProvider.notifier.login()` ? Un AsyncNotifier qui fait
-  /// `state = await AsyncValue.guard(...)` AVALE l'exception (elle part dans
-  /// l'état du provider, pas dans ce catch) et fait passer le provider par
-  /// « loading », ce qui peut faire reconstruire l'écran par le router →
-  /// le message d'erreur n'était jamais affiché.
-  Future<void> _submit() async {
-    FocusScope.of(context).unfocus();
+  // ─────────────── Actions ───────────────
 
-    final email = _email.text.trim().toLowerCase();
-    final pass = _pass.text;
-    if (email.isEmpty || pass.isEmpty) {
-      setState(() => _error = 'Saisis ton email et ton mot de passe.');
+  Future<void> _continue() async {
+    if (_checking) return;
+    final value = _email.text.trim().toLowerCase();
+    if (!authEmailRe.hasMatch(value)) {
+      setState(() => _emailError = 'Entrez une adresse email valide.');
       return;
     }
+    _email.text = value;
+    setState(() {
+      _emailError = null;
+      _error = null;
+      _checking = true;
+    });
+    final exists = await _checkEmailExists(value);
+    if (!mounted) return;
+    setState(() => _checking = false);
+    _goStep(exists == false ? _Step.newAccount : _Step.password);
+  }
 
+  /// Appel DIRECT de l'API puis rafraîchissement du provider
+  /// (le notifier avalerait l'exception via AsyncValue.guard).
+  Future<void> _submit() async {
+    if (_loading || _pass.text.isEmpty) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      // Lève AuthException sur 400/401/403/429 → affichée ci-dessous.
-      await ref.read(authApiProvider).login(email, pass);
-      // Succès : cookies posés → le provider se recharge (me()) et le router
-      // redirige tout seul.
-      ref.invalidate(authProvider);
+      await ref.read(authApiProvider).login(_email.text.trim(), _pass.text);
+      TextInput.finishAutofillContext(); // propose d'enregistrer le mot de passe
+      ref.invalidate(authProvider); // le router redirige tout seul
     } catch (e) {
       if (mounted) setState(() => _error = _mapError(e));
     } finally {
@@ -102,8 +199,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  /// « Mot de passe oublié ? » → feuille qui envoie le lien par email.
-  /// L'email déjà tapé dans le formulaire est pré-rempli.
+  Future<void> _social(String provider) async {
+    if (_socialBusy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _socialBusy = true;
+      _error = null;
+    });
+    final err = await runSocialAuth(context, provider);
+    if (!mounted) return;
+    setState(() {
+      _socialBusy = false;
+      _error = err;
+    });
+  }
+
   void _openForgot() {
     FocusScope.of(context).unfocus();
     showModalBottomSheet(
@@ -116,235 +226,297 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  /// Connexion sociale :
-  ///  - Google → natif (signInWithGoogleNative → idToken → /auth/google/).
-  ///  - Facebook → navigateur in-app (Custom Tabs / ASWebAuthenticationSession)
-  ///    + retour via le deep link groshop://auth-callback.
-  /// provider ∈ 'google' | 'facebook'.
-  Future<void> _social(String provider) async {
-    if (provider.toLowerCase() == 'google') {
-      try {
-        final idToken = await signInWithGoogleNative();
-        if (idToken == null) return; // annulé par l'utilisateur
-        await ref.read(authProvider.notifier).signInWithGoogle(idToken);
-      } catch (e) {
-        debugPrint('GOOGLE ERR >>> $e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Connexion Google impossible.')),
-          );
-        }
-      }
-      return;
-    }
-
-    // Facebook : flow navigateur in-app existant
-    try {
-      final result = await FlutterWebAuth2.authenticate(
-        url: '${AppConfig.apiBaseUrl}/auth/$provider/start/?platform=mobile',
-        callbackUrlScheme: 'groshop',
-      );
-      final code = Uri.parse(result).queryParameters['code'];
-      if (code == null) throw Exception('code manquant');
-      await ref.read(authProvider.notifier).exchangeSocialCode(code);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Connexion annulée ou impossible.')),
-        );
-      }
-    }
-  }
+  // ─────────────── UI ───────────────
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      // false → on intercepte le retour nous-mêmes (jamais de sortie d'app ici).
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        _handleBack();
-      },
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        resizeToAvoidBottomInset: true,
-        body: Stack(
-          children: [
-            Column(
-              children: [
-                // ── Titre en haut ──
-                SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(19, 20, 20, 0),
-                    child: Text.rich(
-                      TextSpan(
-                        text: 'Bienvenue dans ',
-                        style: AppTheme.body(
-                            size: 21,
-                            weight: FontWeight.w800,
-                            color: AppColors.text),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark
+          .copyWith(statusBarColor: Colors.transparent),
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _handleBack();
+        },
+        child: Scaffold(
+          backgroundColor: Colors.white,
+          resizeToAvoidBottomInset: true,
+          body: SafeArea(
+            bottom: false,
+            // Scroll + hauteur mini = écran → plus d'overflow avec le clavier,
+            // et les mentions légales restent en bas quand il y a la place.
+            child: LayoutBuilder(
+              builder: (context, c) => SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: c.maxHeight),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          TextSpan(
-                            text: 'GROSHOP',
-                            style: AppTheme.body(
-                                size: 21,
-                                weight: FontWeight.w800,
-                                color: AppColors.primary),
+                          _header(),
+                          Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 440),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(22, 20, 22, 0),
+                                child: AutofillGroup(
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 220),
+                                    switchInCurve: Curves.easeOut,
+                                    switchOutCurve: Curves.easeIn,
+                                    layoutBuilder: (current, previous) => Stack(
+                                      alignment: Alignment.topCenter,
+                                      children: [
+                                        ...previous,
+                                        if (current != null) current,
+                                      ],
+                                    ),
+                                    transitionBuilder: (child, anim) =>
+                                        FadeTransition(
+                                      opacity: anim,
+                                      child: SlideTransition(
+                                        position: Tween<Offset>(
+                                          begin: const Offset(0.04, 0),
+                                          end: Offset.zero,
+                                        ).animate(anim),
+                                        child: child,
+                                      ),
+                                    ),
+                                    child: KeyedSubtree(
+                                      key: ValueKey(_step),
+                                      child: switch (_step) {
+                                        _Step.email => _emailStep(),
+                                        _Step.password => _passwordStep(),
+                                        _Step.newAccount => _newAccountStep(),
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-
-                // ── Image : agrandie au maximum de la largeur ──
-                Expanded(
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 110, vertical: 0),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Image.asset(
-                        'assets/images/login_hero.png',
-                        fit: BoxFit.fitWidth,
-                        alignment: Alignment.topCenter,
-                        errorBuilder: (_, __, ___) => Container(
-                          color: AppColors.primarySoft,
-                          alignment: Alignment.center,
-                          child: Icon(Icons.shopping_cart_outlined,
-                              size: 60, color: AppColors.primary),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                // ── Feuille blanche : occupe le reste, pas de scroll ──
-                Container(
-                  width: double.infinity,
-                  transform: Matrix4.translationValues(0, -18, 0),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(26)),
-                    boxShadow: [
-                      BoxShadow(
-                          color: Color(0x14000000),
-                          blurRadius: 16,
-                          offset: Offset(0, -4)),
+                      const AuthLegalFooter(),
                     ],
                   ),
-                  child: SafeArea(
-                    top: false,
-                    minimum: const EdgeInsets.only(bottom: 18),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 22, 22, 6),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text('Connexion',
-                              style: AppTheme.body(
-                                  size: 24,
-                                  weight: FontWeight.w800,
-                                  color: AppColors.text)),
-                          const SizedBox(height: 5),
-                          _SignupLine(onTap: () => context.go('/signup')),
-                          const SizedBox(height: 18),
-
-                          if (_error != null) _ErrorBox(_error!),
-
-                          const _FieldLabel('Adresse email'),
-                          _AuthField(
-                            controller: _email,
-                            hint: 'votre@email.com',
-                            icon: Icons.mail_outline,
-                            keyboardType: TextInputType.emailAddress,
-                          ),
-                          const SizedBox(height: 10),
-
-                          const _FieldLabel('Mot de passe'),
-                          _AuthField(
-                            controller: _pass,
-                            hint: 'Mot de passe',
-                            icon: Icons.lock_outline,
-                            obscure: _obscure,
-                            suffix: IconButton(
-                              icon: Icon(
-                                  _obscure
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                  size: 20,
-                                  color: AppColors.muted),
-                              onPressed: () =>
-                                  setState(() => _obscure = !_obscure),
-                            ),
-                          ),
-
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton(
-                              onPressed: _openForgot,
-                              style: TextButton.styleFrom(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6)),
-                              child: Text('Mot de passe oublié ?',
-                                  style: AppTheme.body(
-                                      size: 12.5,
-                                      weight: FontWeight.w600,
-                                      color: AppColors.text)),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-
-                          _PrimaryButton(
-                              label: 'Se connecter',
-                              loading: _loading,
-                              onPressed: _submit),
-                          const SizedBox(height: 16),
-                          const _OrDivider(),
-                          const SizedBox(height: 14),
-
-                          SocialButtons(onSelect: _social),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-
-            // ── Bouton retour (toujours visible → accueil ou écran précédent) ──
-            Positioned(
-              top: 0,
-              left: 4,
-              child: SafeArea(
-                bottom: false,
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new, size: 20),
-                  color: AppColors.text,
-                  onPressed: _handleBack,
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
+    );
+  }
+
+  /// Barre du haut : fermer + logo.
+  Widget _header() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 6, 16, 6),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: _close,
+            tooltip: 'Fermer',
+            icon: const Icon(Icons.close, size: 24, color: AuthUI.sub),
+          ),
+          const SizedBox(width: 2),
+          Flexible(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Image.asset(
+                'assets/images/groshop_logo.png',
+                height: 34,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => Text('GROSHOP',
+                    style: authText(20,
+                        weight: FontWeight.w800, color: AppColors.primary)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  TextStyle get _titleStyle =>
+      authText(26, weight: FontWeight.w600, height: 1.2, letterSpacing: -0.5);
+
+  // ═══ Étape 1 : email ═══
+  Widget _emailStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Connectez-vous à votre compte', style: _titleStyle),
+        const SizedBox(height: 10),
+        Text('Achetez en gros auprès de +500 fournisseurs tunisiens.',
+            style: authText(14, color: AuthUI.sub, height: 1.5)),
+        const SizedBox(height: 26),
+        if (_error != null) AuthErrorBox(_error!),
+        AuthTextField(
+          controller: _email,
+          focusNode: _emailFocus,
+          label: 'Email',
+          hint: 'votre@email.com',
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.go,
+          autofillHints: const [AutofillHints.email, AutofillHints.username],
+          invalid: _emailError != null,
+          onChanged: (_) {
+            if (_emailError != null) setState(() => _emailError = null);
+          },
+          onSubmitted: (_) => _continue(),
+        ),
+        if (_emailError != null) AuthFieldError(_emailError!),
+        const SizedBox(height: 14),
+        AuthPrimaryButton(
+          label: 'Continuer',
+          loading: _checking,
+          onPressed: _continue,
+        ),
+        const AuthOrDivider(),
+        AuthOutlineButton(
+          icon: const GoogleLogo(),
+          label: 'Continuer avec Google',
+          onPressed: _socialBusy ? null : () => _social('google'),
+        ),
+        const SizedBox(height: 10),
+        AuthOutlineButton(
+          icon: const FacebookLogo(),
+          label: 'Continuer avec Facebook',
+          onPressed: _socialBusy ? null : () => _social('facebook'),
+        ),
+        const SizedBox(height: 24),
+        Text.rich(
+          TextSpan(
+            text: 'Nouveau sur GROSHOP ? ',
+            style: authText(14, color: AuthUI.sub),
+            children: [
+              TextSpan(
+                text: 'Créer un compte',
+                style: authText(14,
+                    weight: FontWeight.w700, color: AppColors.primary),
+                recognizer: _signupTap,
+              ),
+            ],
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
+
+  // ═══ Étape 2 : mot de passe ═══
+  Widget _passwordStep() {
+    final wrong = _error != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Entrez votre mot de passe', style: _titleStyle),
+        const SizedBox(height: 18),
+        AuthEmailChip(email: _email.text, onEdit: _backToEmail),
+        AuthTextField(
+          controller: _pass,
+          focusNode: _passFocus,
+          label: 'Mot de passe',
+          hint: 'Mot de passe',
+          obscure: _obscure,
+          textInputAction: TextInputAction.done,
+          autofillHints: const [AutofillHints.password],
+          invalid: wrong,
+          // setState aussi pour (dés)activer le bouton
+          onChanged: (_) => setState(() => _error = null),
+          onSubmitted: (_) => _submit(),
+          suffix: AuthEyeToggle(
+            shown: !_obscure,
+            onTap: () => setState(() => _obscure = !_obscure),
+          ),
+        ),
+        if (wrong) AuthFieldError(_error!),
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 10),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _openForgot,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+              ),
+              child: Text('Mot de passe oublié ?',
+                  style: authText(13.5,
+                      weight: FontWeight.w700, color: AppColors.primary)),
+            ),
+          ),
+        ),
+        AuthPrimaryButton(
+          label: 'Se connecter',
+          loading: _loading,
+          onPressed: _pass.text.isEmpty ? null : _submit,
+        ),
+      ],
+    );
+  }
+
+  // ═══ Étape 2 bis : aucun compte ═══
+  Widget _newAccountStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: const BoxDecoration(
+                color: AuthUI.primarySoft, shape: BoxShape.circle),
+            child: const Icon(Icons.person_add_alt_1_outlined,
+                size: 22, color: AppColors.primary),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text('Créons votre compte',
+            style: authText(26,
+                weight: FontWeight.w800, height: 1.2, letterSpacing: -0.5)),
+        const SizedBox(height: 10),
+        Text(
+          "Aucun compte GROSHOP n'est associé à cet email. "
+          "Créez-en un en moins d'une minute.",
+          style: authText(14, color: AuthUI.sub, height: 1.5),
+        ),
+        const SizedBox(height: 22),
+        AuthEmailChip(email: _email.text, onEdit: _backToEmail),
+        AuthPrimaryButton(
+          label: 'Créer un compte',
+          // l'email est pré-rempli dans l'inscription
+          onPressed: () => context.go('/signup', extra: _email.text),
+        ),
+        const SizedBox(height: 10),
+        AuthOutlineButton(
+          label: 'Utiliser un autre email',
+          onPressed: _backToEmail,
+        ),
+      ],
     );
   }
 }
 
 // ═══════════════ Mot de passe oublié ═══════════════
 
-/// Feuille « Mot de passe oublié » : envoie le lien de réinitialisation.
-/// Le mail contient un lien vers la page web /reset-password (même flux que
-/// le site) — l'utilisateur y choisit son nouveau mot de passe puis revient
-/// se connecter dans l'app.
+/// Envoie le lien de réinitialisation (même flux que le site : le mail mène à
+/// la page web /reset-password, puis l'utilisateur revient se connecter ici).
 class _ForgotSheet extends ConsumerStatefulWidget {
-  final String initialEmail;
   const _ForgotSheet({required this.initialEmail});
+  final String initialEmail;
   @override
   ConsumerState<_ForgotSheet> createState() => _ForgotSheetState();
 }
@@ -365,7 +537,7 @@ class _ForgotSheetState extends ConsumerState<_ForgotSheet> {
     if (_busy) return;
     FocusScope.of(context).unfocus();
     final email = _email.text.trim().toLowerCase();
-    if (!email.contains('@') || !email.contains('.')) {
+    if (!authEmailRe.hasMatch(email)) {
       setState(() => _error = 'Adresse email invalide.');
       return;
     }
@@ -404,56 +576,63 @@ class _ForgotSheetState extends ConsumerState<_ForgotSheet> {
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                    color: const Color(0xFFE5E7EB),
+                    color: AuthUI.divider,
                     borderRadius: BorderRadius.circular(2)),
               ),
             ),
             const SizedBox(height: 18),
+            Center(
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: const BoxDecoration(
+                    color: AuthUI.primarySoft, shape: BoxShape.circle),
+                child: const Icon(Icons.key_outlined,
+                    size: 24, color: AppColors.primary),
+              ),
+            ),
+            const SizedBox(height: 12),
             Text('Mot de passe oublié',
-                style: AppTheme.body(
-                    size: 20, weight: FontWeight.w800, color: AppColors.text)),
-            const SizedBox(height: 6),
+                textAlign: TextAlign.center,
+                style: authText(19, weight: FontWeight.w800)),
+            const SizedBox(height: 4),
             Text(
               _success == null
-                  ? 'Saisis l’email de ton compte : on t’envoie un lien pour choisir un nouveau mot de passe.'
-                  : 'Ouvre le lien reçu par email (valable 1 heure), choisis ton nouveau mot de passe, puis reviens te connecter ici.',
-              style: AppTheme.body(size: 13, color: AppColors.muted),
+                  ? 'Saisissez l’email de votre compte : nous vous envoyons un lien pour choisir un nouveau mot de passe.'
+                  : 'Ouvrez le lien reçu par email (valable 1 heure), choisissez votre nouveau mot de passe, puis revenez vous connecter ici.',
+              textAlign: TextAlign.center,
+              style: authText(13, color: AuthUI.muted, height: 1.45),
             ),
             const SizedBox(height: 18),
             if (_success != null) ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
+                  color: const Color(0xFFECFDF3),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                  border: Border.all(color: const Color(0xFFBBF7D0)),
                 ),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Icon(Icons.mark_email_read_outlined,
-                      size: 20, color: Color(0xFF059669)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(_success!,
-                        style: AppTheme.body(
-                            size: 13, color: const Color(0xFF065F46))),
-                  ),
-                ]),
+                child: Text(_success!,
+                    style: authText(13,
+                        weight: FontWeight.w600,
+                        color: const Color(0xFF16A34A))),
               ),
-              const SizedBox(height: 18),
-              _PrimaryButton(
-                  label: 'Fermer',
-                  loading: false,
-                  onPressed: () => Navigator.pop(context)),
+              const SizedBox(height: 14),
+              AuthPrimaryButton(
+                  label: 'Fermer', onPressed: () => Navigator.pop(context)),
             ] else ...[
-              if (_error != null) _ErrorBox(_error!),
-              _AuthField(
+              AuthTextField(
                 controller: _email,
                 hint: 'votre@email.com',
-                icon: Icons.mail_outline,
                 keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.send,
+                autofillHints: const [AutofillHints.email],
+                onSubmitted: (_) => _send(),
               ),
-              const SizedBox(height: 16),
-              _PrimaryButton(
+              const SizedBox(height: 14),
+              if (_error != null) AuthErrorBox(_error!),
+              AuthPrimaryButton(
                   label: 'Envoyer le lien', loading: _busy, onPressed: _send),
             ],
           ],
@@ -461,235 +640,4 @@ class _ForgotSheetState extends ConsumerState<_ForgotSheet> {
       ),
     );
   }
-}
-
-// ═══════════════ Widgets partagés (locaux à l'écran) ═══════════════
-
-/// Petite étiquette au-dessus d'un champ (aligne à gauche, pleine largeur).
-class _FieldLabel extends StatelessWidget {
-  final String text;
-  const _FieldLabel(this.text);
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 7, left: 2),
-        child: Text(text,
-            style: AppTheme.body(
-                size: 12.5, weight: FontWeight.w600, color: AppColors.text)),
-      ),
-    );
-  }
-}
-
-class _HeaderFallback extends StatelessWidget {
-  final String line1, line2;
-  const _HeaderFallback({required this.line1, required this.line2});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: AppColors.primary,
-      padding: const EdgeInsets.fromLTRB(24, 60, 24, 40),
-      alignment: Alignment.bottomLeft,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(line1,
-              style: AppTheme.body(
-                  size: 22, weight: FontWeight.w800, color: Colors.white)),
-          Text(line2,
-              style: AppTheme.body(
-                  size: 22,
-                  weight: FontWeight.w800,
-                  color: Colors.white.withOpacity(0.85))),
-        ],
-      ),
-    );
-  }
-}
-
-class _AuthField extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final IconData? icon;
-  final String? prefix;
-  final bool obscure;
-  final Widget? suffix;
-  final TextInputType? keyboardType;
-  final ValueChanged<String>? onChanged;
-  const _AuthField({
-    required this.controller,
-    required this.hint,
-    this.icon,
-    this.prefix,
-    this.obscure = false,
-    this.suffix,
-    this.keyboardType,
-    this.onChanged,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      obscureText: obscure,
-      keyboardType: keyboardType,
-      onChanged: onChanged,
-      style: AppTheme.body(size: 14, color: AppColors.text),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: AppTheme.body(size: 13.5, color: AppColors.muted),
-        prefixIcon: icon != null
-            ? Icon(icon, size: 20, color: AppColors.muted)
-            : null,
-        prefixText: prefix,
-        prefixStyle: AppTheme.body(size: 13.5, color: AppColors.text),
-        suffixIcon: suffix,
-        filled: true,
-        fillColor: const Color(0xFFF3F4F6),
-        contentPadding:
-            const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none),
-        enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.4),
-        ),
-      ),
-    );
-  }
-}
-
-class _PrimaryButton extends StatelessWidget {
-  final String label;
-  final bool loading;
-  final VoidCallback onPressed;
-  const _PrimaryButton(
-      {required this.label, required this.loading, required this.onPressed});
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: loading ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          disabledBackgroundColor: const Color(0xFFD1D5DB),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(vertical: 15),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-        ),
-        child: loading
-            ? const SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.white))
-            : Text(label,
-                style: AppTheme.body(
-                    size: 15, weight: FontWeight.w700, color: Colors.white)),
-      ),
-    );
-  }
-}
-
-class _OrDivider extends StatelessWidget {
-  const _OrDivider();
-  @override
-  Widget build(BuildContext context) {
-    return Row(children: [
-      const Expanded(child: Divider(color: Color(0xFFE5E7EB), height: 1)),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text('ou continuer avec',
-            style: AppTheme.body(size: 11.5, color: AppColors.muted)),
-      ),
-      const Expanded(child: Divider(color: Color(0xFFE5E7EB), height: 1)),
-    ]);
-  }
-}
-
-class _ErrorBox extends StatelessWidget {
-  final String msg;
-  const _ErrorBox(this.msg);
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.primarySoft,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.primary.withOpacity(0.35)),
-      ),
-      child: Text('⚠️  $msg',
-          style: AppTheme.body(size: 12.5, color: AppColors.primaryDark)),
-    );
-  }
-}
-
-class _SignupLine extends StatelessWidget {
-  final VoidCallback onTap;
-  const _SignupLine({required this.onTap});
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Text.rich(TextSpan(
-        text: 'Pas de compte ? ',
-        style: AppTheme.body(size: 12.5, color: AppColors.muted),
-        children: [
-          TextSpan(
-              text: "S'inscrire",
-              style: AppTheme.body(
-                  size: 12.5, weight: FontWeight.w700, color: AppColors.primary)),
-        ],
-      )),
-    );
-  }
-}
-
-// À COLLER en bas de login_screen.dart — utilisé par signup_screen.dart
-// pour réutiliser exactement les mêmes widgets.
-class LoginScreenWidgets {
-  Widget headerFallback(String l1, String l2) =>
-      _HeaderFallback(line1: l1, line2: l2);
-  Widget errorBox(String m) => _ErrorBox(m);
-  Widget orDivider() => const _OrDivider();
-  Widget primaryButton(
-          {required String label,
-          required bool loading,
-          required VoidCallback onPressed}) =>
-      _PrimaryButton(label: label, loading: loading, onPressed: onPressed);
-
-  Widget socialButtons(ValueChanged<String> onSelect) =>
-      SocialButtons(onSelect: onSelect);
-
-  Widget field({
-    required TextEditingController controller,
-    required String hint,
-    IconData? icon,
-    String? prefix,
-    bool obscure = false,
-    Widget? suffix,
-    TextInputType? keyboardType,
-    ValueChanged<String>? onChanged,
-  }) =>
-      _AuthField(
-          controller: controller,
-          hint: hint,
-          icon: icon,
-          prefix: prefix,
-          obscure: obscure,
-          suffix: suffix,
-          keyboardType: keyboardType,
-          onChanged: onChanged);
 }

@@ -394,10 +394,6 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
               runSpacing: 8,
               children: [
                 if (!cancelled) _btn('Suivre', onTap: () => _openTracker(o)),
-                if (status == 'shipped')
-                  _btn('Confirmer la réception',
-                      fg: SavedColors.orange, border: SavedColors.orange,
-                      onTap: () => showSoon(context, 'Confirmation de réception')),
                 if (canCancel)
                   _btn('Annuler', fg: SavedColors.danger, border: SavedColors.danger,
                       onTap: busy ? null : () => _cancel(o)),
@@ -501,7 +497,10 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
               if (review != null)
                 _btn('Laisser un avis',
                     bg: SavedColors.orange, fg: Colors.white, border: SavedColors.orange,
-                    onTap: () => showSoon(context, 'Avis')),
+                    onTap: () async {
+                      final ok = await context.push<bool>('/avis', extra: review);
+                      if (ok == true) _load();
+                    }),
               if (review == null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 9),

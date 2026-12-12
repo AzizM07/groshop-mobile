@@ -2,12 +2,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- ⭐ Notifications push : obligatoire depuis Android 13 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- ⭐ Position GPS au checkout (geolocator) : sans ces lignes, la demande
+         de permission échoue sur Android. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- ⭐ AdMob : identifiant publicitaire (sinon l'ID est remis à zéro par Google Play) -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
     <application
         android:label="Groshop"
         android:name="${applicationName}"
+        android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher">
         <activity
