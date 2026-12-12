@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/links.dart';
 import '../../core/theme.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/product.dart';
@@ -11,7 +12,7 @@ import '../../data/models/supplier_profile_models.dart';
 import '../../widgets/product_card.dart';
 
 // ── Palette identique à la page produit (orange GROSHOP mobile + accents vifs) ──
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _orangeTint = Color(0xFFFFF4EA);
 const _ink = Color(0xFF17171A);
 const _sub = Color(0xFF3A3A40);
@@ -46,6 +47,10 @@ class SupplierProfileScreen extends ConsumerStatefulWidget {
 class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
   SupplierProfile? _sp;
   List<Product> _products = const [];
+  String _query = '';
+  String? _cat; // catégorie sélectionnée (null = toutes)
+  int _shown = 20; // « Voir plus » par paquets de 20
+  int _bannerIdx = 0;
   bool _loading = true;
   bool _notFound = false;
 
@@ -83,7 +88,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         return;
       }
       final products =
-          await api.publicProducts(widget.slug, pageSize: 12).catchError((_) => <Product>[]);
+          await api.publicProducts(widget.slug, pageSize: 200).catchError((_) => <Product>[]);
       if (!mounted) return;
       setState(() { _sp = profile; _products = products; _loading = false; });
     } catch (_) {
@@ -129,7 +134,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _share() async {
-    await Clipboard.setData(ClipboardData(text: 'https://groshop.tn/fournisseur/${widget.slug}'));
+    await Clipboard.setData(ClipboardData(text: shopWebUrl(widget.slug)));
     if (!mounted) return;
     setState(() => _copied = true);
     Future.delayed(const Duration(milliseconds: 1800), () { if (mounted) setState(() => _copied = false); });
@@ -229,16 +234,29 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
   Widget _bannerAndCard(SupplierProfile sp) {
     final store = sp.store;
     final hasBanner = store.bannerUrl != null && store.bannerUrl!.isNotEmpty;
+    final banners = store.banners;
     return Column(children: [
       SizedBox(
         height: _bannerH,
         child: Stack(fit: StackFit.expand, children: [
-          hasBanner
-              ? CachedNetworkImage(imageUrl: store.bannerUrl!, fit: BoxFit.cover,
-                  fadeInDuration: const Duration(milliseconds: 150),
-                  placeholder: (_, __) => const ColoredBox(color: Color(0xFFE9E9E6)),
-                  errorWidget: (_, __, ___) => _bannerFallback())
-              : _bannerFallback(),
+          banners.length > 1
+              ? PageView.builder(
+                  itemCount: banners.length,
+                  onPageChanged: (i) => setState(() => _bannerIdx = i),
+                  itemBuilder: (_, i) => CachedNetworkImage(imageUrl: banners[i], fit: BoxFit.cover,
+                      fadeInDuration: const Duration(milliseconds: 150),
+                      placeholder: (_, __) => const ColoredBox(color: Color(0xFFE9E9E6)),
+                      errorWidget: (_, __, ___) => _bannerFallback()),
+                )
+              : hasBanner
+                  ? CachedNetworkImage(imageUrl: store.bannerUrl!, fit: BoxFit.cover,
+                      fadeInDuration: const Duration(milliseconds: 150),
+                      placeholder: (_, __) => const ColoredBox(color: Color(0xFFE9E9E6)),
+                      errorWidget: (_, __, ___) => _bannerFallback())
+                  : banners.length == 1
+                      ? CachedNetworkImage(imageUrl: banners.first, fit: BoxFit.cover,
+                          errorWidget: (_, __, ___) => _bannerFallback())
+                      : _bannerFallback(),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -258,13 +276,25 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                   color: _copied ? _green : _ink),
             ]),
           ),
+          if (banners.length > 1)
+            Positioned(left: 0, right: 0, bottom: 28, child: IgnorePointer(
+              child: Row(mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(banners.length, (i) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        width: i == _bannerIdx ? 16 : 6, height: 6,
+                        decoration: BoxDecoration(
+                            color: i == _bannerIdx ? Colors.white : Colors.white54,
+                            borderRadius: BorderRadius.circular(3)),
+                      ))),
+            )),
           if (store.heroTitle != null)
-            Positioned(left: 16, right: 16, bottom: 34, child: Text(
+            Positioned(left: 16, right: 16, bottom: 40, child: IgnorePointer(child: Text(
               store.heroTitle!,
               maxLines: 3, overflow: TextOverflow.ellipsis,
               style: AppTheme.body(size: 15.5, weight: FontWeight.w700, color: Colors.white).copyWith(
                   height: 1.35, shadows: const [Shadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 1))]),
-            )),
+            ))),
         ]),
       ),
       Transform.translate(
@@ -385,7 +415,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       child: Row(children: [
-        _statCard(Icons.inventory_2_outlined, '${_products.length}${_products.length >= 12 ? '+' : ''}', 'Produits'),
+        _statCard(Icons.inventory_2_outlined, '${sp.totalProducts > 0 ? sp.totalProducts : _products.length}', 'Produits'),
         const SizedBox(width: 8),
         _statCard(Icons.people_outline_rounded, _fmtCount(sp.followersCount), 'Abonnés'),
         const SizedBox(width: 8),
@@ -427,24 +457,122 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
       );
 
-  // ── Section produits ──
+  // ── Section produits (comme la vitrine web mobile : meilleures ventes, promos, filtres, recherche) ──
+  List<String> get _cats {
+    final seen = <String>[];
+    for (final p in _products) {
+      final c = p.categoryName;
+      if (c != null && c.trim().isNotEmpty && !seen.contains(c)) seen.add(c);
+    }
+    return seen;
+  }
+
+  List<Product> get _filtered {
+    final q = _query.trim().toLowerCase();
+    return _products.where((p) {
+      if (_cat != null && p.categoryName != _cat) return false;
+      if (q.isNotEmpty && !p.name.toLowerCase().contains(q)) return false;
+      return true;
+    }).toList();
+  }
+
+  Widget _row(String small, String title, List<Product> items) => _section(children: [
+        _sectionTitle(small, title, ''),
+        SizedBox(
+          height: 300,
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (_, i) => SizedBox(width: 160, child: ProductCard(product: items[i])),
+          ),
+        ),
+      ]);
+
   Widget _productsSection() {
-    return _section(children: [
-      _sectionTitle('Catalogue', 'Nos produits',
-          'Découvrez la gamme disponible en gros pour les professionnels.'),
-      if (_products.isEmpty)
-        Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Text('Aucun produit pour le moment.', style: AppTheme.body(size: 13.5, color: _mute)))
-      else
-        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: _masonry()),
+    final best = [..._products]..sort((a, b) => (b.soldCount ?? 0).compareTo(a.soldCount ?? 0));
+    final bestList = best.where((p) => (p.soldCount ?? 0) > 0).take(10).toList();
+    final promo = _products.where((p) => (p.discount ?? 0) > 0).take(10).toList();
+    final list = _filtered;
+    final visible = list.take(_shown).toList();
+    final cats = _cats;
+    final searching = _query.trim().isNotEmpty || _cat != null;
+    return Column(children: [
+      if (!searching && bestList.length >= 4) _row('Populaires', 'Meilleures ventes', bestList),
+      if (!searching && promo.length >= 2) _row('Bonnes affaires', 'Promotions', promo),
+      _section(children: [
+        _sectionTitle('Catalogue', 'Tous les produits',
+            '${list.length} produit${list.length > 1 ? 's' : ''} disponible${list.length > 1 ? 's' : ''} en gros.'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: TextField(
+            onChanged: (v) => setState(() { _query = v; _shown = 20; }),
+            style: AppTheme.body(size: 14, color: _ink),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Rechercher dans cette boutique',
+              hintStyle: AppTheme.body(size: 14, color: _faint),
+              prefixIcon: const Icon(Icons.search_rounded, size: 20, color: _mute),
+              filled: true, fillColor: _chipBg,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            ),
+          ),
+        ),
+        if (cats.length > 1)
+          SizedBox(
+            height: 50,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              children: [
+                _catChip('Tout', _cat == null, () => setState(() { _cat = null; _shown = 20; })),
+                for (final c in cats)
+                  _catChip(c, _cat == c, () => setState(() { _cat = c; _shown = 20; })),
+              ],
+            ),
+          ),
+        if (_products.isEmpty)
+          Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text('Aucun produit pour le moment.', style: AppTheme.body(size: 13.5, color: _mute)))
+        else if (visible.isEmpty)
+          Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text('Aucun produit ne correspond à votre recherche.',
+                  style: AppTheme.body(size: 13.5, color: _mute)))
+        else
+          Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: _masonry(visible)),
+        if (visible.length < list.length)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: _outlineBtn('Voir plus (${list.length - visible.length})', () => setState(() => _shown += 20)),
+          ),
+      ]),
     ]);
   }
 
-  Widget _masonry() {
+  Widget _catChip(String t, bool on, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            height: 34,
+            decoration: BoxDecoration(
+              color: on ? _orange : _chipBg,
+              borderRadius: BorderRadius.circular(17),
+            ),
+            child: Text(t, style: AppTheme.body(size: 13, weight: FontWeight.w700, color: on ? Colors.white : _ink)),
+          ),
+        ),
+      );
+
+  Widget _masonry(List<Product> items) {
     final left = <Widget>[], right = <Widget>[];
-    for (var i = 0; i < _products.length; i++) {
+    for (var i = 0; i < items.length; i++) {
       final card = Padding(padding: const EdgeInsets.only(bottom: 14),
-          child: ProductCard(product: _products[i]));
+          child: ProductCard(product: items[i]));
       (i.isEven ? left : right).add(card);
     }
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -527,7 +655,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                   Text('${sp.ratingCount} avis', style: AppTheme.body(size: 12, color: _mute)),
                 ]),
               ]),
-            ...reviews.take(8).map(_reviewTile),
+            ...reviews.take(20).map(_reviewTile),
           ]),
         ),
     ]);
@@ -561,6 +689,9 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
               ]),
             ])),
           ]),
+          if (r.productName.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6),
+              child: Text('Sur : ${r.productName}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 12, color: _mute))),
           if (r.text.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
               child: Text(r.text, style: AppTheme.body(size: 13.5, color: _ink).copyWith(height: 1.5))),
           if (r.images.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10),
@@ -617,8 +748,10 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
               style: AppTheme.body(size: 11.5, weight: FontWeight.w800, color: _orange).copyWith(letterSpacing: 1)),
           const SizedBox(height: 4),
           Text(title, style: AppTheme.body(size: 19, weight: FontWeight.w800, color: _ink)),
-          const SizedBox(height: 4),
-          Text(subtitle, style: AppTheme.body(size: 13, color: _mute).copyWith(height: 1.45)),
+          if (subtitle.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(subtitle, style: AppTheme.body(size: 13, color: _mute).copyWith(height: 1.45)),
+          ],
         ]),
       );
 
