@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
+import 'core/app_ping.dart';
 import 'core/push_service.dart';
 import 'data/api/api_client.dart';
 import 'data/storage/cookie_store.dart';
@@ -54,7 +55,7 @@ Future<void> main() async {
 
   runApp(UncontrolledProviderScope(
     container: container,
-    child: _PushGate(enabled: firebaseReady, child: const GroshopApp()),
+    child: AppPingGate(child: _PushGate(enabled: firebaseReady, child: const GroshopApp())),
   ));
 }
 
