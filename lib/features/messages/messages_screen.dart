@@ -7,7 +7,7 @@ import '../../data/models/messaging_models.dart';
 import '../../state/auth_provider.dart';
 import '../../state/conversation_provider.dart';
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
@@ -76,6 +76,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           ),
           Expanded(
             child: convs.when(
+              skipLoadingOnReload: true, // pas de spinner à chaque rafraîchissement automatique
               loading: () => const Center(child: CircularProgressIndicator(color: _orange)),
               error: (_, __) => Center(child: Text('Impossible de charger.', style: AppTheme.body(color: _mute))),
               data: (list) {

@@ -36,6 +36,9 @@ class PushService {
   PushService._();
   static final PushService instance = PushService._();
 
+  /// +1 à chaque notification reçue app ouverte → les écrans (messages, badge) se rafraîchissent.
+  final ValueNotifier<int> ticks = ValueNotifier<int>(0);
+
   final FirebaseMessaging _fm = FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
 
@@ -152,8 +155,10 @@ class PushService {
   }
 
   void _showForeground(RemoteMessage m) async {
+    ticks.value++;
     final n = m.notification;
     if (n == null) return;
+    if (_isViewingLink(m.data['link'])) return; // déjà dans cette conversation : pas de bannière en double
     if (Platform.isIOS) return; // iOS l'affiche déjà (presentation options)
     final imgPath = await _downloadImage(n.android?.imageUrl);
     // payload = « link|push_id » (le push_id sert à compter les ouvertures)
@@ -170,7 +175,7 @@ class PushService {
           importance: Importance.high,
           priority: Priority.high,
           icon: '@mipmap/ic_launcher',
-          color: const Color(0xFFFF7A00),
+          color: const Color(0xFFFF7F02),
           largeIcon: imgPath == null ? null : FilePathAndroidBitmap(imgPath),
           styleInformation: imgPath == null
               ? BigTextStyleInformation(n.body ?? '')
@@ -184,6 +189,23 @@ class PushService {
       ),
       payload: payload,
     );
+  }
+
+  /// Vrai si l'écran affiché est déjà la conversation visée par la notification.
+  bool _isViewingLink(dynamic link) {
+    try {
+      var path = (link ?? '').toString().trim();
+      if (!path.contains('/messages/')) return false;
+      final u = Uri.tryParse(path);
+      if (u != null && u.hasScheme) path = u.path;
+      path = _webToApp(path);
+      final q = path.indexOf('?');
+      if (q >= 0) path = path.substring(0, q);
+      final cur = _router?.routerDelegate.currentConfiguration.uri.path;
+      return cur != null && cur == path;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Tap sur un message FCM (arrière-plan / app fermée).
