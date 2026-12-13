@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' hide Category;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,8 +12,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:lottie/lottie.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/category.dart';
+import '../../../state/notif_inbox_provider.dart';
 import '../../search/search_screen.dart' show CatalogPrefetch;
-import 'mobile_hero_grid.dart' show heroColorProvider;
 
 // ═══════════════ Réglages rapides ═══════════════
 
@@ -55,12 +57,6 @@ const _introLoadTimeout = Duration(seconds: 3);
 /// Logo (orange à l'origine) → teinté en blanc dans le header.
 const _logoAsset = 'assets/images/groshop_logo1.png';
 
-/// Reflet en haut à droite selon la bannière :
-///  • bannière chaude (rouge, rose, jaune, orange) → reflet de sa couleur ;
-///  • bannière froide (bleu, vert, gris…) → simple reflet clair, jamais de bleu.
-const _warmGlowOpacity = 0.40;
-const _lightGlowOpacity = 0.16;
-
 /// Durée / courbe communes : trait sous l'onglet ET glissement du contenu.
 const kCategorySwitchDuration = Duration(milliseconds: 300);
 const kCategorySwitchCurve = Curves.easeOutCubic;
@@ -71,39 +67,16 @@ final logoIntroDoneProvider = StateProvider<bool>((ref) => false);
 /// Catégorie affichée sur l'accueil (null = « Pour vous »).
 final homeCategoryProvider = StateProvider<String?>((ref) => null);
 
-// ── Helpers couleur ──────────────────────────────────────────────
-
-Color _lighter(Color c, double amount) {
-  final h = HSLColor.fromColor(c);
-  return h.withLightness((h.lightness + amount).clamp(0.0, 1.0)).toColor();
-}
-
-/// Couleur unie du BAS du header. À réutiliser derrière le haut des
-/// bannières (mobile_hero_grid) pour un raccord parfait, sans démarcation.
-Color homeHeaderBottomColor() => _lighter(AppColors.primary, 0.04);
-
-/// Couleur du reflet : seulement si la bannière est « chaude », sinon blanc léger.
-Color _glowFor(Color? banner) {
-  if (banner != null) {
-    final h = HSLColor.fromColor(banner);
-    final warm = h.hue <= 55 || h.hue >= 320;
-    if (warm && h.saturation >= 0.25) {
-      return h
-          .withSaturation(h.saturation.clamp(0.6, 1.0))
-          .withLightness(h.lightness.clamp(0.55, 0.70))
-          .toColor()
-          .withOpacity(_warmGlowOpacity);
-    }
-  }
-  return Colors.white.withOpacity(_lightGlowOpacity);
-}
+/// Couleur du bas du header (blanc) : raccord avec le haut des bannières.
+Color homeHeaderBottomColor() => Colors.white;
 
 // ─────────────────────────────────────────────────────────────────
 /// Logo GROSHOP en image, teinté en [color] (blanc dans le header).
 class BrandWordmark extends StatelessWidget {
-  final Color color;
+  /// null = logo d'origine (orange). Une couleur le teinte (ex. blanc sur fond orange).
+  final Color? color;
   final double size;
-  const BrandWordmark({super.key, required this.color, this.size = 22});
+  const BrandWordmark({super.key, this.color, this.size = 22});
 
   @override
   Widget build(BuildContext context) {
@@ -112,10 +85,10 @@ class BrandWordmark extends StatelessWidget {
       height: size,
       fit: BoxFit.contain,
       color: color,
-      colorBlendMode: BlendMode.srcIn,
+      colorBlendMode: color == null ? null : BlendMode.srcIn,
       errorBuilder: (_, __, ___) => Text(
         'groshop',
-        style: AppTheme.body(size: size * 0.9, weight: FontWeight.w800, color: color),
+        style: AppTheme.body(size: size * 0.9, weight: FontWeight.w800, color: color ?? AppColors.primary),
       ),
     );
   }
@@ -155,7 +128,6 @@ class HomeHeader extends ConsumerWidget {
     if (_playLogoIntro && kDebugMode && !introDone) {
       debugPrint('LOGO INTRO >>> header : isHome=$isHome scrolled=$scrolled → affichée=$showIntro');
     }
-    final bannerColor = ref.watch(heroColorProvider);
 
     final tabs = <(String?, String)>[
       (null, 'Pour vous'),
@@ -175,13 +147,11 @@ class HomeHeader extends ConsumerWidget {
     }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
       child: ClipRect(
         child: Stack(
           children: [
-            Positioned.fill(
-              child: _HeaderBackground(glow: _glowFor(bannerColor), showGlow: !scrolled),
-            ),
+            const Positioned.fill(child: _HeaderBackground()),
             Padding(
               padding: EdgeInsets.only(top: topPad),
               child: AnimatedSize(
@@ -196,18 +166,21 @@ class HomeHeader extends ConsumerWidget {
                     // Logo fixe, aligné à gauche (remplace « Livrer à » + notifications).
                     if (showLogo)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Semantics(
-                            label: 'Groshop',
-                            child: const BrandWordmark(color: Colors.white, size: _logoHeight),
-                          ),
+                        padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 8, 2),
+                        child: Row(
+                          children: [
+                            Semantics(
+                              label: 'Groshop',
+                              child: const BrandWordmark(size: _logoHeight),
+                            ),
+                            const Spacer(),
+                            const _HeaderActions(),
+                          ],
                         ),
                       ),
                     Padding(
                       padding: EdgeInsets.fromLTRB(12, (showIntro || showLogo) ? 6 : 8, 12, 4),
-                      child: HomeSearchBar(dark: true, query: initialQuery, showSearchButton: false),
+                      child: HomeSearchBar(query: initialQuery, branded: true),
                     ),
                     _CategoryTabs(
                       tabs: tabs,
@@ -337,50 +310,87 @@ class _LogoIntroState extends ConsumerState<_LogoIntro> with TickerProviderState
   }
 }
 
-/// Fond orange fixe + reflet discret en haut à droite.
-/// Le bas reste uni ([homeHeaderBottomColor]) pour se raccorder aux bannières.
+/// Fond blanc du header, avec un fin filet gris en bas.
 class _HeaderBackground extends StatelessWidget {
-  final Color glow;
-  final bool showGlow;
-  const _HeaderBackground({required this.glow, required this.showGlow});
+  const _HeaderBackground();
 
   @override
   Widget build(BuildContext context) {
-    final brand = AppColors.primary;
-    return Stack(
-      fit: StackFit.expand,
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFEDEEF0), width: 1)),
+      ),
+    );
+  }
+}
+
+/// Cloche (notifications) avec pastille orange.
+class _HeaderActions extends ConsumerWidget {
+  const _HeaderActions();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notif = ref.watch(notifUnreadProvider);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [brand, homeHeaderBottomColor()],
-            ),
-          ),
-        ),
-        AnimatedOpacity(
-          opacity: showGlow ? 1 : 0,
-          duration: const Duration(milliseconds: 350),
-          child: TweenAnimationBuilder<Color?>(
-            tween: ColorTween(end: glow),
-            duration: const Duration(milliseconds: 650),
-            curve: Curves.easeOut,
-            builder: (_, c, __) {
-              final g = c ?? glow;
-              return DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(1.0, -1.0),
-                    radius: 1.0,
-                    colors: [g, g.withOpacity(0)],
-                  ),
-                ),
-              );
-            },
-          ),
+        _ActionIcon(
+          icon: Icons.notifications_none_rounded,
+          label: 'Notifications',
+          count: notif,
+          onTap: () => context.push('/notifications'),
         ),
       ],
+    );
+  }
+}
+
+class _ActionIcon extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final int count;
+  final VoidCallback onTap;
+  const _ActionIcon({required this.icon, required this.label, required this.count, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 44,
+          height: 40,
+          child: Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              Icon(icon, size: 25, color: const Color(0xFF1F2937)),
+              if (count > 0)
+                Positioned(
+                  top: 2,
+                  right: 4,
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                    child: Text(count > 9 ? '9+' : '$count',
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700, height: 1.1)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -456,7 +466,16 @@ class HomeSearchBar extends StatefulWidget {
   /// false = pas de bouton loupe orange à droite ; une loupe grise est
   /// affichée à gauche à la place (header de l'accueil, nouveau design).
   final bool showSearchButton;
-  const HomeSearchBar({super.key, this.dark = false, this.query, this.showSearchButton = true});
+
+  /// true = style de l'accueil : bordure orange + bouton « Rechercher » orange.
+  final bool branded;
+  const HomeSearchBar({
+    super.key,
+    this.dark = false,
+    this.query,
+    this.showSearchButton = true,
+    this.branded = false,
+  });
 
   @override
   State<HomeSearchBar> createState() => _HomeSearchBarState();
@@ -504,13 +523,74 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
     }
   }
 
+  /// Barre de l'accueil : fond blanc, bordure orange, caméra, bouton « Rechercher ».
+  Widget _brandedBar(bool hasQuery) {
+    return Container(
+      height: 46,
+      padding: const EdgeInsetsDirectional.only(start: 14, end: 3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(23),
+        border: Border.all(color: AppColors.primary, width: 1.8),
+      ),
+      child: Row(children: [
+        const Icon(Icons.search_rounded, size: 22, color: Color(0xFF6B7280)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: GestureDetector(
+            onTap: _openEntry,
+            behavior: HitTestBehavior.opaque,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                hasQuery ? widget.query!.trim() : 'Rechercher un produit...',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(
+                  size: 14,
+                  color: hasQuery ? const Color(0xFF0F1419) : const Color(0xFF6B7280),
+                ),
+              ),
+            ),
+          ),
+        ),
+        GestureDetector(
+          onTap: _visualSearch,
+          behavior: HitTestBehavior.opaque,
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Icon(Icons.photo_camera_outlined, size: 22, color: Color(0xFF374151)),
+          ),
+        ),
+        GestureDetector(
+          onTap: _openEntry,
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(19),
+            ),
+            child: Text('Rechercher',
+                maxLines: 1,
+                // bouton de hauteur fixe : texte non agrandi (jamais de débordement)
+                textScaler: TextScaler.noScaling,
+                style: AppTheme.body(size: 14, weight: FontWeight.w700, color: Colors.white)),
+          ),
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasQuery = (widget.query ?? '').trim().isNotEmpty;
+    if (widget.branded) return _brandedBar(hasQuery);
     final withButton = widget.showSearchButton;
     return Container(
       height: 42,
-      padding: EdgeInsets.only(left: withButton ? 16 : 12, right: withButton ? 4 : 6),
+      padding: EdgeInsetsDirectional.only(start: withButton ? 16 : 12, end: withButton ? 4 : 6),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(21),
@@ -523,7 +603,7 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
             onTap: _openEntry,
             behavior: HitTestBehavior.opaque,
             child: const Padding(
-              padding: EdgeInsets.only(right: 8),
+              padding: EdgeInsetsDirectional.only(end: 8),
               child: Icon(Icons.search_rounded, size: 21, color: Color(0xFF6B7280)),
             ),
           ),
@@ -532,7 +612,7 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
             onTap: _openEntry,
             behavior: HitTestBehavior.opaque,
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Text(
                 hasQuery ? widget.query!.trim() : 'Rechercher sur Groshop.tn',
                 maxLines: 1,
@@ -601,13 +681,15 @@ class _CategoryTabsState extends State<_CategoryTabs> {
   List<Rect> _rects = const [];
   bool _animate = false;
   bool _measureScheduled = false;
+  String _lang = I18n.lang.value;
 
   String _signature(List<(String?, String)> t) => t.map((e) => '${e.$1}:${e.$2}').join('|');
 
   @override
   void didUpdateWidget(covariant _CategoryTabs old) {
     super.didUpdateWidget(old);
-    if (_signature(old.tabs) != _signature(widget.tabs)) {
+    if (_signature(old.tabs) != _signature(widget.tabs) || _lang != I18n.lang.value) {
+      _lang = I18n.lang.value;
       _rects = const [];
       _animate = false;
     }
@@ -707,7 +789,7 @@ class _CategoryTabsState extends State<_CategoryTabs> {
                             opacity: 0,
                             child: Text(tabs[i].$2,
                                 maxLines: 1,
-                                style: AppTheme.body(size: 14.5, weight: FontWeight.w800, color: Colors.white)),
+                                style: AppTheme.body(size: 14.5, weight: FontWeight.w800, color: const Color(0xFF0F1419))),
                           ),
                           AnimatedDefaultTextStyle(
                             duration: const Duration(milliseconds: 220),
@@ -715,7 +797,7 @@ class _CategoryTabsState extends State<_CategoryTabs> {
                             style: AppTheme.body(
                               size: 14.5,
                               weight: i == active ? FontWeight.w800 : FontWeight.w500,
-                              color: i == active ? Colors.white : Colors.white.withOpacity(0.82),
+                              color: i == active ? const Color(0xFF0F1419) : const Color(0xFF4B5A6A),
                             ),
                             child: Text(tabs[i].$2, maxLines: 1),
                           ),
@@ -733,10 +815,11 @@ class _CategoryTabsState extends State<_CategoryTabs> {
                 width: (_rects[active].width - _tabPad * 2).clamp(12.0, double.infinity),
                 bottom: 4,
                 height: 3,
-                child: const DecoratedBox(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.all(Radius.circular(2)),
+                    // « Pour vous » : trait orange ; une catégorie : trait noir
+                    color: active == 0 ? const Color(0xFFFF7F02) : const Color(0xFF0F1419),
+                    borderRadius: const BorderRadius.all(Radius.circular(2)),
                   ),
                 ),
               ),

@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import 'social_icons.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 class SocialButtons extends StatelessWidget {
   /// Appelé avec 'google' | 'facebook'.
@@ -24,10 +25,10 @@ class SocialButtons extends StatelessWidget {
         for (var i = 0; i < _specs.length; i++)
           Expanded(
             child: Padding(
-              padding: EdgeInsets.only(right: i == _specs.length - 1 ? 0 : 8),
+              padding: EdgeInsetsDirectional.only(end: i == _specs.length - 1 ? 0 : 8),
               child: _SocialCard(
                 height: height,
-                tooltip: _specs[i].tooltip,
+                tooltip: tr(_specs[i].tooltip),
                 onTap: () => onSelect(_specs[i].provider),
                 icon: _specs[i].iconBuilder(22),
               ),
@@ -60,7 +61,7 @@ class _SocialCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: tooltip,
+      message: tr(tooltip),
       child: Material(
         color: const Color(0xFFF3F4F6),
         borderRadius: BorderRadius.circular(9),

@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Site web public GROSHOP. Surchargeable au build :

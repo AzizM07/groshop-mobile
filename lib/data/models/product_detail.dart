@@ -62,11 +62,15 @@ class Review {
   final String id, reviewerName;
   final double rating;
   final String comment;
+  /// Date (ISO), variante achetée / source, achat vérifié.
+  final String? createdAt, label;
+  final bool verified;
   /// URLs des photos jointes à l'avis (affichées en vignettes + lightbox).
   final List<String> photos;
   const Review({
     required this.id, required this.reviewerName, required this.rating,
     this.comment = '', this.photos = const [],
+    this.createdAt, this.label, this.verified = false,
   });
   factory Review.fromJson(Map j) {
     final photos = <String>[];
@@ -82,6 +86,9 @@ class Review {
       rating: _d(j['rating']),
       comment: j['comment'] ?? '',
       photos: photos,
+      createdAt: j['created_at']?.toString(),
+      label: (j['variant_label'] ?? j['source_label'])?.toString(),
+      verified: j['verified_purchase'] == true || j['is_verified'] == true,
     );
   }
 }
@@ -130,7 +137,8 @@ class ProductDetail {
 
   // Fournisseur
   final String? supplierName, supplierSlug, supplierCity, supplierWilaya, supplierLogo, supplierBanner;
-  final bool supplierVerified;
+  final bool supplierVerified, returnsAccepted;
+  final String? supplierLastActive;
   final double? supplierRating;
   final int? supplierRatingCount;
 
@@ -152,7 +160,7 @@ class ProductDetail {
     this.badgeChoice = false, this.priceLocked = false, this.reference, this.categoryName, this.categorySlug,
     this.videoUrl, this.videoPoster,
     this.supplierName, this.supplierSlug, this.supplierCity, this.supplierWilaya, this.supplierLogo,
-    this.supplierBanner, this.supplierVerified = false, this.supplierRating, this.supplierRatingCount,
+    this.supplierBanner, this.supplierVerified = false, this.returnsAccepted = true, this.supplierLastActive, this.supplierRating, this.supplierRatingCount,
     this.choiceGroups = const [], this.variantCombos = const [], this.specs = const [],
     this.allowCustomization = false, this.customizationRequired = false,
     this.customizationMode = 'fixed', this.customizationExtra = 0,
@@ -211,6 +219,8 @@ class ProductDetail {
       supplierLogo: j['supplier_logo'] ?? j['brand_logo_url'],
       supplierBanner: j['supplier_banner'] ?? j['banner_url'],
       supplierVerified: j['supplier_verified'] == 'approved',
+      returnsAccepted: j['returns_accepted'] != false,
+      supplierLastActive: _sn(j['supplier_last_active'] ?? j['supplier_last_seen']),
       supplierRating: _dn(j['supplier_rating']),
       supplierRatingCount: j['supplier_rating_count'] == null ? null : _i(j['supplier_rating_count']),
       choiceGroups: (j['choice_groups'] as List? ?? []).whereType<Map>().map(ChoiceGroup.fromJson).toList(),

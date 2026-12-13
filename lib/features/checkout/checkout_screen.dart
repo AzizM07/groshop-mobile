@@ -11,7 +11,8 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,12 +21,14 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' hide Path; // latlong2 a aussi une classe Path → conflit avec dart:ui
 
 import '../../core/theme.dart';
+import '../../core/tn_phone.dart';
 import '../../data/api/api_client.dart' show dioProvider; // Dio de l'app (cookies + CSRF + refresh)
 import '../../data/models/cart.dart';
 import '../../state/cart_provider.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 // ─── Style ───────────────────────────────────────────────────────
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _orangeDeep = Color(0xFFFF5E00);
 const _orangeSoft = Color(0xFFFFF1E3);
 const _orangeTint = Color(0xFFFFF8F2);
@@ -227,6 +230,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _notes = TextEditingController();
   String? _error;
   bool _submitting = false;
+  String? _phoneOkFor; // id de l'adresse dont le client a coché « numéro correct et joignable »
   bool _showAllItems = false;
   int _step = 0; // 0 = Checkout · 1 = Livraison (2 = Paiement, écran suivant)
 
@@ -370,6 +374,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     if (widget.lines.isEmpty) return setState(() => _error = 'Votre panier est vide');
     final a = _selected;
     if (a == null) return setState(() => _error = 'Veuillez choisir une adresse de livraison');
+    // Téléphone obligatoire et valide (pas encore de SMS de vérification)
+    if (!isValidTnPhone(a.phone)) {
+      return setState(() => _error =
+          'Le numéro de cette adresse est invalide. Ajoutez une adresse avec un numéro tunisien valide.');
+    }
+    if (_phoneOkFor != a.id) {
+      return setState(() => _error = 'Cochez la case pour confirmer que votre numéro est correct et joignable.');
+    }
 
     setState(() { _error = null; _submitting = true; });
 
@@ -446,7 +458,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
             actions: const [
               Padding(
-                padding: EdgeInsets.only(right: 14),
+                padding: EdgeInsetsDirectional.only(end: 14),
                 child: Icon(Icons.lock_outline_rounded, size: 19, color: _mute),
               ),
             ],
@@ -479,6 +491,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           title: 'Adresse de livraison',
                           child: _addressContent(),
                         ),
+                        if (_selected != null) ...[
+                          const SizedBox(height: 12),
+                          _phoneConfirm(_selected!),
+                        ],
                         const SizedBox(height: 12),
                         _SectionCard(
                           icon: Icons.local_shipping_outlined,
@@ -533,6 +549,42 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
   }
 
+  /// Case obligatoire : le client confirme que son numéro est correct (pas encore de SMS de vérification).
+  Widget _phoneConfirm(Address a) {
+    final ok = isValidTnPhone(a.phone);
+    final checked = ok && _phoneOkFor == a.id;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 8, 12, 10),
+      decoration: BoxDecoration(
+        color: ok ? Colors.white : const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: ok ? const Color(0xFFEEF0F3) : const Color(0xFFFECACA)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Checkbox(
+          value: checked,
+          activeColor: const Color(0xFFFF5E00),
+          onChanged: ok ? (v) => setState(() => _phoneOkFor = v == true ? a.id : null) : null,
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (a.phone.isNotEmpty)
+                Text.raw(a.phone, style: AppTheme.body(size: 13.5, weight: FontWeight.w800, color: _ink)),
+              Text(
+                ok
+                    ? "Je confirme que ce numéro est correct et joignable : le fournisseur m'appellera pour la livraison."
+                    : 'Le numéro de cette adresse est invalide. Ajoutez une adresse avec un numéro tunisien valide (8 chiffres).',
+                style: AppTheme.body(size: 12.5, color: ok ? _mute : const Color(0xFFB91C1C)),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
   // ── Étape 1 · Checkout : articles + totaux ──
   Widget _checkoutContent(List<CartItem> items) {
     if (items.isEmpty) {
@@ -561,7 +613,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         ],
         if (items.length > _recapPreview)
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: TextButton(
               onPressed: () => setState(() => _showAllItems = !_showAllItems),
               style: TextButton.styleFrom(
@@ -594,7 +646,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           Expanded(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
+              alignment: AlignmentDirectional.centerEnd,
               child: Text('${_fmtMoney(total)} TND', maxLines: 1,
                   style: AppTheme.body(size: 19, weight: FontWeight.w800, color: _ink)),
             ),
@@ -652,7 +704,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         ),
         _DashedButton(label: 'Ajouter une adresse', icon: Icons.add_rounded, onTap: _openAddressSheet),
         Align(
-          alignment: Alignment.centerRight,
+          alignment: AlignmentDirectional.centerEnd,
           child: TextButton(
             onPressed: () => context.push('/dashboard/addresses'),
             style: TextButton.styleFrom(foregroundColor: _mute, padding: const EdgeInsets.only(top: 8)),
@@ -1251,13 +1303,13 @@ class _Label extends StatelessWidget {
   const _Label(this.text);
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 6, left: 2),
+        padding: const EdgeInsetsDirectional.only(bottom: 6, start: 2),
         child: Text(text, style: AppTheme.body(size: 12, weight: FontWeight.w600, color: _mute)),
       );
 }
 
 InputDecoration _decoration(String? hint) => InputDecoration(
-      hintText: hint,
+      hintText: trn(hint),
       hintStyle: AppTheme.body(size: 14, color: _faint),
       filled: true,
       fillColor: const Color(0xFFF8F9FA),
@@ -1358,7 +1410,7 @@ class _AddressSheetState extends State<_AddressSheet> {
 
   bool get _valid =>
       _name.text.trim().isNotEmpty &&
-      _phone.text.trim().isNotEmpty &&
+      isValidTnPhone(_phone.text) &&
       _street.text.trim().isNotEmpty &&
       _city.text.trim().isNotEmpty &&
       (_region ?? '').isNotEmpty;
@@ -1490,7 +1542,7 @@ class _AddressSheetState extends State<_AddressSheet> {
           const SizedBox(height: 10),
           Container(width: 40, height: 4, decoration: BoxDecoration(color: _line, borderRadius: BorderRadius.circular(4))),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 8, 6),
+            padding: const EdgeInsetsDirectional.fromSTEB(18, 12, 8, 6),
             child: Row(children: [
               Expanded(
                 child: Text('Nouvelle adresse', style: AppTheme.body(size: 18, weight: FontWeight.w800, color: _ink)),
@@ -1576,7 +1628,7 @@ class _AddressSheetState extends State<_AddressSheet> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(top: 6, left: 2),
+                  padding: const EdgeInsetsDirectional.only(top: 6, start: 2),
                   child: Text('Touchez la carte pour placer le repère — les champs se remplissent seuls.',
                       style: AppTheme.body(size: 11, color: _faint)),
                 ),
@@ -1592,6 +1644,12 @@ class _AddressSheetState extends State<_AddressSheet> {
                     ),
                   ),
                 ]),
+                if (_phone.text.trim().isNotEmpty && !isValidTnPhone(_phone.text))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Numéro invalide : 8 chiffres (ex. 22 123 456)',
+                        style: AppTheme.body(size: 12, color: const Color(0xFFB91C1C))),
+                  ),
                 const SizedBox(height: 12),
                 Row(children: [
                   Expanded(

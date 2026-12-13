@@ -94,6 +94,16 @@ class AccountApi {
     ));
   }
 
+  /// POST /auth/settings/email/change/ { new_email, password }
+  /// Envoie un lien de confirmation à la nouvelle adresse (comme le site).
+  /// Comptes Google / Facebook : mot de passe vide.
+  Future<void> requestEmailChange(String newEmail, String password) async {
+    _ok(await _dio.post(
+      '/auth/settings/email/change/',
+      data: {'new_email': newEmail, 'password': password},
+    ));
+  }
+
   /// PATCH /auth/language/ — 'fr' | 'en' | 'ar'
   Future<void> setLanguage(String lang) async {
     _ok(await _dio.patch('/auth/language/', data: {'language': lang}));

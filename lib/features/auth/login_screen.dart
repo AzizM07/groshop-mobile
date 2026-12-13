@@ -8,7 +8,8 @@
 
 import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,6 +19,7 @@ import '../../core/theme.dart';
 import '../../data/api/auth_api.dart';
 import '../../state/auth_provider.dart';
 import 'auth_widgets.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 /// Vérifie si un compte existe pour cet email.
 /// true / false, ou null si l'endpoint n'existe pas ou échoue
@@ -318,18 +320,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// Barre du haut : fermer + logo.
   Widget _header() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 6, 16, 6),
+      padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 16, 6),
       child: Row(
         children: [
           IconButton(
             onPressed: _close,
-            tooltip: 'Fermer',
+            tooltip: tr('Fermer'),
             icon: const Icon(Icons.close, size: 24, color: AuthUI.sub),
           ),
           const SizedBox(width: 2),
           Flexible(
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Image.asset(
                 'assets/images/groshop_logo.png',
                 height: 34,
@@ -444,7 +446,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         Padding(
           padding: const EdgeInsets.only(top: 6, bottom: 10),
           child: Align(
-            alignment: Alignment.centerRight,
+            alignment: AlignmentDirectional.centerEnd,
             child: TextButton(
               onPressed: _openForgot,
               style: TextButton.styleFrom(
@@ -473,7 +475,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Align(
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: Container(
             width: 48,
             height: 48,

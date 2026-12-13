@@ -5,6 +5,8 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/app_ping.dart';
+import 'core/app_update.dart';
+import 'core/i18n/i18n.dart';
 import 'core/push_service.dart';
 import 'data/api/api_client.dart';
 import 'data/storage/cookie_store.dart';
@@ -35,6 +37,8 @@ Future<void> main() async {
   final store = CookieStore();
   final dio = await buildDio(store);
   final prefs = await SharedPreferences.getInstance();
+  await I18n.init(prefs); // langue choisie (fr / en / ar) + dictionnaires
+  await AppUpdate.init(); // n° de build installé (mise à jour forcée / conseillée)
 
   // Conteneur créé ici (au lieu de ProviderScope) pour pouvoir donner le
   // routeur au service de notifications AVANT le premier écran : un tap sur

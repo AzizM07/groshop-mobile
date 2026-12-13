@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -65,34 +66,32 @@ class HomeCategoryRow extends ConsumerWidget {
     if (cats.isEmpty) return const SizedBox.shrink();
     final shown = cats.take(_maxItems).toList();
 
-    return SizedBox(
-      height: _circle + 40,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
-        itemCount: shown.length + 1,
-        itemBuilder: (context, i) {
-          if (i == shown.length) {
-            return _Item(
-              label: 'Tout voir',
-              icon: Icons.grid_view_rounded,
-              colors: const (Color(0xFFF3F4F6), Color(0xFF374151)),
-              onTap: () => context.go('/categories'),
-            );
-          }
-          final c = shown[i];
-          return _Item(
-            label: c.name,
-            imageUrl: c.imageUrl,
-            icon: _iconFor(c.name),
-            colors: _palette[i % _palette.length],
-            onTap: () {
-              HapticFeedback.selectionClick();
-              ref.read(homeCategoryProvider.notifier).state = c.id;
-            },
-          );
-        },
+    // Pas de hauteur fixe : la ligne s'adapte à la taille de police (aucun débordement).
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < shown.length; i++)
+            _Item(
+              label: shown[i].name,
+              imageUrl: shown[i].imageUrl,
+              icon: _iconFor(shown[i].name),
+              colors: _palette[i % _palette.length],
+              onTap: () {
+                HapticFeedback.selectionClick();
+                ref.read(homeCategoryProvider.notifier).state = shown[i].id;
+              },
+            ),
+          _Item(
+            label: 'Tout voir',
+            icon: Icons.grid_view_rounded,
+            colors: const (Color(0xFFF3F4F6), Color(0xFF374151)),
+            onTap: () => context.go('/categories'),
+          ),
+        ],
       ),
     );
   }

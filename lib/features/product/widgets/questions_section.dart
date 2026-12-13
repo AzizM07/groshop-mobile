@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
 import '../../../data/api/questions_api.dart';
 import '../../../state/auth_provider.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF0F1419);
 const _sub = Color(0xFF3D4853);
 const _mute = Color(0xFF6B7785);
@@ -101,7 +103,7 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('Connexion requise.'),
-        action: SnackBarAction(label: 'Se connecter', onPressed: () => context.push('/login')),
+        action: SnackBarAction(label: tr('Se connecter'), onPressed: () => context.push('/login')),
       ),
     );
   }
@@ -324,7 +326,7 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
                     isDense: true,
                     border: InputBorder.none,
                     contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                    hintText: 'Rechercher dans les questions…',
+                    hintText: tr('Rechercher dans les questions…'),
                     hintStyle: AppTheme.body(size: 13.5, color: _faint),
                   ),
                 ),
@@ -469,7 +471,7 @@ class _QuestionCardState extends State<_QuestionCard> {
 
           if (hidden > 0)
             Padding(
-              padding: const EdgeInsets.only(top: 8, left: 24),
+              padding: const EdgeInsetsDirectional.only(top: 8, start: 24),
               child: GestureDetector(
                 onTap: () => setState(() => _showAllAnswers = true),
                 child: Text('Voir $hidden réponse${hidden > 1 ? 's' : ''} de plus',
@@ -480,7 +482,7 @@ class _QuestionCardState extends State<_QuestionCard> {
 
           // Répondre
           Align(
-            alignment: Alignment.centerRight,
+            alignment: AlignmentDirectional.centerEnd,
             child: _replyOpen
                 ? null
                 : Padding(
@@ -503,7 +505,7 @@ class _QuestionCardState extends State<_QuestionCard> {
           ),
           if (_replyOpen)
             Padding(
-              padding: const EdgeInsets.only(top: 8, left: 24),
+              padding: const EdgeInsetsDirectional.only(top: 8, start: 24),
               child: _InlineForm(
                 hint: 'Écris ta réponse…',
                 submitLabel: 'Répondre',
@@ -523,7 +525,7 @@ class _QuestionCardState extends State<_QuestionCard> {
 
   Widget _answerBlock(QAnswer a) {
     return Padding(
-      padding: const EdgeInsets.only(top: 14, left: 24),
+      padding: const EdgeInsetsDirectional.only(top: 14, start: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -603,7 +605,7 @@ class _QuestionCardState extends State<_QuestionCard> {
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
-      child: Text(text, style: AppTheme.body(size: 14, color: _ink).copyWith(height: 1.45)),
+      child: Text.raw(text, style: AppTheme.body(size: 14, color: _ink).copyWith(height: 1.45)),
     );
   }
 
@@ -701,7 +703,7 @@ class _InlineFormState extends State<_InlineForm> {
           onChanged: (_) => setState(() {}),
           style: AppTheme.body(size: 14, color: _ink),
           decoration: InputDecoration(
-            hintText: widget.hint,
+            hintText: trn(widget.hint),
             hintStyle: AppTheme.body(size: 13.5, color: _faint),
             counterText: '',
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

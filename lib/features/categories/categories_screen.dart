@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,8 +13,9 @@ import '../../widgets/page_tracker.dart';
 import '../../widgets/product_card.dart';
 import '../../widgets/native_ad_tile.dart'; // ⚠️ adapte le chemin si NativeAdTile est ailleurs
 import '../home/widgets/home_header.dart' show HomeSearchBar;
+import '../../widgets/neutral_refresh.dart';
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF0F1419);
 
 /// Grille des sous-catégories : 3 colonnes × 4 lignes au maximum avant « Découvrir plus ».
@@ -22,7 +25,7 @@ const _maxCells = _cols * _maxRows; // 12
 
 /// Native ad dans « Trouvez de l'inspiration » : insérée après N produits,
 /// comme une carte parmi les autres (même colonne, même largeur).
-const _adAfter = 3;
+const _adAfter = 10;
 
 /// Largeur minimale d'une colonne pour y mettre la pub : AdMob exige une image
 /// d'au moins 120 × 120 dp. Téléphone large (≈ 411 dp) → colonne ≈ 135 dp : OK.
@@ -99,8 +102,15 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   ),
                   // ── Panneau droit ──
                   Expanded(
-                    child: ListView(
+                    child: NeutralRefresh(
+                      onRefresh: () async {
+                        ref.invalidate(categoriesProvider);
+                        ref.invalidate(categoryProductsProvider(_activeId));
+                        await ref.read(categoriesProvider.future);
+                      },
+                      child: ListView(
                       key: ValueKey(_activeId), // remonte en haut à chaque changement de catégorie
+                      physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(10, 12, 10, 24),
                       children: [
                         if (rightTitle != null)
@@ -165,6 +175,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                           },
                         ),
                       ],
+                    ),
                     ),
                   ),
                 ],
@@ -244,7 +255,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       onTap: () => _select(id),
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 8, 12),
         decoration: BoxDecoration(
           color: on ? Colors.white : Colors.transparent,
           border: Border(left: BorderSide(color: on ? _orange : Colors.transparent, width: 3)),
@@ -376,7 +387,7 @@ class _MarqueeText extends StatefulWidget {
 }
 
 class _MarqueeTextState extends State<_MarqueeText> with SingleTickerProviderStateMixin {
-  late final String _segment = '${widget.text}${widget.separator}';
+  late final String _segment = '${tr(widget.text)}${widget.separator}';
   late final TextPainter _tp = TextPainter(
     text: TextSpan(text: _segment, style: widget.style),
     textDirection: TextDirection.ltr,
@@ -415,7 +426,7 @@ class _MarqueeTextState extends State<_MarqueeText> with SingleTickerProviderSta
                 child: child,
               ),
               child: OverflowBox(
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 minWidth: 0,
                 maxWidth: double.infinity,
                 child: Row(

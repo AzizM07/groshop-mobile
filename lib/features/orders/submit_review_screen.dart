@@ -6,13 +6,15 @@
 //   Photos facultatives (6 max) : POST /products/upload-image/ puis URLs.
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../data/api/api_client.dart';
 import '../../widgets/saved_list_kit.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 const _labels = ['', 'Très mauvais', 'Mauvais', 'Correct', 'Bien', 'Excellent'];
 const _maxPhotos = 6;
@@ -44,7 +46,7 @@ class _SubmitReviewScreenState extends ConsumerState<SubmitReviewScreen> {
     final room = _maxPhotos - _photos.length;
     if (room <= 0 || _uploading) return;
     final picked = await ImagePicker().pickMultiImage(limit: room, imageQuality: 85, maxWidth: 1600);
-    if (picked.isEmpty) return;
+    if (picked.isEmpty || !mounted) return;
     setState(() {
       _uploading = true;
       _error = null;
@@ -154,7 +156,7 @@ class _SubmitReviewScreenState extends ConsumerState<SubmitReviewScreen> {
                   maxLines: 5,
                   maxLength: 1000,
                   decoration: InputDecoration(
-                    hintText: 'Votre commentaire (facultatif)',
+                    hintText: tr('Votre commentaire (facultatif)'),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),

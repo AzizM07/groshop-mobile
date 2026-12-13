@@ -2,7 +2,8 @@
 // Choix des notifications reçues (GET/PUT /notifications/prefs/).
 // Les notifications de commande et de messages sont toujours envoyées.
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';

@@ -3,6 +3,8 @@ import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config.dart';
 import '../storage/cookie_store.dart';
+import 'package:groshop/core/i18n/i18n.dart';
+import 'package:groshop/core/app_update.dart';
 
 final cookieStoreProvider = Provider<CookieStore>((ref) => CookieStore());
 
@@ -53,13 +55,17 @@ class _CsrfRefreshInterceptor extends QueuedInterceptor {
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
     final csrf = await _store.read('csrftoken', _base);
     if (csrf != null) options.headers['X-CSRFToken'] = csrf;
-    options.headers['X-Lang'] = 'fr';
+    options.headers['X-Lang'] = I18n.lang.value;
+    if (AppUpdate.build > 0) options.headers['X-App-Version'] = '${AppUpdate.build}';
     handler.next(options);
   }
 
   /// Access token expiré → refresh une seule fois, puis rejeu de la requête.
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) async {
+    // Version de l'app refusée par le serveur → écran « Mettez à jour ».
+    if (response.statusCode == 426) AppUpdate.forceFromServer();
+
     final req = response.requestOptions;
     final eligible = response.statusCode == 401 &&
         !_isAuthFree(req.path) &&

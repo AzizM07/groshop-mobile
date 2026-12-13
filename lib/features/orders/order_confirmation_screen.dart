@@ -8,15 +8,17 @@
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart' show dioProvider;
+import 'package:groshop/core/i18n/i18n.dart';
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _orangeSoft = Color(0xFFFFF1E3);
 const _orangeText = Color(0xFFC25200);
 const _ink = Color(0xFF14171A);
@@ -266,7 +268,7 @@ class _Banner extends StatelessWidget {
             child: IconButton(
               onPressed: onClose,
               icon: const Icon(Icons.close_rounded, size: 20, color: _ink),
-              tooltip: 'Retour à l’accueil',
+              tooltip: tr('Retour à l’accueil'),
             ),
           ),
         ),
@@ -550,6 +552,13 @@ class _ItemRow extends StatelessWidget {
             if (cat.isNotEmpty) ...[
               const SizedBox(height: 2),
               Text(cat, style: AppTheme.body(size: 11.5, color: _mute)),
+            ],
+            if ('${item['variant_label'] ?? ''}'.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text('${item['variant_label']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 12, weight: FontWeight.w600, color: _ink)),
             ],
             const SizedBox(height: 4),
             Text.rich(

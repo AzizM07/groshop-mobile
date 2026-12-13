@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,8 +11,9 @@ import '../../data/api/products_api.dart';
 import '../../data/models/product.dart';
 import '../../state/cart_provider.dart';
 import '../../widgets/product_card.dart';
+import '../../widgets/neutral_refresh.dart';
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
@@ -27,7 +30,10 @@ class FavorisScreen extends ConsumerStatefulWidget {
   ConsumerState<FavorisScreen> createState() => _FavorisScreenState();
 }
 
-class _FavorisScreenState extends ConsumerState<FavorisScreen> {
+class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<FavorisScreen> {
+  @override
+  void onLangChanged() => _load();
+
   List<Product>? _list; // favoris
   List<Product>? _reco;
   bool _editing = false;
@@ -118,7 +124,7 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> {
             // ── Onglet ──
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: Align(alignment: Alignment.centerLeft, child: _tab(list.length)),
+              child: Align(alignment: AlignmentDirectional.centerStart, child: _tab(list.length)),
             ),
 
             // ── Contenu ──
@@ -127,7 +133,13 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> {
                   ? const _Skeleton()
                   : isEmpty
                       ? const _EmptyState()
-                      : ListView(
+                      : NeutralRefresh(
+                          onRefresh: () async {
+                            await _load();
+                            await Future.delayed(const Duration(milliseconds: 600));
+                          },
+                          child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                           children: [
                             for (final p in list)
@@ -139,6 +151,7 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> {
                               ),
                             if (reco.isNotEmpty) _RecoSection(items: reco),
                           ],
+                        ),
                         ),
             ),
           ],
@@ -262,7 +275,7 @@ class _FavRowState extends ConsumerState<_FavRow> {
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (widget.editing) Padding(
-            padding: const EdgeInsets.only(right: 12, top: 50),
+            padding: const EdgeInsetsDirectional.only(end: 12, top: 50),
             child: _Checkbox(checked: widget.selected),
           ),
           ClipRRect(

@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../state/auth_provider.dart';
@@ -14,6 +15,7 @@ import '../features/search/visual_search_screen.dart';
 import '../features/supplier/supplier_shell.dart';
 import '../features/supplier/supplier_dashboard_screen.dart';
 import '../features/supplier/supplier_orders_screen.dart';
+import '../features/supplier/supplier_order_detail_screen.dart';
 import '../features/supplier/supplier_products_screen.dart';
 import '../features/supplier/supplier_product_form_screen.dart';
 import '../features/supplier/supplier_messages_screen.dart';
@@ -38,10 +40,14 @@ import '../features/orders/commandes_screen.dart';
 import '../features/assistance/assistance_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/notification_prefs_screen.dart';
+import '../features/notifications/notifications_screen.dart';
 import '../features/addresses/addresses_screen.dart';
 import '../features/orders/submit_review_screen.dart';
 import '../features/auth/pending_screen.dart';
 import '../features/supplier/supplier_plan_screen.dart';
+import '../features/supplier/supplier_verification_screen.dart';
+import '../features/supplier/supplier_ads_screen.dart';
+import '../features/supplier/supplier_ads_create_screen.dart';
 import '../features/trending/trending_screen.dart';
 
 class _RouterNotifier extends ChangeNotifier {
@@ -157,7 +163,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/messages/new',
         builder: (_, s) => DraftChatScreen(draft: s.extra is ChatDraft ? s.extra as ChatDraft : null),
       ),
-      GoRoute(path: '/messages/:id', builder: (_, s) => ChatScreen(conversationId: s.pathParameters['id']!)),
+      GoRoute(path: '/messages/:id', builder: (_, s) => ChatScreen(
+          conversationId: s.pathParameters['id']!,
+          hint: s.extra is ChatHint ? s.extra as ChatHint : null)),
 
       // ── Checkout : livraison (adresse + mode) ──
       // Les lignes cochées arrivent du panier via `extra`. Sans extra (lien
@@ -214,6 +222,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       // ── Assistance (chat centre d'aide) & paramètres ──
       GoRoute(path: '/assistance', builder: (_, __) => const AssistanceScreen()),
       GoRoute(path: '/parametres', builder: (_, __) => const SettingsScreen()),
+      GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
       GoRoute(path: '/parametres/notifications', builder: (_, __) => const NotificationPrefsScreen()),
 
       // ── Mon activité ──
@@ -224,6 +233,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       // ── Espace fournisseur (coque avec barre du bas) ──
       GoRoute(path: '/supplier', builder: (_, __) => const SupplierShell(index: 0, child: SupplierDashboardScreen())),
       GoRoute(path: '/supplier/orders', builder: (_, __) => const SupplierShell(index: 1, child: SupplierOrdersScreen())),
+      // Détail d'une commande (client, livraison, articles) + Accepter / Refuser
+      GoRoute(
+        path: '/supplier/orders/:id',
+        builder: (_, s) => SupplierOrderDetailScreen(orderId: s.pathParameters['id'] ?? ''),
+      ),
       GoRoute(path: '/supplier/products', builder: (_, __) => const SupplierShell(index: 2, child: SupplierProductsScreen())),
       GoRoute(path: '/supplier/messages', builder: (_, __) => const SupplierShell(index: 3, child: SupplierMessagesScreen())),
       GoRoute(path: '/supplier/settings', builder: (_, __) => const SupplierShell(index: 4, child: SupplierSettingsScreen())),
@@ -243,6 +257,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => SupplierProductFormScreen(productId: s.pathParameters['id']),
       ),
       GoRoute(path: '/supplier/plan', builder: (_, __) => const SupplierPlanScreen()),
+      GoRoute(path: '/supplier/verification', builder: (_, __) => const SupplierVerificationScreen()),
+      GoRoute(path: '/supplier/ads', builder: (_, __) => const SupplierAdsScreen()),
+      GoRoute(path: '/supplier/ads/new', builder: (_, __) => const SupplierAdsCreateScreen()),
     ],
   );
 });

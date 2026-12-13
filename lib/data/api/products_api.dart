@@ -24,7 +24,16 @@ class ProductsApi {
     return list.whereType<Map>().map((e) => Product.fromJson(e.cast<String, dynamic>())).toList();
   }
 
-  Future<List<Product>> recommended() async => _parseList((await _dio.get('/products/recommended/')).data);
+  /// Une page du fil « Pour vous » (même API paginée que le web : page, page_size, has_more).
+  Future<({List<Product> items, bool hasMore})> recommendedPage({int page = 1, int pageSize = 30}) async {
+    final d = (await _dio.get('/products/recommended/',
+            queryParameters: {'page': page, 'page_size': pageSize}))
+        .data;
+    return (items: _parseList(d), hasMore: d is Map && d['has_more'] == true);
+  }
+
+  /// 1re page (accueil, panier…).
+  Future<List<Product>> recommended() async => (await recommendedPage()).items;
   Future<List<Product>> trending() async => _parseList((await _dio.get('/products/trending/')).data);
 
   Future<List<Product>> list({String? categoryId, bool includeDescendants = false, int? pageSize}) async {

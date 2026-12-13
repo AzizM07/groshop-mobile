@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:go_router/go_router.dart';
 import '../core/theme.dart';
 import '../data/models/product.dart';
@@ -24,7 +26,7 @@ class ProductCard extends StatelessWidget {
     final p = product;
     final (mn, _) = p.priceRange;
 
-    return GestureDetector(
+    return ContentDirection(child: GestureDetector(
       onTap: () => context.push('/produit/${p.id}'),
       behavior: HitTestBehavior.opaque,
       child: Column(
@@ -139,7 +141,7 @@ class ProductCard extends StatelessWidget {
             ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _tag(String label, Color bg) => Container(

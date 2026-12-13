@@ -19,6 +19,8 @@ class ConversationNotifier extends AutoDisposeFamilyNotifier<ConvState, String> 
   Timer? _timer;
   DateTime? _cursor;
   final Set<String> _seen = {};
+  int _tick = 0;
+  bool _refreshingStatus = false;
 
   @override
   ConvState build(String conversationId) {
@@ -43,7 +45,22 @@ class ConversationNotifier extends AutoDisposeFamilyNotifier<ConvState, String> 
     }
   }
 
+  /// Rafraîchit le statut du fournisseur (En ligne / Hors ligne) sans toucher
+  /// aux messages. Le détail n'était chargé qu'à l'ouverture : le statut restait figé.
+  Future<void> _refreshStatus() async {
+    if (_refreshingStatus) return;
+    _refreshingStatus = true;
+    try {
+      final d = await _api.conversation(arg);
+      if (d != null && state.detail != null) {
+        state = ConvState(detail: d, messages: state.messages, loading: false);
+      }
+    } catch (_) {/* on retentera */}
+    _refreshingStatus = false;
+  }
+
   Future<void> _poll() async {
+    if (++_tick % 6 == 0) _refreshStatus(); // ≈ toutes les 17 s
     try {
       final res = await _api.poll(arg, after: _cursor);
       if (res.serverTime != null) _cursor = res.serverTime;

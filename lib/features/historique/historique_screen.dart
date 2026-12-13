@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
 import '../../data/api/account_api.dart';
@@ -6,6 +8,7 @@ import '../../data/api/products_api.dart';
 import '../../data/models/history_entry.dart';
 import '../../data/models/product.dart';
 import '../../widgets/saved_list_kit.dart';
+import '../../widgets/neutral_refresh.dart';
 
 class HistoriqueScreen extends ConsumerStatefulWidget {
   const HistoriqueScreen({super.key});
@@ -13,7 +16,10 @@ class HistoriqueScreen extends ConsumerStatefulWidget {
   ConsumerState<HistoriqueScreen> createState() => _HistoriqueScreenState();
 }
 
-class _HistoriqueScreenState extends ConsumerState<HistoriqueScreen> {
+class _HistoriqueScreenState extends ConsumerState<HistoriqueScreen> with LangReload<HistoriqueScreen> {
+  @override
+  void onLangChanged() => _load();
+
   List<HistoryEntry>? _list;
   List<Product>? _reco;
   bool _editing = false;
@@ -158,12 +164,19 @@ class _HistoriqueScreenState extends ConsumerState<HistoriqueScreen> {
                 ? const RowSkeleton()
                 : list.isEmpty
                     ? const SavedEmpty(icon: Icons.history, message: 'Aucun produit consulté récemment.')
-                    : ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                        children: [
-                          ..._rows(list),
-                          if (reco.isNotEmpty && !_editing) RecoSection(items: reco),
-                        ],
+                    : NeutralRefresh(
+                        onRefresh: () async {
+                          await _load();
+                          await Future.delayed(const Duration(milliseconds: 600));
+                        },
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                          children: [
+                            ..._rows(list),
+                            if (reco.isNotEmpty && !_editing) RecoSection(items: reco),
+                          ],
+                        ),
                       ),
           ),
         ]),

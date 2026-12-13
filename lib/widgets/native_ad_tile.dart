@@ -64,25 +64,22 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
     _tryTake();
   }
 
-  // Essaie de piocher une ad prête ; réessaie une fois plus tard si le pool
-  // n'a encore rien (le temps que les 1res ads chargent au démarrage).
-  void _tryTake() {
+  // Essaie de piocher une ad prête ; si le pool n'a encore rien, réessaie toutes
+  // les 2 s (jusqu'à ~12 s) avant de masquer la cellule. Le pool est préchargé
+  // dès l'ouverture de l'accueil, donc la pub est en général prête immédiatement.
+  static const _retryEvery = Duration(seconds: 2);
+  static const _maxRetries = 6;
+
+  void _tryTake([int attempt = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || _ad != null) return;
       final ad = ref.read(nativeAdPoolProvider.notifier).take();
       if (ad != null) {
         setState(() => _ad = ad);
+      } else if (attempt >= _maxRetries) {
+        setState(() => _givenUp = true); // vraiment rien → on masque
       } else {
-        // 2e chance après un court délai (pool encore en train de charger).
-        Future.delayed(const Duration(seconds: 3), () {
-          if (!mounted || _ad != null) return;
-          final retry = ref.read(nativeAdPoolProvider.notifier).take();
-          if (retry != null) {
-            setState(() => _ad = retry);
-          } else {
-            setState(() => _givenUp = true); // vraiment rien → on masque
-          }
-        });
+        Future.delayed(_retryEvery, () => _tryTake(attempt + 1));
       }
     });
   }

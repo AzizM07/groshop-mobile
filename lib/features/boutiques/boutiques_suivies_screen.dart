@@ -1,11 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
 import '../../data/api/account_api.dart';
 import '../../data/models/followed_shop.dart';
 import '../../widgets/saved_list_kit.dart';
+import '../../widgets/neutral_refresh.dart';
 
 class BoutiquesSuiviesScreen extends ConsumerStatefulWidget {
   const BoutiquesSuiviesScreen({super.key});
@@ -13,7 +16,10 @@ class BoutiquesSuiviesScreen extends ConsumerStatefulWidget {
   ConsumerState<BoutiquesSuiviesScreen> createState() => _BoutiquesSuiviesScreenState();
 }
 
-class _BoutiquesSuiviesScreenState extends ConsumerState<BoutiquesSuiviesScreen> {
+class _BoutiquesSuiviesScreenState extends ConsumerState<BoutiquesSuiviesScreen> with LangReload<BoutiquesSuiviesScreen> {
+  @override
+  void onLangChanged() => _load();
+
   List<FollowedShop>? _list;
   bool _editing = false;
   final Set<String> _selected = {};
@@ -86,8 +92,7 @@ class _BoutiquesSuiviesScreenState extends ConsumerState<BoutiquesSuiviesScreen>
                         icon: Icons.storefront_outlined,
                         message: 'Vous ne suivez aucune boutique pour le moment.',
                       )
-                    : RefreshIndicator(
-                        color: SavedColors.orange,
+                    : NeutralRefresh(
                         onRefresh: _load,
                         child: ListView(
                           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -147,7 +152,7 @@ class _ShopRow extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             if (editing)
-              Padding(padding: const EdgeInsets.only(right: 12), child: SelectCheckbox(checked: selected)),
+              Padding(padding: const EdgeInsetsDirectional.only(end: 12), child: SelectCheckbox(checked: selected)),
             _Logo(s: s),
             const SizedBox(width: 12),
             Expanded(

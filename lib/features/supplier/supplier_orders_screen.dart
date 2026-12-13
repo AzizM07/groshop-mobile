@@ -1,11 +1,17 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../data/api/network_error.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
 import '../../widgets/no_connection_view.dart';
+import '../../widgets/neutral_refresh.dart';
+import 'order_flow.dart';
 
 // ═══════ Palette (identique au dashboard) ═══════
 const _orange = Color(0xFFFF8A00);
@@ -16,6 +22,8 @@ const _pink = Color(0xFFF25C6E);
 const _pinkSoft = Color(0xFFFFE8EA);
 const _green = Color(0xFF1FB57A);
 const _greenSoft = Color(0xFFE2F8EE);
+const _red = Color(0xFFDC2626);
+const _redSoft = Color(0xFFFEF2F2);
 const _violet = Color(0xFF8B5CF6);
 const _violetSoft = Color(0xFFF0EAFF);
 const _bg = Color(0xFFFAFAFB);
@@ -56,7 +64,6 @@ const _statusStyle = <String, (Color, Color)>{
   'delivered': (_greenSoft, _green),
   'cancelled': (_tile, _mute),
 };
-const _statusOrder = ['pending', 'confirmed', 'in_production', 'shipped', 'delivered', 'cancelled'];
 
 const _tabs = [
   ('all', 'Toutes'),
@@ -77,6 +84,22 @@ class SupplierOrdersScreen extends ConsumerStatefulWidget {
 
 class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
   String _tab = 'all';
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    // Les comptes à rebours des commandes en attente avancent chaque minute.
+    _tick = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
 
   String _ago(DateTime? d) {
     if (d == null) return '';
@@ -87,8 +110,8 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
     return j < 30 ? '$j j' : '${d.day}/${d.month}';
   }
 
-  String _shortId(SubOrder o) =>
-      '#${o.id.length > 8 ? o.id.substring(0, 8).toUpperCase() : o.id.toUpperCase()}';
+  /// ORD-2026-0027 : le même n° que dans la notification et chez le client.
+  String _shortId(SubOrder o) => o.displayRef;
 
   Future<void> _refresh() async {
     ref.invalidate(supplierOrdersProvider);
@@ -98,32 +121,40 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
   }
 
   Future<void> _changeStatus(SubOrder o, String status) async {
-    try {
-      await ref.read(supplierApiProvider).updateOrderStatus(o.id, status);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(isNetworkError(e)
-                ? 'Pas de connexion Internet. Statut non modifié.'
-                : 'Échec du changement de statut.'),
-          ),
-        );
-      }
-    }
-    ref.invalidate(supplierOrdersProvider);
+    await changeOrderStatus(context, ref, o, status);
   }
 
+  void _openDetail(SubOrder o) => context.push('/supplier/orders/${o.id}');
+
   void _openStatusSheet(SubOrder o) {
+    final pending = o.status == 'pending';
+    // Règles du serveur : on avance d'une étape logique, jamais en arrière
+    // (nouvelle commande : ACCEPTER ou REFUSER d'abord ; expédiée : plus d'annulation).
+    const next = <String, List<String>>{
+      'pending': ['confirmed', 'cancelled'],
+      'confirmed': ['in_production', 'shipped', 'cancelled'],
+      'in_production': ['shipped', 'cancelled'],
+      'shipped': ['delivered'],
+    };
+    final options = [o.status, ...(next[o.status] ?? const <String>[])];
+    String labelFor(String st) {
+      if (pending && st == 'confirmed') return 'Accepter la commande';
+      if (pending && st == 'cancelled') return 'Refuser la commande';
+      return _statusLabel[st] ?? st;
+    }
+
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       builder: (ctx) => SafeArea(
         top: false,
-        child: Padding(
+        // Défilement : avec 6 statuts + textes arabes plus hauts, la feuille ne déborde jamais.
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -135,25 +166,36 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                 decoration: BoxDecoration(color: _grid, borderRadius: BorderRadius.circular(3)),
               ),
               Align(
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Changer le statut',
+                    Text(pending ? 'Répondre à la commande' : 'Changer le statut',
                         style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink)),
                     const SizedBox(height: 3),
-                    Text('${o.buyerName ?? 'Client'} · ${_shortId(o)}',
+                    Text.raw('${o.buyerName ?? 'Client'} · ${_shortId(o)}',
                         style: AppTheme.body(size: 12, color: _mute)),
+                    if (pending) ...[
+                      const SizedBox(height: 3),
+                      Text('Acceptez ou refusez avant de continuer.',
+                          style: AppTheme.body(size: 12, color: _mute)),
+                    ],
+                    if (_variantLines(o).isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text.raw(_variantLines(o), style: AppTheme.body(size: 12, weight: FontWeight.w600, color: _ink)),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(height: 14),
-              for (final st in _statusOrder)
+              for (final st in options)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _StatusOption(
-                    label: _statusLabel[st] ?? st,
-                    style: _statusStyle[st]!,
+                    label: labelFor(st),
+                    style: pending && st == 'confirmed'
+                        ? (_greenSoft, _green)
+                        : (pending && st == 'cancelled' ? (_redSoft, _red) : _statusStyle[st]!),
                     selected: st == o.status,
                     onTap: () {
                       Navigator.pop(ctx);
@@ -187,15 +229,20 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
       counts[o.status] = (counts[o.status] ?? 0) + 1;
     }
 
+    // Les commandes à accepter / refuser passent en premier (la plus ancienne = la plus urgente).
     final filtered = all.where((o) => _tab == 'all' || o.status == _tab).toList()
-      ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
+      ..sort((a, b) {
+        final pa = a.status == 'pending', pb = b.status == 'pending';
+        if (pa != pb) return pa ? -1 : 1;
+        final c = (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0));
+        return pa ? -c : c;
+      });
 
     final ca = all.where((o) => o.status != 'cancelled').fold(0.0, (s, o) => s + o.subtotalTnd);
 
     return ColoredBox(
       color: _bg,
-      child: RefreshIndicator(
-        color: _orange,
+      child: NeutralRefresh(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -262,7 +309,21 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
     );
   }
 
+  /// Ce que le client a choisi (variantes × quantité). Vide si aucune variante.
+  /// Un seul article : « Couleur: Rouge, Taille: XL × 3 » ; plusieurs : une ligne par article.
+  String _variantLines(SubOrder o) {
+    if (!o.items.any((it) => it.variantLabel.isNotEmpty)) return '';
+    final single = o.items.length == 1;
+    return o.items
+        .where((it) => it.variantLabel.isNotEmpty)
+        .map((it) => single
+            ? '${it.variantLabel} × ${it.quantity}'
+            : '${it.productName} : ${it.variantLabel} × ${it.quantity}')
+        .join('\n');
+  }
+
   Widget _orderCard(SubOrder o) {
+    final variants = _variantLines(o);
     final first = o.items.isNotEmpty ? o.items.first.productName : '—';
     final label = o.itemsCount > 1 ? '$first +${o.itemsCount - 1}' : first;
     final st = _statusStyle[o.status] ?? _statusStyle['pending']!;
@@ -274,15 +335,22 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(22),
-          onTap: () => _openStatusSheet(o),
+          onTap: () => _openDetail(o),
           child: Ink(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(22),
               boxShadow: _shadow,
+              border: o.status == 'pending'
+                  ? Border.all(color: (orderIsOverdue(o) ? _red : _orange).withOpacity(0.45), width: 1.2)
+                  : null,
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   width: 80,
@@ -312,7 +380,14 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
                           ),
-                          const Icon(Icons.more_vert_rounded, size: 18, color: _faint),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _openStatusSheet(o),
+                            child: const Padding(
+                              padding: EdgeInsets.all(2),
+                              child: Icon(Icons.more_vert_rounded, size: 18, color: _faint),
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 3),
@@ -322,6 +397,15 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.body(size: 12, color: _mute),
                       ),
+                      if (variants.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          variants,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.body(size: 12, weight: FontWeight.w600, color: _ink),
+                        ),
+                      ],
                       const SizedBox(height: 2),
                       Text(
                         '${_shortId(o)} · ${o.buyerName ?? 'Client'} · ${_ago(o.createdAt)}',
@@ -343,7 +427,7 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                             const Icon(Icons.credit_card_rounded, size: 12, color: _faint),
                             const SizedBox(width: 4),
                             Flexible(
-                              child: Text(o.paymentMethod!,
+                              child: Text(orderPaymentLabel[o.paymentMethod] ?? o.paymentMethod!,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTheme.body(size: 10.5, color: _faint)),
@@ -356,8 +440,87 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                 ),
               ],
             ),
+            if (o.status == 'pending') _pendingBar(o),
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Nouvelle commande : compte à rebours + Refuser / Accepter directement depuis la liste.
+  Widget _pendingBar(SubOrder o) {
+    final overdue = orderIsOverdue(o);
+    final left = orderTimeLeft(o);
+    final urgent = overdue || (left != null && left.inHours < 4);
+    final fg = urgent ? _red : _orange;
+    final msg = overdue
+        ? 'En retard : répondez maintenant'
+        : (left == null ? 'À accepter ou refuser' : 'Il reste ${orderDurationText(left)} pour répondre');
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(color: urgent ? _redSoft : _orangeSoft, borderRadius: BorderRadius.circular(12)),
+            child: Row(
+              children: [
+                Icon(overdue ? Icons.warning_amber_rounded : Icons.timer_outlined, size: 16, color: fg),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(msg,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 12, weight: FontWeight.w700, color: fg)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: OutlinedButton(
+                    onPressed: () => _changeStatus(o, 'cancelled'),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: _red),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Refuser', maxLines: 1, style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _red)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: ElevatedButton(
+                    onPressed: () => _changeStatus(o, 'confirmed'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _green,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Accepter', maxLines: 1, style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: Colors.white)),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -545,7 +708,7 @@ class _KpiTile extends StatelessWidget {
               // FittedBox : un grand chiffre (ex. CA) rétrécit au lieu de déborder.
               FittedBox(
                 fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.baseline,

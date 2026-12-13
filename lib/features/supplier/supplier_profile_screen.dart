@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,8 @@ import '../../data/api/supplier_api.dart';
 import '../../data/models/product.dart';
 import '../../data/models/supplier_profile_models.dart';
 import '../../widgets/product_card.dart';
+import '../messages/chat_screen.dart' show ChatHint;
+import 'package:groshop/core/i18n/i18n.dart';
 
 // ── Palette identique à la page produit (orange GROSHOP mobile + accents vifs) ──
 const _orange = Color(0xFFFF7F02);
@@ -24,6 +27,8 @@ const _chipBg = Color(0xFFF5F6F8);
 const _green = Color(0xFF12B84F);
 const _blue = Color(0xFF1E88FF);
 const _star = Color(0xFFFFB800);
+const _pink = Color(0xFFF0145A);
+const _violet = Color(0xFF8B5CF6);
 const _starOff = Color(0xFFE5E7EB);
 const _bg = Color(0xFFF2F2EF);
 const _gap = 8.0;
@@ -55,26 +60,23 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
   bool _notFound = false;
 
   bool _following = false;
+  bool _contacting = false;
   bool _copied = false;
   int _tab = 0; // 0 Accueil · 1 Produits · 2 Profil · 3 Avis
 
   final _scroll = ScrollController();
-  final _productsKey = GlobalKey();
-  final _profileKey = GlobalKey();
-  final _reviewsKey = GlobalKey();
+  final _tabsKey = GlobalKey();
 
-  double _topPad = 0, _bannerH = 240;
+  double _topPad = 0, _bannerH = 170;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_spy);
     _load();
   }
 
   @override
   void dispose() {
-    _scroll.removeListener(_spy);
     _scroll.dispose();
     super.dispose();
   }
@@ -96,38 +98,22 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     }
   }
 
-  double get _threshold => _topPad + _tabsH;
-
-  void _spy() {
-    if (!_scroll.hasClients) return;
-    int active = 0;
-    final entries = [_productsKey, _profileKey, _reviewsKey];
-    for (var i = 0; i < entries.length; i++) {
-      final ctx = entries[i].currentContext;
-      if (ctx == null) continue;
-      final box = ctx.findRenderObject();
-      if (box is! RenderBox) continue;
-      final dy = box.localToGlobal(Offset.zero).dy;
-      if (dy <= _threshold + 4) active = i + 1;
-    }
-    if (active != _tab) setState(() => _tab = active);
-  }
-
+  /// Change d'onglet ; si les onglets sont déjà collés en haut, remonte au début du contenu.
   void _goTo(int i) {
     setState(() => _tab = i);
-    if (i == 0) {
-      _scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
-      return;
-    }
-    final key = [_productsKey, _profileKey, _reviewsKey][i - 1];
-    final ctx = key.currentContext;
-    if (ctx == null) return;
-    final box = ctx.findRenderObject();
-    if (box is! RenderBox) return;
-    final dy = box.localToGlobal(Offset.zero).dy;
-    final target = (_scroll.offset + dy - _threshold)
-        .clamp(0.0, _scroll.position.maxScrollExtent);
-    _scroll.animateTo(target, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final ctx = _tabsKey.currentContext;
+      if (ctx == null) return;
+      final box = ctx.findRenderObject();
+      if (box is! RenderBox) return;
+      final dy = box.localToGlobal(Offset.zero).dy;
+      if (dy < _topPad) {
+        final target = (_scroll.offset + dy - _topPad)
+            .clamp(0.0, _scroll.position.maxScrollExtent);
+        _scroll.jumpTo(target);
+      }
+    });
   }
 
   void _snack(String m) =>
@@ -141,12 +127,22 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
   }
 
   Future<void> _contact() async {
+    if (_contacting) return;
+    HapticFeedback.selectionClick();
+    setState(() => _contacting = true); // retour visuel immédiat (spinner sur le bouton)
     final api = ref.read(supplierApiProvider);
+    final sp = _sp;
     try {
       final id = await api.startConversation(widget.slug);
       if (!mounted) return;
       if (id != null && id.isNotEmpty) {
-        context.push('/messages/$id');
+        // Nom + logo transmis → l'en-tête du chat s'affiche instantanément.
+        context.push('/messages/$id',
+            extra: ChatHint(
+              name: sp?.companyName ?? '',
+              logoUrl: sp?.store.logoUrl,
+              slug: widget.slug,
+            ));
       } else {
         context.push('/dashboard/messages');
       }
@@ -159,6 +155,8 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
       }
     } catch (_) {
       if (mounted) _snack("Impossible d'ouvrir la messagerie pour le moment.");
+    } finally {
+      if (mounted) setState(() => _contacting = false);
     }
   }
 
@@ -170,7 +168,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
   @override
   Widget build(BuildContext context) {
     _topPad = MediaQuery.paddingOf(context).top;
-    _bannerH = (MediaQuery.sizeOf(context).height * 0.4).clamp(200.0, 340.0);
+    _bannerH = (MediaQuery.sizeOf(context).height * 0.22).clamp(150.0, 200.0);
 
     if (_loading) {
       return const Scaffold(
@@ -202,25 +200,23 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
           child: CustomScrollView(
             controller: _scroll,
             slivers: [
-              SliverToBoxAdapter(child: _bannerAndCard(sp)),
+              SliverToBoxAdapter(child: _bannerAndIdentity(sp)),
+              SliverToBoxAdapter(child: SizedBox(key: _tabsKey, height: 0)),
               SliverPersistentHeader(
                 pinned: true,
                 delegate: _TabsHeaderDelegate(
                   active: _tab,
                   labels: const ['Accueil', 'Produits', 'Profil', 'Avis'],
+                  counts: [
+                    '',
+                    '${sp.totalProducts > 0 ? sp.totalProducts : _products.length}',
+                    '',
+                    '${sp.ratingCount}',
+                  ],
                   onTap: _goTo,
                 ),
               ),
-              SliverToBoxAdapter(child: _statsRow(sp)),
-              SliverToBoxAdapter(
-                child: Container(key: _productsKey, child: _productsSection()),
-              ),
-              SliverToBoxAdapter(
-                child: Container(key: _profileKey, child: _profileSection(sp.store)),
-              ),
-              SliverToBoxAdapter(
-                child: Container(key: _reviewsKey, child: _reviewsSection(sp)),
-              ),
+              SliverToBoxAdapter(child: _tabBody(sp)),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           ),
@@ -230,8 +226,8 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     );
   }
 
-  // ── Bannière + carte identité qui chevauche ──
-  Widget _bannerAndCard(SupplierProfile sp) {
+  // ── Bannière courte + bloc identité (logo à cheval) ──
+  Widget _bannerAndIdentity(SupplierProfile sp) {
     final store = sp.store;
     final hasBanner = store.bannerUrl != null && store.bannerUrl!.isNotEmpty;
     final banners = store.banners;
@@ -257,7 +253,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                       ? CachedNetworkImage(imageUrl: banners.first, fit: BoxFit.cover,
                           errorWidget: (_, __, ___) => _bannerFallback())
                       : _bannerFallback(),
-          const DecoratedBox(
+          const IgnorePointer(child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter, end: Alignment.bottomCenter,
@@ -265,19 +261,21 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                 stops: [0.0, 0.35, 1.0],
               ),
             ),
-          ),
+          )),
           Positioned(
             top: 10, left: 12, right: 12,
             child: Row(children: [
               _glassCircle(Icons.chevron_left_rounded, 26,
                   () => context.canPop() ? context.pop() : context.go('/')),
               const Spacer(),
+              _glassCircle(Icons.search_rounded, 20, () => _goTo(1)),
+              const SizedBox(width: 8),
               _glassCircle(_copied ? Icons.check_rounded : Icons.share_outlined, 20, _share,
                   color: _copied ? _green : _ink),
             ]),
           ),
           if (banners.length > 1)
-            Positioned(left: 0, right: 0, bottom: 28, child: IgnorePointer(
+            Positioned(left: 0, right: 0, bottom: 6, child: IgnorePointer(
               child: Row(mainAxisAlignment: MainAxisAlignment.center,
                   children: List.generate(banners.length, (i) => AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
@@ -289,18 +287,15 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                       ))),
             )),
           if (store.heroTitle != null)
-            Positioned(left: 16, right: 16, bottom: 40, child: IgnorePointer(child: Text(
+            Positioned(left: 16, right: 16, bottom: 14, child: IgnorePointer(child: Text(
               store.heroTitle!,
-              maxLines: 3, overflow: TextOverflow.ellipsis,
-              style: AppTheme.body(size: 15.5, weight: FontWeight.w700, color: Colors.white).copyWith(
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: AppTheme.body(size: 14, weight: FontWeight.w700, color: Colors.white).copyWith(
                   height: 1.35, shadows: const [Shadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 1))]),
             ))),
         ]),
       ),
-      Transform.translate(
-        offset: const Offset(0, -20),
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: _identityCard(sp)),
-      ),
+      _identityBlock(sp),
     ]);
   }
 
@@ -330,72 +325,88 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         ),
       );
 
-  Widget _identityCard(SupplierProfile sp) {
+  Widget _identityBlock(SupplierProfile sp) {
     final store = sp.store;
     final place = ['${sp.city}', sp.wilaya].where((e) => e.trim().isNotEmpty).map((e) => e.trim()).toSet().join(', ');
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
-          boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 20, offset: Offset(0, 6))]),
+      width: double.infinity,
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Container(
-            width: 60, height: 60,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              border: Border.all(color: _line, width: 1.5),
+        // logo qui chevauche la bannière + pastille de statut
+        SizedBox(
+          height: 52,
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned(
+              left: 0, top: -34,
+              child: Container(
+                width: 84, height: 84,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 3),
+                  boxShadow: const [BoxShadow(color: Color(0x24000000), blurRadius: 10, offset: Offset(0, 3))],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: store.logoUrl != null && store.logoUrl!.isNotEmpty
+                    ? CachedNetworkImage(imageUrl: store.logoUrl!, fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) => _logoFallback(sp.companyName))
+                    : _logoFallback(sp.companyName),
+              ),
             ),
-            clipBehavior: Clip.antiAlias,
-            child: store.logoUrl != null && store.logoUrl!.isNotEmpty
-                ? CachedNetworkImage(imageUrl: store.logoUrl!, fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => _logoFallback(sp.companyName))
-                : _logoFallback(sp.companyName),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Flexible(child: Text(sp.companyName, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: AppTheme.body(size: 18, weight: FontWeight.w800, color: _ink))),
-              if (sp.verified) const Padding(padding: EdgeInsets.only(left: 5),
-                  child: Icon(Icons.verified_rounded, size: 18, color: _blue)),
-            ]),
-            if (place.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              Row(children: [
-                const Icon(Icons.location_on_outlined, size: 13, color: _mute),
-                const SizedBox(width: 3),
-                Flexible(child: Text(place,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 12.5, color: _mute))),
-              ]),
-            ],
-          ])),
-        ]),
-        const SizedBox(height: 12),
-        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, runSpacing: 6, children: [
-          if (sp.ratingCount > 0) ...[
-            _stars(sp.ratingAvg, 15),
-            Text(sp.ratingAvg.toStringAsFixed(1), style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink)),
-            _dot(),
-            GestureDetector(onTap: () => _goTo(3), child: Text('${sp.ratingCount} avis',
-                style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _blue)
-                    .copyWith(decoration: TextDecoration.underline, decorationColor: _blue))),
-          ] else
-            Text('Nouveau vendeur', style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _mute)),
-          _dot(),
-          Text('${_fmtCount(sp.followersCount)} abonnés', style: AppTheme.body(size: 13, color: _mute)),
-        ]),
-        const SizedBox(height: 14),
+            Positioned(
+              left: 96, right: 0, bottom: 4,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: sp.ratingCount > 0
+                    ? Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+                        _stars(sp.ratingAvg, 15),
+                        Text(sp.ratingAvg.toStringAsFixed(1),
+                            style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink)),
+                        GestureDetector(
+                          onTap: () => _goTo(3),
+                          child: Text('${sp.ratingCount} avis',
+                              style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _blue)
+                                  .copyWith(decoration: TextDecoration.underline, decorationColor: _blue)),
+                        ),
+                      ])
+                    : Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: _orangeTint, borderRadius: BorderRadius.circular(999)),
+                        child: Text('Nouveau vendeur',
+                            style: AppTheme.body(size: 12, weight: FontWeight.w700, color: _orange)),
+                      ),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 8),
         Row(children: [
-          Expanded(child: _followBtn(height: 44)),
-          const SizedBox(width: 8),
-          Expanded(child: _filledBtn('Contacter', Icons.chat_bubble_outline_rounded, _contact, height: 44)),
+          Flexible(child: Text(sp.companyName, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: AppTheme.body(size: 22, weight: FontWeight.w800, color: _ink))),
+          if (sp.verified) const Padding(padding: EdgeInsetsDirectional.only(start: 6),
+              child: Icon(Icons.verified_rounded, size: 21, color: _blue)),
+        ]),
+        if (place.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Row(children: [
+            const Icon(Icons.location_on_outlined, size: 14, color: _mute),
+            const SizedBox(width: 3),
+            Flexible(child: Text(place,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 13.5, color: _mute))),
+          ]),
+        ],
+        const SizedBox(height: 12),
+        _statsStrip(sp),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: _followBtn(height: 46)),
+          const SizedBox(width: 10),
+          Expanded(child: _filledBtn('Contacter', Icons.chat_bubble_outline_rounded, _contact, height: 46, loading: _contacting)),
         ]),
       ]),
     );
   }
-
-  Widget _dot() => Text('·', style: AppTheme.body(size: 13, color: _mute));
 
   Widget _logoFallback(String name) => Center(child: Text(name.isNotEmpty ? name[0].toUpperCase() : '?',
       style: AppTheme.body(size: 24, weight: FontWeight.w700, color: _orange)));
@@ -409,18 +420,27 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
             size: size, color: (full || half) ? _star : _starOff);
       }));
 
-  // ── Stats (section Accueil) ──
-  Widget _statsRow(SupplierProfile sp) {
+  // ── Stats sur une seule ligne ──
+  Widget _statsStrip(SupplierProfile sp) {
     final years = _years(sp.createdAt);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+    Widget cell(String value, String label, Color color) => Expanded(child: Column(children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value, style: AppTheme.body(size: 17, weight: FontWeight.w800, color: color)),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: AppTheme.body(size: 12, color: _mute)),
+        ]));
+    final divider = Container(width: 1, height: 30, color: _line);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(border: Border.all(color: _line), borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
-        _statCard(Icons.inventory_2_outlined, '${sp.totalProducts > 0 ? sp.totalProducts : _products.length}', 'Produits'),
-        const SizedBox(width: 8),
-        _statCard(Icons.people_outline_rounded, _fmtCount(sp.followersCount), 'Abonnés'),
-        const SizedBox(width: 8),
-        _statCard(Icons.workspace_premium_outlined,
-            years != null ? '$years ${years > 1 ? 'ans' : 'an'}' : '—', 'Ancienneté'),
+        cell('${sp.totalProducts > 0 ? sp.totalProducts : _products.length}', 'Produits', _orange),
+        divider,
+        cell(_fmtCount(sp.followersCount), 'Abonnés', _blue),
+        divider,
+        cell(years != null ? '$years ${years > 1 ? 'ans' : 'an'}' : '—', 'Ancienneté', _green),
       ]),
     );
   }
@@ -433,27 +453,12 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     return y < 1 ? 1 : y;
   }
 
-  Widget _statCard(IconData icon, String value, String label) => Expanded(child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-        child: Column(children: [
-          Icon(icon, size: 18, color: _orange),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(value, style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
-          ),
-          const SizedBox(height: 2),
-          Text(label, style: AppTheme.body(size: 11.5, color: _mute)),
-        ]),
-      ));
-
   // ── Section blanche bord à bord (comme la page produit) ──
-  Widget _section({required List<Widget> children}) => Container(
+  Widget _section({required List<Widget> children, Color color = Colors.white}) => Container(
         width: double.infinity,
         margin: const EdgeInsets.only(top: _gap),
         padding: const EdgeInsets.only(bottom: 16),
-        color: Colors.white,
+        color: color,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
       );
 
@@ -476,8 +481,9 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     }).toList();
   }
 
-  Widget _row(String small, String title, List<Product> items) => _section(children: [
-        _sectionTitle(small, title, ''),
+  Widget _row(String small, String title, List<Product> items,
+          {Color accent = _orange, Color bg = Colors.white}) => _section(color: bg, children: [
+        _sectionTitle(small, title, '', accent: accent),
         SizedBox(
           height: 300,
           child: ListView.separated(
@@ -490,69 +496,131 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         ),
       ]);
 
-  Widget _productsSection() {
+  // ── Contenu de l'onglet actif ──
+  Widget _tabBody(SupplierProfile sp) {
+    switch (_tab) {
+      case 1:
+        return _productsTab();
+      case 2:
+        return _profileSection(sp);
+      case 3:
+        return _reviewsSection(sp);
+      default:
+        return _homeTab(sp);
+    }
+  }
+
+  // ── Accueil : promos, meilleures ventes, catégories, aperçu catalogue, accès profil ──
+  Widget _homeTab(SupplierProfile sp) {
     final best = [..._products]..sort((a, b) => (b.soldCount ?? 0).compareTo(a.soldCount ?? 0));
     final bestList = best.where((p) => (p.soldCount ?? 0) > 0).take(10).toList();
     final promo = _products.where((p) => (p.discount ?? 0) > 0).take(10).toList();
-    final list = _filtered;
-    final visible = list.take(_shown).toList();
-    final cats = _cats;
-    final searching = _query.trim().isNotEmpty || _cat != null;
+    final preview = _products.take(4).toList();
+    final hasProfile = sp.store.description != null || sp.store.mission != null;
     return Column(children: [
-      if (!searching && bestList.length >= 4) _row('Populaires', 'Meilleures ventes', bestList),
-      if (!searching && promo.length >= 2) _row('Bonnes affaires', 'Promotions', promo),
+      if (promo.length >= 2) _row('Bonnes affaires', 'Promotions', promo, accent: _pink, bg: const Color(0xFFFFF3F6)),
+      if (bestList.length >= 4) _row('Populaires', 'Meilleures ventes', bestList, accent: _green, bg: const Color(0xFFF0FAF3)),
       _section(children: [
-        _sectionTitle('Catalogue', 'Tous les produits',
-            '${list.length} produit${list.length > 1 ? 's' : ''} disponible${list.length > 1 ? 's' : ''} en gros.'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-          child: TextField(
-            onChanged: (v) => setState(() { _query = v; _shown = 20; }),
-            style: AppTheme.body(size: 14, color: _ink),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: 'Rechercher dans cette boutique',
-              hintStyle: AppTheme.body(size: 14, color: _faint),
-              prefixIcon: const Icon(Icons.search_rounded, size: 20, color: _mute),
-              filled: true, fillColor: _chipBg,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-            ),
-          ),
-        ),
-        if (cats.length > 1)
-          SizedBox(
-            height: 50,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              children: [
-                _catChip('Tout', _cat == null, () => setState(() { _cat = null; _shown = 20; })),
-                for (final c in cats)
-                  _catChip(c, _cat == c, () => setState(() { _cat = c; _shown = 20; })),
-              ],
-            ),
-          ),
-        if (_products.isEmpty)
-          Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        _sectionTitle('Catalogue', 'Tous les produits', ''),
+        if (preview.isEmpty)
+          Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Text('Aucun produit pour le moment.', style: AppTheme.body(size: 13.5, color: _mute)))
-        else if (visible.isEmpty)
-          Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Text('Aucun produit ne correspond à votre recherche.',
-                  style: AppTheme.body(size: 13.5, color: _mute)))
         else
-          Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: _masonry(visible)),
-        if (visible.length < list.length)
+          Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: _masonry(preview)),
+        if (_products.length > preview.length)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: _outlineBtn('Voir plus (${list.length - visible.length})', () => setState(() => _shown += 20)),
+            child: _outlineBtn('Voir les ${_products.length} produits', () => _goTo(1)),
           ),
+      ]),
+      _section(children: [
+        InkWell(
+          onTap: () => _goTo(2),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text("Profil de l'entreprise", style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink)),
+                const SizedBox(height: 2),
+                Text(hasProfile ? "Histoire, mission et coulisses de ce fournisseur."
+                    : 'Ce fournisseur n’a pas encore complété son profil.',
+                    style: AppTheme.body(size: 13, color: _mute)),
+              ])),
+              const Icon(Icons.chevron_right_rounded, size: 22, color: _mute),
+            ]),
+          ),
+        ),
       ]),
     ]);
   }
 
+  // ── Produits : recherche, catégories, grille ──
+  Widget _productsTab() {
+    final list = _filtered;
+    final visible = list.take(_shown).toList();
+    final cats = _cats;
+    return _section(children: [
+      _sectionTitle('Catalogue', 'Tous les produits',
+          '${list.length} produit${list.length > 1 ? 's' : ''} disponible${list.length > 1 ? 's' : ''} en gros.'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+        child: TextField(
+          onChanged: (v) => setState(() { _query = v; _shown = 20; }),
+          style: AppTheme.body(size: 14, color: _ink),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: tr('Rechercher dans cette boutique'),
+            hintStyle: AppTheme.body(size: 14, color: _faint),
+            prefixIcon: const Icon(Icons.search_rounded, size: 20, color: _mute),
+            filled: true, fillColor: _chipBg,
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+          ),
+        ),
+      ),
+      if (cats.length > 1)
+        SizedBox(
+          height: 50,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            children: [
+              _catChip('Tout', _cat == null, () => setState(() { _cat = null; _shown = 20; })),
+              for (final c in cats)
+                _catChip(c, _cat == c, () => setState(() { _cat = c; _shown = 20; })),
+            ],
+          ),
+        ),
+      if (_products.isEmpty)
+        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text('Aucun produit pour le moment.', style: AppTheme.body(size: 13.5, color: _mute)))
+      else if (visible.isEmpty)
+        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text('Aucun produit ne correspond à votre recherche.',
+                style: AppTheme.body(size: 13.5, color: _mute)))
+      else
+        Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: _masonry(visible)),
+      if (visible.length < list.length)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: _outlineBtn('Voir plus (${list.length - visible.length})', () => setState(() => _shown += 20)),
+        ),
+    ]);
+  }
+
+  Widget _infoRow(String label, String value, {Color valueColor = _ink}) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(label, style: AppTheme.body(size: 14, color: _mute)),
+          const SizedBox(width: 12),
+          Flexible(child: Text(value, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: AppTheme.body(size: 14, weight: FontWeight.w700, color: valueColor))),
+        ]),
+      );
+
   Widget _catChip(String t, bool on, VoidCallback onTap) => Padding(
-        padding: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsetsDirectional.only(end: 8),
         child: GestureDetector(
           onTap: onTap,
           child: Container(
@@ -583,13 +651,24 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
   }
 
   // ── Section profil / à propos ──
-  Widget _profileSection(SupplierStore store) {
+  Widget _profileSection(SupplierProfile sp) {
+    final store = sp.store;
+    final years = _years(sp.createdAt);
+    final place = ['${sp.city}', sp.wilaya].where((e) => e.trim().isNotEmpty).map((e) => e.trim()).toSet().join(', ');
     final hasAny = store.description != null || store.mission != null ||
         store.aboutImages.isNotEmpty || store.certifications.isNotEmpty;
     return _section(children: [
       _sectionTitle('Qui sommes-nous', "Profil de l'entreprise",
-          "Découvrez l'histoire, la mission et les coulisses de ce fournisseur."),
-      Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+          "Découvrez l'histoire, la mission et les coulisses de ce fournisseur.", accent: _blue),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Column(children: [
+            if (place.isNotEmpty) _infoRow('Localisation', place),
+            if (years != null) _infoRow('Sur GROSHOP depuis', '$years ${years > 1 ? 'ans' : 'an'}'),
+            _infoRow('Statut', sp.verified ? 'Vérifié' : 'Non vérifié', valueColor: sp.verified ? _blue : _mute),
+            _infoRow('Catalogue',
+                '${sp.totalProducts > 0 ? sp.totalProducts : _products.length} produits'),
+          ])),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (!hasAny)
               Text('Ce fournisseur n’a pas encore complété son profil.',
@@ -637,7 +716,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     final reviews = sp.reviews;
     return _section(children: [
       _sectionTitle('Témoignages', 'Avis clients',
-          'Ce que disent les professionnels qui font confiance à ce fournisseur.'),
+          'Ce que disent les professionnels qui font confiance à ce fournisseur.', accent: _violet),
       if (reviews.isEmpty)
         Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Text('Aucun avis pour le moment.', style: AppTheme.body(size: 13.5, color: _mute)))
@@ -716,36 +795,19 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         child: SafeArea(top: false, child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Row(children: [
-            Material(
-              color: _following ? _orangeTint : Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: _following ? _orange : _border),
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: _toggleFollow,
-                child: SizedBox(
-                  width: 46, height: 46,
-                  child: Icon(_following ? Icons.check_rounded : Icons.person_add_alt_1_outlined,
-                      size: 21, color: _following ? _orange : _ink),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
             Expanded(child: _outlineBtn('Catalogue', () => _goTo(1))),
             const SizedBox(width: 10),
-            Expanded(child: _filledBtn('Contacter', Icons.chat_bubble_outline_rounded, _contact, height: 46)),
+            Expanded(child: _filledBtn('Contacter', Icons.chat_bubble_outline_rounded, _contact, height: 46, loading: _contacting)),
           ]),
         )),
       );
 
   // ── Petits helpers UI ──
-  Widget _sectionTitle(String small, String title, String subtitle) => Padding(
+  Widget _sectionTitle(String small, String title, String subtitle, {Color accent = _orange}) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 2),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(small.toUpperCase(),
-              style: AppTheme.body(size: 11.5, weight: FontWeight.w800, color: _orange).copyWith(letterSpacing: 1)),
+              style: AppTheme.body(size: 11.5, weight: FontWeight.w800, color: accent).copyWith(letterSpacing: 1)),
           const SizedBox(height: 4),
           Text(title, style: AppTheme.body(size: 19, weight: FontWeight.w800, color: _ink)),
           if (subtitle.isNotEmpty) ...[
@@ -755,16 +817,20 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         ]),
       );
 
-  Widget _filledBtn(String t, IconData i, VoidCallback onTap, {double height = 46}) => Material(
+  Widget _filledBtn(String t, IconData i, VoidCallback onTap, {double height = 46, bool loading = false}) => Material(
         color: _orange,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
+          onTap: loading ? null : onTap,
           child: SizedBox(
             height: height,
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(i, size: 17, color: Colors.white),
+              loading
+                  ? const SizedBox(
+                      width: 17, height: 17,
+                      child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
+                  : Icon(i, size: 17, color: Colors.white),
               const SizedBox(width: 6),
               Flexible(child: FittedBox(
                 fit: BoxFit.scaleDown,
@@ -818,8 +884,9 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
 class _TabsHeaderDelegate extends SliverPersistentHeaderDelegate {
   final int active;
   final List<String> labels;
+  final List<String> counts;
   final void Function(int) onTap;
-  _TabsHeaderDelegate({required this.active, required this.labels, required this.onTap});
+  _TabsHeaderDelegate({required this.active, required this.labels, required this.counts, required this.onTap});
 
   @override
   double get minExtent => _tabsH;
@@ -837,14 +904,26 @@ class _TabsHeaderDelegate extends SliverPersistentHeaderDelegate {
         return Expanded(child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => onTap(i),
-          child: Stack(alignment: Alignment.center, children: [
-            Text(labels[i], style: AppTheme.body(
-                size: 14, weight: on ? FontWeight.w800 : FontWeight.w600, color: on ? _ink : _mute)),
-            Positioned(bottom: 0, child: AnimatedContainer(
+          child: Stack(alignment: Alignment.center, fit: StackFit.expand, children: [
+            Padding(padding: const EdgeInsetsDirectional.only(start: 4, end: 4, bottom: 3), child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(labels[i], style: AppTheme.body(
+                  size: 14, weight: on ? FontWeight.w800 : FontWeight.w600, color: on ? _ink : _mute)),
+              if (counts[i].isNotEmpty && counts[i] != '0') ...[
+                const SizedBox(width: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                      color: on ? _orange : _chipBg, borderRadius: BorderRadius.circular(999)),
+                  child: Text(counts[i], style: AppTheme.body(
+                      size: 11, weight: FontWeight.w700, color: on ? Colors.white : _mute)),
+                ),
+              ],
+            ])))),
+            Positioned(bottom: 0, left: 0, right: 0, child: Center(child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               width: on ? 28 : 0, height: 3,
               decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(2)),
-            )),
+            ))),
           ]),
         ));
       })),
@@ -852,5 +931,6 @@ class _TabsHeaderDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(covariant _TabsHeaderDelegate old) => old.active != active;
+  bool shouldRebuild(covariant _TabsHeaderDelegate old) =>
+      old.active != active || old.counts.join(',') != counts.join(',');
 }

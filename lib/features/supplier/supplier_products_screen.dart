@@ -1,12 +1,18 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/config.dart';
 import '../../core/theme.dart';
 import '../../data/api/network_error.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
 import '../../widgets/no_connection_view.dart';
+import '../../widgets/neutral_refresh.dart';
 
 // ═══════ Palette (identique au dashboard) ═══════
 const _orange = Color(0xFFFF8A00);
@@ -25,6 +31,7 @@ const _bg = Color(0xFFFAFAFB);
 const _ink = Color(0xFF1E1E2D);
 const _mute = Color(0xFF8A8A99);
 const _faint = Color(0xFFB5B5C3);
+const _line = Color(0xFFEDEDF2);
 const _tile = Color(0xFFF4F4F6);
 const _grid = Color(0xFFE9E9EF);
 
@@ -75,8 +82,161 @@ class SupplierProductsScreen extends ConsumerStatefulWidget {
 
 class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen> {
   String _filter = 'all';
+  String _q = '';
+  final _search = TextEditingController();
+  // Changements faits ici, affichés tout de suite (le serveur confirme ensuite).
+  final Map<String, bool> _stockOverride = {};
+  final Set<String> _removed = {};
+  String? _busyId;
+  bool _exporting = false;
+
+  /// Excel du catalogue (Photo · Nom · Référence · Prix · Statut · Stock), généré par le
+  /// serveur ; le navigateur du téléphone télécharge le fichier (lien signé, 10 min).
+  Future<void> _export() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final path = await ref.read(supplierApiProvider).exportLink();
+      final ok = await launchUrl(Uri.parse('${AppConfig.apiBaseUrl}$path'), mode: LaunchMode.externalApplication);
+      if (!ok) _snack('Export impossible. Réessayez.');
+    } catch (e) {
+      _snack(e is SupplierApiError ? e.message : 'Export impossible. Réessayez.');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  Future<void> _toggleStock(MyProduct p) async {
+    if (_busyId != null) return;
+    final next = !p.inStock;
+    setState(() {
+      _busyId = p.id;
+      _stockOverride[p.id] = next;
+    });
+    try {
+      await ref.read(supplierApiProvider).setInStock(p.id, next);
+      _snack(next ? 'Marqué en stock' : 'Marqué épuisé');
+    } catch (e) {
+      if (mounted) setState(() => _stockOverride[p.id] = !next);
+      _snack(e is SupplierApiError ? e.message : 'Pas enregistré, réessayez.');
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _delete(MyProduct p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Supprimer ce produit ?'),
+        content: Text.rich(TextSpan(children: [
+          TextSpan(text: p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+          TextSpan(text: '\n\n${tr('Il sera supprimé définitivement, avec ses photos, prix et variantes.')}'),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Supprimer', style: TextStyle(color: _red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busyId = p.id);
+    try {
+      await ref.read(supplierApiProvider).deleteProduct(p.id);
+      if (mounted) setState(() => _removed.add(p.id));
+      ref.invalidate(supplierMyProductsProvider);
+      _snack('Produit supprimé');
+    } catch (e) {
+      _snack(e is SupplierApiError ? e.message : 'Suppression impossible.');
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  void _openMenu(MyProduct p) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(color: _line, borderRadius: BorderRadius.circular(2)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
+                child: Text.raw(p.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined, color: _ink),
+                title: const Text('Modifier'),
+                onTap: () {
+                  Navigator.pop(c);
+                  _openProduct(p);
+                },
+              ),
+              ListTile(
+                leading: Icon(p.inStock ? Icons.remove_shopping_cart_outlined : Icons.inventory_outlined,
+                    color: p.inStock ? _pink : _green),
+                title: Text(p.inStock ? 'Marquer épuisé' : 'Remettre en stock'),
+                onTap: () {
+                  Navigator.pop(c);
+                  _toggleStock(p);
+                },
+              ),
+              if (p.status == 'approved')
+                ListTile(
+                  leading: const Icon(Icons.visibility_outlined, color: _ink),
+                  title: const Text('Voir la fiche en ligne'),
+                  onTap: () {
+                    Navigator.pop(c);
+                    context.push('/produit/${p.id}');
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded, color: _red),
+                title: const Text('Supprimer', style: TextStyle(color: _red)),
+                onTap: () {
+                  Navigator.pop(c);
+                  _delete(p);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _refresh() async {
+    _stockOverride.clear();
+    _removed.clear();
     ref.invalidate(supplierMyProductsProvider);
     try {
       await ref.read(supplierMyProductsProvider.future);
@@ -94,7 +254,10 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(supplierMyProductsProvider);
-    final items = async.valueOrNull ?? const <MyProduct>[];
+    final items = (async.valueOrNull ?? const <MyProduct>[])
+        .where((p) => !_removed.contains(p.id))
+        .map((p) => _stockOverride.containsKey(p.id) ? p.copyWith(inStock: _stockOverride[p.id]) : p)
+        .toList();
     final netErr = async.hasError && isNetworkError(async.error);
 
     // Pas de réseau et rien de chargé → écran « Pas de connexion ».
@@ -110,9 +273,13 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
       counts[p.status] = (counts[p.status] ?? 0) + 1;
     }
 
-    final filtered = items.where((p) => _filter == 'all' || p.status == _filter).toList();
+    final q = _q.trim().toLowerCase();
+    final filtered = items
+        .where((p) => _filter == 'all' || p.status == _filter)
+        .where((p) => q.isEmpty || '${p.name} ${p.categoryName ?? ''}'.toLowerCase().contains(q))
+        .toList();
 
-    final inStock = items.fold(0, (s, p) => s + p.stockQty);
+    final inStock = items.where((p) => p.inStock).length;
     final sold = items.fold(0, (s, p) => s + p.soldCount);
     final loading = async.isLoading && !async.hasValue;
 
@@ -120,8 +287,7 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
       color: _bg,
       child: Stack(
         children: [
-          RefreshIndicator(
-        color: _orange,
+          NeutralRefresh(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -136,8 +302,30 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
                 ),
               ),
 
-            // Titre
-            Text('Produits', style: AppTheme.body(size: 26, weight: FontWeight.w800, color: _ink)),
+            // Titre + Exporter (fichier Excel avec photos, généré par le serveur)
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Produits', style: AppTheme.body(size: 26, weight: FontWeight.w800, color: _ink)),
+                ),
+                TextButton.icon(
+                  onPressed: _exporting ? null : _export,
+                  style: TextButton.styleFrom(
+                    foregroundColor: _orange,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      side: const BorderSide(color: _orange),
+                    ),
+                  ),
+                  icon: _exporting
+                      ? const SizedBox(
+                          width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: _orange))
+                      : const Icon(Icons.file_download_outlined, size: 18),
+                  label: Text(_exporting ? 'Préparation…' : 'Exporter', style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _orange)),
+                ),
+              ],
+            ),
             const SizedBox(height: 3),
             Text(
               '${_fmt(items.length)} produit${items.length > 1 ? 's' : ''} dans votre catalogue',
@@ -173,9 +361,9 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
             const SizedBox(height: 12),
             _KpiRow(
               left: _KpiTile(
-                label: 'Stock',
+                label: 'En stock',
                 value: _fmt(inStock),
-                sub: 'unités',
+                sub: inStock > 1 ? 'produits' : 'produit',
                 icon: Icons.warehouse_outlined,
                 fg: _blue,
                 bg: _blueSoft,
@@ -192,6 +380,44 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
               ),
             ),
             const SizedBox(height: 18),
+
+            // Recherche
+            TextField(
+              controller: _search,
+              onChanged: (v) => setState(() => _q = v),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: tr('Rechercher un produit…'),
+                hintStyle: AppTheme.body(size: 14, color: _faint),
+                prefixIcon: const Icon(Icons.search_rounded, color: _faint),
+                suffixIcon: _q.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close_rounded, color: _faint),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _q = '');
+                        },
+                      ),
+                filled: true,
+                fillColor: Colors.white,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: const BorderSide(color: _line),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: const BorderSide(color: _line),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: const BorderSide(color: _orange),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
 
             // Onglets soulignés
             _UnderlineTabs(
@@ -213,7 +439,9 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
               _stateBox(
                 Icons.inventory_2_outlined,
                 items.isEmpty ? 'Aucun produit' : 'Aucun produit ici',
-                items.isEmpty ? 'Ajoute ton premier produit.' : 'Aucun produit avec ce statut.',
+                items.isEmpty
+                    ? 'Ajoute ton premier produit.'
+                    : (q.isNotEmpty ? 'Aucun produit ne correspond à cette recherche.' : 'Aucun produit avec ce statut.'),
                 action: items.isEmpty ? _addProduct : null,
               )
             else
@@ -245,11 +473,9 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _ProductCard(product: a, onTap: () => _openProduct(a))),
+              Expanded(child: _card(a)),
               const SizedBox(width: 12),
-              Expanded(
-                child: b == null ? const SizedBox.shrink() : _ProductCard(product: b, onTap: () => _openProduct(b)),
-              ),
+              Expanded(child: b == null ? const SizedBox.shrink() : _card(b)),
             ],
           ),
         ),
@@ -257,6 +483,14 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
     }
     return rows;
   }
+
+  Widget _card(MyProduct p) => _ProductCard(
+        product: p,
+        busy: _busyId == p.id,
+        onTap: () => _openProduct(p),
+        onMenu: () => _openMenu(p),
+        onToggleStock: () => _toggleStock(p),
+      );
 
   Widget _stateBox(IconData icon, String title, String sub, {VoidCallback? action}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 40),
@@ -338,7 +572,16 @@ class _AddFab extends StatelessWidget {
 class _ProductCard extends StatelessWidget {
   final MyProduct product;
   final VoidCallback onTap;
-  const _ProductCard({required this.product, required this.onTap});
+  final VoidCallback onMenu;
+  final VoidCallback onToggleStock;
+  final bool busy;
+  const _ProductCard({
+    required this.product,
+    required this.onTap,
+    required this.onMenu,
+    required this.onToggleStock,
+    this.busy = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -351,6 +594,7 @@ class _ProductCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(22),
         onTap: onTap,
+        onLongPress: onMenu,
         child: Ink(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
@@ -393,6 +637,23 @@ class _ProductCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                      // Menu ⋮ : modifier, stock, supprimer
+                      PositionedDirectional(
+                        top: 4,
+                        end: 4,
+                        child: Material(
+                          color: Colors.white,
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: onMenu,
+                            child: const Padding(
+                              padding: EdgeInsets.all(6),
+                              child: Icon(Icons.more_vert_rounded, size: 18, color: _ink),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -432,7 +693,7 @@ class _ProductCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     FittedBox(
                       fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
+                      alignment: AlignmentDirectional.centerStart,
                       child: Text.rich(TextSpan(
                         text: p.basePriceTnd.toStringAsFixed(3),
                         style: AppTheme.body(size: 15, weight: FontWeight.w800, color: _orange),
@@ -444,13 +705,43 @@ class _ProductCard extends StatelessWidget {
                         ],
                       )),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      p.stockQty > 0 ? '${_fmt(p.stockQty)} en stock' : 'Épuisé',
-                      style: AppTheme.body(
-                        size: 10.5,
-                        weight: p.stockQty > 0 ? FontWeight.w500 : FontWeight.w700,
-                        color: p.stockQty > 0 ? _faint : _pink,
+                    const SizedBox(height: 6),
+                    // Pastille stock : un appui bascule En stock ↔ Épuisé
+                    InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: busy ? null : onToggleStock,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: p.inStock ? _greenSoft : _redSoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: p.inStock ? _green.withOpacity(0.35) : _red.withOpacity(0.35)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (busy)
+                              SizedBox(
+                                width: 10,
+                                height: 10,
+                                child: CircularProgressIndicator(strokeWidth: 1.6, color: p.inStock ? _green : _red),
+                              )
+                            else
+                              Icon(Icons.circle, size: 7, color: p.inStock ? _green : _red),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                p.inStock ? 'En stock' : 'Épuisé',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.body(
+                                    size: 11, weight: FontWeight.w700, color: p.inStock ? _green : _red),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(Icons.sync_rounded, size: 12, color: p.inStock ? _green : _red),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -551,7 +842,7 @@ class _KpiTile extends StatelessWidget {
             else
               FittedBox(
                 fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.baseline,

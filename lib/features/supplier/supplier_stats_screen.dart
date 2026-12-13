@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +13,7 @@ import '../../data/api/network_error.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
 import '../../widgets/no_connection_view.dart';
+import '../../widgets/neutral_refresh.dart';
 
 // ═══════ Palette (identique au dashboard) ═══════
 const _orange = Color(0xFFFF8A00);
@@ -201,8 +204,7 @@ class _SupplierStatsScreenState extends ConsumerState<SupplierStatsScreen> {
     if (netErr && !ordersAsync.hasValue && !ordersAsync.isLoading) {
       body = NoConnectionView(onRetry: _invalidateAll);
     } else {
-      body = RefreshIndicator(
-        color: _orange,
+      body = NeutralRefresh(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -387,7 +389,7 @@ class _Toggle<T> extends StatelessWidget {
 }
 
 TextPainter _tp(String s, TextStyle style) =>
-    TextPainter(text: TextSpan(text: s, style: style), textDirection: TextDirection.ltr)..layout();
+    TextPainter(text: TextSpan(text: tr(s), style: style), textDirection: TextDirection.ltr)..layout();
 
 void _dash(Canvas c, Offset a, Offset z, Paint p, {double dash = 4, double gap = 4}) {
   final d = z - a;
@@ -554,7 +556,7 @@ class _KpiTile extends StatelessWidget {
           else
             FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -1258,7 +1260,7 @@ class _FunnelCard extends StatelessWidget {
             Expanded(child: Text(st.label, style: AppTheme.body(size: 12, weight: FontWeight.w500, color: _ink))),
             if (drop != null)
               Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsetsDirectional.only(end: 8),
                 child: Text('−$drop%', style: AppTheme.body(size: 10.5, color: _faint)),
               ),
             Text(_fmt(st.value),
@@ -1271,7 +1273,7 @@ class _FunnelCard extends StatelessWidget {
             height: 12,
             width: box.maxWidth,
             decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(999)),
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: Container(
               width: math.max(box.maxWidth * pct, 10),
               decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(999)),
@@ -1609,7 +1611,7 @@ class _StatusCardState extends State<_StatusCard> {
                           builder: (_, box) => Container(
                             height: 16,
                             decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(999)),
-                            alignment: Alignment.centerLeft,
+                            alignment: AlignmentDirectional.centerStart,
                             child: Container(
                               width: math.max(box.maxWidth * e.value.count / maxV, 14),
                               decoration: BoxDecoration(
@@ -1624,7 +1626,7 @@ class _StatusCardState extends State<_StatusCard> {
                       SizedBox(
                         width: 34,
                         child: Text(_fmt(e.value.count),
-                            textAlign: TextAlign.right,
+                            textAlign: TextAlign.end,
                             style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _ink)),
                       ),
                     ],

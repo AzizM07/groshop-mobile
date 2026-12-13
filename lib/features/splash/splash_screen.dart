@@ -1,7 +1,9 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/push_service.dart';
 import '../../core/theme.dart';
 import '../../state/auth_provider.dart';
 
@@ -32,6 +34,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final auth = ref.read(authProvider).valueOrNull;
     final dest = (auth?.isSupplier ?? false) ? '/supplier' : '/';
     context.go(dest);
+    PushService.instance.openPendingLink(); // notification qui a lancé l'app → ouvre la bonne page
   }
 
   Future<void> _waitAuthReady() async {

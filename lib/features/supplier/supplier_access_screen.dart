@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,6 +7,7 @@ import '../../core/theme.dart';
 import '../../data/api/network_error.dart';
 import '../../data/api/supplier_access_reviews_api.dart';
 import '../../widgets/no_connection_view.dart';
+import '../../widgets/neutral_refresh.dart';
 
 // ═══════ Palette (identique au dashboard) ═══════
 const _orange = Color(0xFFFF8A00);
@@ -174,8 +176,7 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
     if (netErr && !async.hasValue && !async.isLoading) {
       body = NoConnectionView(onRetry: () => ref.invalidate(supplierUnlocksProvider));
     } else {
-      body = RefreshIndicator(
-        color: _orange,
+      body = NeutralRefresh(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -420,7 +421,7 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
           ),
           if (u.note.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 8, left: 54),
+              padding: const EdgeInsetsDirectional.only(top: 8, start: 54),
               child: Text('« ${u.note} »',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

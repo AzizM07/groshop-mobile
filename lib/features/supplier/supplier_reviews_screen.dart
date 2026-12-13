@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -7,6 +8,7 @@ import '../../data/api/network_error.dart';
 import '../../data/api/supplier_access_reviews_api.dart';
 import '../../data/api/supplier_api.dart';
 import '../../widgets/no_connection_view.dart';
+import '../../widgets/neutral_refresh.dart';
 
 // ═══════ Palette (identique au dashboard) ═══════
 const _orange = Color(0xFFFF8A00);
@@ -85,8 +87,7 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
         ref.invalidate(supplierReviewsProvider);
       });
     } else {
-      body = RefreshIndicator(
-        color: _orange,
+      body = NeutralRefresh(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -235,7 +236,7 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
                           SizedBox(
                             width: 26,
                             child: Text('${counts[s] ?? 0}',
-                                textAlign: TextAlign.right, style: AppTheme.body(size: 11, color: _faint)),
+                                textAlign: TextAlign.end, style: AppTheme.body(size: 11, color: _faint)),
                           ),
                         ],
                       ),
@@ -391,7 +392,7 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
           if (r.comment.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Text(r.comment, style: AppTheme.body(size: 13, color: _sub).copyWith(height: 1.5)),
+              child: Text.raw(r.comment, style: AppTheme.body(size: 13, color: _sub).copyWith(height: 1.5)),
             )
           else
             Padding(

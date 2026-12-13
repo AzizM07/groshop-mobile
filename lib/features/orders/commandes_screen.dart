@@ -1,11 +1,15 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
 import '../../data/api/orders_api.dart';
 import '../../widgets/saved_list_kit.dart';
+import '../../widgets/neutral_refresh.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 // ─────────────────────────── Helpers ───────────────────────────
 
@@ -99,7 +103,10 @@ class CommandesScreen extends ConsumerStatefulWidget {
   ConsumerState<CommandesScreen> createState() => _CommandesScreenState();
 }
 
-class _CommandesScreenState extends ConsumerState<CommandesScreen> {
+class _CommandesScreenState extends ConsumerState<CommandesScreen> with LangReload<CommandesScreen> {
+  @override
+  void onLangChanged() => _load();
+
   List<Json>? _orders;
   Map<String, Json> _reviewable = {}; // order_item_id → ligne to-review
   late String _tab;
@@ -213,8 +220,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
             ]),
           ),
           Expanded(
-            child: RefreshIndicator(
-              color: SavedColors.orange,
+            child: NeutralRefresh(
               onRefresh: _load,
               child: loading
                   ? const RowSkeleton(imageSize: 88)
@@ -236,7 +242,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
   }
 
   Widget _searchBar() => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 8, 14, 4),
+        padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 14, 4),
         child: Row(children: [
           IconButton(
             icon: const Icon(Icons.arrow_back, color: SavedColors.ink),
@@ -245,7 +251,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
           Expanded(
             child: Container(
               height: 42,
-              padding: const EdgeInsets.only(left: 14, right: 4),
+              padding: const EdgeInsetsDirectional.only(start: 14, end: 4),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: SavedColors.ink, width: 1.5),
@@ -260,7 +266,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
                     decoration: InputDecoration(
                       isDense: true,
                       border: InputBorder.none,
-                      hintText: 'N° de commande, produit…',
+                      hintText: tr('N° de commande, produit…'),
                       hintStyle: AppTheme.body(size: 14, color: SavedColors.faint),
                     ),
                   ),
@@ -298,7 +304,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
                 onTap: () => setState(() => _tab = t.$1),
                 behavior: HitTestBehavior.opaque,
                 child: Padding(
-                  padding: const EdgeInsets.only(right: 22, top: 12),
+                  padding: const EdgeInsetsDirectional.only(end: 22, top: 12),
                   child: IntrinsicWidth(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Text(t.$2,
@@ -329,7 +335,11 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
     final ref = _ref(o);
     final count = groups.fold<int>(0, (a, g) => a + g.items.fold<int>(0, (b, it) => b + _int(it['quantity'])));
     final cancelled = status == 'cancelled';
-    final canCancel = _pendingStatuses.contains(status) || status == 'in_production';
+    // Règle du serveur : l'acheteur annule seulement tant qu'AUCUN fournisseur n'a accepté sa commande.
+    final canCancel = o['can_cancel'] is bool
+        ? o['can_cancel'] as bool
+        : status == 'pending' &&
+            groups.every((g) => g.status == null || g.status == 'pending' || g.status == 'cancelled');
     final showTrackBox = !cancelled && status != 'delivered';
     final busy = _busy == '${o['id']}';
 
@@ -372,7 +382,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
 
         // Total + actions
         Align(
-          alignment: Alignment.centerRight,
+          alignment: AlignmentDirectional.centerEnd,
           child: Text.rich(TextSpan(children: [
             TextSpan(
               text: 'Total pour $count article${count > 1 ? 's' : ''} : ',
@@ -471,7 +481,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> {
                 if (variant != null && '$variant'.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text('$variant', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    child: Text('$variant', maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: AppTheme.body(size: 13, color: SavedColors.faint)),
                   ),
                 if (removed)

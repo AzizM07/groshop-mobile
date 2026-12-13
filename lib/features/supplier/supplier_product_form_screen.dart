@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,6 +10,7 @@ import '../../data/api/network_error.dart';
 import '../../data/api/product_form_api.dart';
 import '../../data/api/supplier_api.dart';
 import '../../widgets/no_connection_view.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 // ═══════ Palette (identique au dashboard) ═══════
 const _orange = Color(0xFFFF8A00);
@@ -244,6 +246,18 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
 
   // Disponibilité & livraison
   bool _inStock = true;
+  // Forfait livraison de la boutique (réglé sur le site) : le produit le suit ou a ses propres frais.
+  bool _useStore = true;
+  ({double flat, double? freeOver})? _storeForfait;
+  bool get _followsForfait => _storeForfait != null && _useStore;
+  // Remplissage IA
+  bool _aiRunning = false;
+  int _aiRun = 0;
+  double _aiPct = 0;
+  String _aiStage = '';
+  String _aiMsg = '';
+  bool _aiDone = false;
+  Map<String, String>? _aiSnapshot;
   String _shipMode = 'flat';
   final _shipPrice = TextEditingController();
   final _blockSize = TextEditingController(text: '10');
@@ -266,6 +280,207 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
   void initState() {
     super.initState();
     if (_isEdit) _loadProduct();
+    _loadStoreForfait();
+  }
+
+  Future<void> _loadStoreForfait() async {
+    try {
+      final f = await ref.read(supplierApiProvider).storeForfait();
+      if (mounted && f != null) setState(() => _storeForfait = f);
+    } catch (_) {}
+  }
+
+  // ─── Remplissage par l'IA (même service que le site) ───
+  String get _primaryImageUrl {
+    for (final im in _images) {
+      if (im.primary && im.url.isNotEmpty) return im.url;
+    }
+    for (final im in _images) {
+      if (im.url.isNotEmpty) return im.url;
+    }
+    return '';
+  }
+
+  String _specsText() => _specs
+      .where((x) => x.key.text.trim().isNotEmpty)
+      .map((x) => x.val.text.trim().isEmpty ? x.key.text.trim() : '${x.key.text.trim()}: ${x.val.text.trim()}')
+      .join('\n');
+
+  void _setSpecs(String raw) {
+    for (final x in _specs) {
+      x.dispose();
+    }
+    _specs.clear();
+    for (final line in raw.split('\n')) {
+      if (line.trim().isEmpty) continue;
+      final idx = line.indexOf(':');
+      _specs.add(idx == -1
+          ? _SpecRow(line.trim())
+          : _SpecRow(line.substring(0, idx).trim(), line.substring(idx + 1).trim()));
+    }
+  }
+
+  Future<void> _aiFill() async {
+    if (_aiRunning) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _aiMsg = tr('Saisissez le nom du produit (marque et référence si possible).'));
+      return;
+    }
+    if (_primaryImageUrl.isEmpty) {
+      setState(() => _aiMsg = tr("Ajoutez d'abord une photo du produit."));
+      return;
+    }
+    final run = ++_aiRun;
+    setState(() {
+      _aiRunning = true;
+      _aiDone = false;
+      _aiPct = 0;
+      _aiStage = tr('Démarrage…');
+      _aiMsg = '';
+    });
+    final api = ref.read(supplierApiProvider);
+    const finals = ['done', 'not_identified', 'not_found', 'failed'];
+    try {
+      var d = await api.aiFillStart({
+        'name': name,
+        'image_url': _primaryImageUrl,
+        'description': _description.text,
+        'specs_raw': _specsText(),
+        'brand': _brand.text,
+        'reference': _reference.text,
+      });
+      while (run == _aiRun && mounted && !finals.contains(d['status'])) {
+        setState(() {
+          _aiPct = ((d['progress'] as num?) ?? _aiPct).toDouble();
+          if ((d['stage'] ?? '').toString().isNotEmpty) _aiStage = d['stage'].toString();
+        });
+        await Future<void>.delayed(const Duration(seconds: 2));
+        if (run != _aiRun || !mounted) return;
+        d = await api.aiFillJob('${d['job_id'] ?? ''}');
+      }
+      if (run != _aiRun || !mounted) return;
+      final r = d['result'];
+      if (d['status'] == 'done' && r is Map) {
+        setState(() {
+          _aiSnapshot = {
+            'description': _description.text,
+            'brand': _brand.text,
+            'reference': _reference.text,
+            'specs': _specsText(),
+          };
+          String v(String k) => (r[k] ?? '').toString();
+          if (v('description').isNotEmpty) _description.text = v('description');
+          if (v('brand').isNotEmpty) _brand.text = v('brand');
+          if (v('model').isNotEmpty) _reference.text = v('model');
+          if (v('specs_raw').isNotEmpty) _setSpecs(v('specs_raw'));
+          _aiPct = 100;
+          _aiDone = true;
+        });
+      } else {
+        setState(() => _aiMsg = (d['message'] ?? '').toString().isNotEmpty
+            ? d['message'].toString()
+            : tr("Le remplissage n'a pas abouti."));
+      }
+    } catch (e) {
+      if (run == _aiRun && mounted) {
+        setState(() => _aiMsg = e is SupplierApiError ? e.message : tr("Le remplissage n'a pas abouti."));
+      }
+    } finally {
+      if (run == _aiRun && mounted) setState(() => _aiRunning = false);
+    }
+  }
+
+  void _aiCancel() => setState(() {
+        _aiRun++;
+        _aiRunning = false;
+      });
+
+  void _aiUndo() {
+    final s = _aiSnapshot;
+    if (s == null) return;
+    setState(() {
+      _description.text = s['description'] ?? '';
+      _brand.text = s['brand'] ?? '';
+      _reference.text = s['reference'] ?? '';
+      _setSpecs(s['specs'] ?? '');
+      _aiSnapshot = null;
+      _aiDone = false;
+    });
+  }
+
+  Widget _aiBox() {
+    Widget btn(String label, IconData icon, VoidCallback onTap, {bool filled = false}) => InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: filled ? _orange : Colors.white,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: _orange),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 16, color: filled ? Colors.white : _orange),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.body(size: 13, weight: FontWeight.w700, color: filled ? Colors.white : _orange)),
+              ),
+            ]),
+          ),
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (_aiRunning) ...[
+          Row(children: [
+            const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: _orange)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text.raw(_aiStage, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 12.5, color: _ink)),
+            ),
+            TextButton(onPressed: _aiCancel, child: const Text('Annuler')),
+          ]),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: (_aiPct.clamp(2, 100)) / 100,
+              minHeight: 6,
+              color: _orange,
+              backgroundColor: Colors.white,
+            ),
+          ),
+        ] else if (_aiDone) ...[
+          Row(children: [
+            const Icon(Icons.check_circle_rounded, size: 18, color: _green),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Fiche remplie par l’IA : relisez la description et les caractéristiques.',
+                  style: AppTheme.body(size: 12.5, color: _ink)),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          btn('Annuler le remplissage', Icons.undo_rounded, _aiUndo),
+        ] else ...[
+          Text('Gagnez du temps : l’IA reconnaît le produit à partir du nom et de la photo, puis écrit la description et les caractéristiques.',
+              style: AppTheme.body(size: 12.5, color: _ink)),
+          const SizedBox(height: 8),
+          btn('Remplir avec l’IA', Icons.auto_awesome_rounded, _aiFill, filled: true),
+          if (_aiMsg.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text.raw(_aiMsg, style: AppTheme.body(size: 12.5, color: _red)),
+            ),
+        ],
+      ]),
+    );
   }
 
   @override
@@ -349,6 +564,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     _reference.text = _s(p['reference']);
     _unit.text = _s(p['unit']);
     _inStock = p['in_stock'] != false;
+    _useStore = p['use_store_shipping'] != false;
     _shipMode = _s(p['shipping_mode']).isEmpty ? 'flat' : _s(p['shipping_mode']);
     _shipPrice.text = _s(p['shipping_price_tnd']);
     _blockSize.text = _s(p['shipping_block_size'] ?? 10);
@@ -442,7 +658,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
   // ═══════ Médias ═══════
   Future<void> _pickImages() async {
     final files = await _picker.pickMultiImage(imageQuality: 85, maxWidth: 2000);
-    if (files.isEmpty) return;
+    if (files.isEmpty || !mounted) return;
     final api = ref.read(productFormApiProvider);
     for (final f in files) {
       final im = _Img(uploading: true);
@@ -477,7 +693,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
 
   Future<void> _pickVideo() async {
     final f = await _picker.pickVideo(source: ImageSource.gallery);
-    if (f == null) return;
+    if (f == null || !mounted) return;
     setState(() => _videoUploading = true);
     try {
       final r = await ref.read(productFormApiProvider).uploadVideo(f.path);
@@ -495,7 +711,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
 
   Future<void> _pickVariantImage(_Variant v) async {
     final f = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1200);
-    if (f == null) return;
+    if (f == null || !mounted) return;
     setState(() => v.uploading = true);
     try {
       final url = await ref.read(productFormApiProvider).uploadImage(f.path);
@@ -532,10 +748,10 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
       errs['price_tiers'] = 'Corrige les tranches en rouge';
     }
 
-    if (_shipMode == 'tiered' && !_shipTiers.any((t) => t.complete)) {
+    if (!_followsForfait && _shipMode == 'tiered' && !_shipTiers.any((t) => t.complete)) {
       errs['shipping'] = 'Ajoute au moins une tranche de livraison';
     }
-    if (_shipMode == 'per_block' && (_blockSize.text.trim().isEmpty || _blockPrice.text.trim().isEmpty)) {
+    if (!_followsForfait && _shipMode == 'per_block' && (_blockSize.text.trim().isEmpty || _blockPrice.text.trim().isEmpty)) {
       errs['shipping'] = 'Renseigne le palier et le frais par palier';
     }
 
@@ -600,6 +816,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
       'video_poster_url': _videoPoster,
       'in_stock': _inStock,
       'delivery_days': _int(_deliveryDays.text) ?? 3,
+      'use_store_shipping': _useStore,
       'shipping_mode': _shipMode,
       'shipping_price_tnd': _shipMode == 'flat' ? (_num(_shipPrice.text) ?? 0) : 0,
       'shipping_block_size': _int(_blockSize.text) ?? 10,
@@ -957,7 +1174,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
       );
 
   InputDecoration _deco(String hint, {bool error = false, bool dense = false}) => InputDecoration(
-        hintText: hint,
+        hintText: trn(hint),
         hintStyle: AppTheme.body(size: 13.5, color: _faint),
         isDense: true,
         filled: true,
@@ -1330,6 +1547,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
           child: _field('Nom du produit', _name, 'Ex : T-shirt coton premium 180g',
               required: true, error: _errors['name']),
         ),
+        _aiBox(),
 
         // Catégorie
         Padding(
@@ -1443,7 +1661,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
               child: Align(
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: Text('Choisir une catégorie',
                     style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
               ),
@@ -2005,6 +2223,16 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
         icon: Icons.local_shipping_outlined,
         title: 'Livraison',
         children: [
+          if (_storeForfait != null) ...[
+            _seg<bool>(const [(true, 'Forfait de la boutique'), (false, 'Frais propres')], _useStore,
+                (v) => setState(() => _useStore = v)),
+            const SizedBox(height: 8),
+            _helper(_useStore
+                ? '${_storeForfait!.flat > 0 ? '${_storeForfait!.flat.toStringAsFixed(3)} ${tr('TND par commande chez vous')}' : tr('Livraison offerte')}${_storeForfait!.freeOver != null ? ' · ${tr('offerte dès')} ${_storeForfait!.freeOver!.toStringAsFixed(3)} TND' : ''}. ${tr('Réglable dans « Ma boutique » sur le site.')}'
+                : tr("Pour un produit lourd ou volumineux : ces frais s'ajoutent au forfait.")),
+            const SizedBox(height: 12),
+          ],
+          if (!_followsForfait) ...[
           _seg<String>(_shipModes, _shipMode, (v) => setState(() => _shipMode = v)),
           const SizedBox(height: 16),
           if (_shipMode == 'flat')
@@ -2068,6 +2296,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
               padding: const EdgeInsets.only(bottom: 14),
               child: Text('Livraison offerte pour ce produit.', style: AppTheme.body(size: 12.5, color: _green)),
             ),
+          ],
           _errText(_errors['shipping']),
           const SizedBox(height: 6),
           _field('Délai estimé (jours)', _deliveryDays, '3', number: true, integer: true),

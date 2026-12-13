@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
 import '../../data/api/products_api.dart';
@@ -131,7 +132,7 @@ class _Loading extends StatelessWidget {
         padding: const EdgeInsets.all(48),
         child: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircularProgressIndicator(color: Color(0xFFFF7A00)),
+            const CircularProgressIndicator(color: Color(0xFFFF7F02)),
             const SizedBox(height: 16),
             Text("Analyse de l'image…", style: AppTheme.body(size: 14, color: const Color(0xFF6B7785))),
           ]),

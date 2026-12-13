@@ -10,7 +10,8 @@
 // (nécessite de passer onChanged: (_) => setState((){}) sur ce champ pour
 // que la barre se mette à jour à chaque frappe)
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 
 class PasswordStrength extends StatelessWidget {
   final String password;
@@ -50,7 +51,7 @@ class PasswordStrength extends StatelessWidget {
                 height: 3,
                 color: const Color(0xFFF3F4F6),
                 child: FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerStart,
                   widthFactor: level.fraction,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
@@ -65,7 +66,7 @@ class PasswordStrength extends StatelessWidget {
             width: 60,
             child: Text(
               level.label,
-              textAlign: TextAlign.right,
+              textAlign: TextAlign.end,
               style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: level.color),
             ),
           ),

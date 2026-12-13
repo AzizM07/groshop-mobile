@@ -1,7 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,7 @@ import '../../../core/theme.dart';
 import '../../../data/api/customization_api.dart';
 import '../../../data/models/product_detail.dart';
 import '../../../state/cart_provider.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 const _orange = Color(0xFFFF7A00);
 const _purple = Color(0xFF6D3EF5);
@@ -54,6 +56,7 @@ Color? _hexColor(String? v) {
 class CustomizationSheet extends ConsumerStatefulWidget {
   final ProductDetail product;
   final String? variantId;
+  final List<String>? variantIds; // toutes les variantes choisies
   final double unitBasePrice;
   final int initialQty;
 
@@ -61,6 +64,7 @@ class CustomizationSheet extends ConsumerStatefulWidget {
     super.key,
     required this.product,
     this.variantId,
+    this.variantIds,
     required this.unitBasePrice,
     required this.initialQty,
   });
@@ -70,6 +74,7 @@ class CustomizationSheet extends ConsumerStatefulWidget {
     BuildContext context, {
     required ProductDetail product,
     String? variantId,
+    List<String>? variantIds,
     required double unitBasePrice,
     required int initialQty,
   }) {
@@ -81,6 +86,7 @@ class CustomizationSheet extends ConsumerStatefulWidget {
       builder: (_) => CustomizationSheet(
         product: product,
         variantId: variantId,
+        variantIds: variantIds,
         unitBasePrice: unitBasePrice,
         initialQty: initialQty,
       ),
@@ -137,6 +143,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
     );
     if (file == null) return;
     final size = file.lengthSync() ?? await file.length();
+    if (!mounted) return;
     if (size != null && size > _maxUploadBytes) {
       setState(() => _error = 'Fichier trop lourd (max 15 Mo).');
       return;
@@ -191,7 +198,8 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
 
     try {
       if (!_isQuote) {
-        await api.addToCart(productId: _p.id, quantity: _qty, variantId: widget.variantId, values: values);
+        await api.addToCart(
+            productId: _p.id, quantity: _qty, variantId: widget.variantId, variantIds: widget.variantIds, values: values);
         await ref.read(cartProvider.notifier).refresh(); // badge panier à jour
         nav.pop(true);
       } else {
@@ -256,7 +264,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
 
   // ── En-tête ──
   Widget _header() => Container(
-        padding: const EdgeInsets.fromLTRB(20, 10, 12, 14),
+        padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 12, 14),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
         child: Column(children: [
           Container(
@@ -345,7 +353,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
   }
 
   InputDecoration _deco({String? hint}) => InputDecoration(
-        hintText: hint,
+        hintText: trn(hint),
         hintStyle: AppTheme.body(size: 14, color: _faint),
         isDense: true,
         counterText: '',

@@ -17,11 +17,14 @@ class CartApi {
 
   Future<List<CartItem>> list() async => _parse((await _dio.get('/cart/')).data);
 
-  Future<bool> add(String productId, int quantity, {String? variantId}) async {
+  /// [variantIds] = TOUTES les variantes choisies (couleur + taille…) ;
+  /// [variantId] = ancien paramètre (une seule), gardé pour compatibilité.
+  Future<bool> add(String productId, int quantity, {String? variantId, List<String>? variantIds}) async {
     final r = await _dio.post('/cart/', data: {
       'product_id': productId,
       'quantity': quantity,
       'variant_id': variantId,
+      if (variantIds != null && variantIds.isNotEmpty) 'variant_ids': variantIds,
     });
     return r.statusCode == 200 || r.statusCode == 201;
   }

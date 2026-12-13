@@ -10,45 +10,24 @@ import 'package:palette_generator/palette_generator.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import '../../../data/api/api_client.dart';
 import '../../../data/storage/shared_preferences_provider.dart';
-import 'home_header.dart' show homeHeaderBottomColor;
 
 const _heroSlidesCacheKey = 'mobile_hero_slides';
 
 // ═══════════════ Réglages rapides ═══════════════
 
-/// Marge à gauche / droite de la bannière (0 = pleine largeur).
-const _sideMargin = 12.0;
+/// Marge à gauche / droite de la bannière (0 = pleine largeur, bord à bord).
+const _sideMargin = 0.0;
 
 /// Espace entre les onglets du header et le haut de la bannière.
-const _topGap = 6.0;
+const _topGap = 0.0;
 
 /// Arrondi des coins de la bannière.
-const _radius = 14.0;
+const _radius = 0.0;
 
 /// Proportion largeur / hauteur des images de bannière.
 /// Mets la proportion réelle de tes visuels (ex. 1200×560 → 2.14) pour
 /// qu'ils ne soient pas recadrés.
 const _aspect = 2.14;
-
-/// Dégradé derrière la bannière, en fraction de la HAUTEUR DE LA BANNIÈRE
-/// (0 = son haut, 0.5 = son milieu, 1 = son bas) :
-///  • orange plein jusqu'à [_orangeSolid] ;
-///  • fondu orange → pêche pâle jusqu'à [_fadeEnd] (= la limite, au milieu) ;
-///  • puis pêche pâle → blanc jusqu'en bas.
-const _orangeSolid = 0.15;
-const _fadeEnd = 0.50;
-
-/// Teinte claire après le fondu (0 = orange, 1 = blanc pur).
-/// 0.90 ≈ pêche très pâle, comme la maquette.
-const _tintWhiteness = 0.90;
-
-/// Nuance de la COULEUR DE LA BANNIÈRE dans la tranche du bas.
-/// [_bannerTintStart] = début de la tranche (0.80 = les 20 % du bas).
-/// [_bannerTintWhiteness] = pâleur de la nuance (0 = couleur pure, 1 = blanc).
-/// [_bottomBleed] = petite zone sous la bannière où la nuance s'efface en blanc.
-const _bannerTintStart = 0.80;
-const _bannerTintWhiteness = 0.72;
-const _bottomBleed = 14.0;
 
 /// Couleur dominante de l'image du hero actuellement affichée.
 /// Le header l'utilise pour un léger reflet (couleurs chaudes uniquement).
@@ -305,62 +284,21 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     }
   }
 
-  /// Dégradé derrière la bannière :
-  /// orange plein → fondu → pêche pâle → nuance de la bannière (20 % du bas)
-  /// → blanc sous la bannière. La nuance suit le carrousel en fondu.
-  Widget _backdrop(double cardH, Color? bannerColor) {
-    final orange = homeHeaderBottomColor();
-    final peach = Color.lerp(orange, Colors.white, _tintWhiteness)!;
-    final target = bannerColor == null
-        ? peach
-        : Color.lerp(bannerColor, Colors.white, _bannerTintWhiteness)!;
-
-    final total = _topGap + cardH + _bottomBleed;
-    double at(double f) => ((_topGap + cardH * f) / total).clamp(0.0, 1.0);
-    final solidEnd = at(_orangeSolid);
-    final fadeEnd = at(_fadeEnd).clamp(solidEnd, 1.0);
-    final tintStart = at(_bannerTintStart).clamp(fadeEnd, 1.0);
-    final tintFull = at((_bannerTintStart + 1) / 2).clamp(tintStart, 1.0);
-    final cardEnd = at(1.0).clamp(tintFull, 1.0);
-
-    return TweenAnimationBuilder<Color?>(
-      tween: ColorTween(end: target),
-      duration: const Duration(milliseconds: 600),
-      curve: Curves.easeOut,
-      builder: (_, c, __) {
-        final tint = c ?? target;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              // finit en blanc → aucune ligne avec la section suivante
-              colors: [orange, orange, peach, peach, tint, tint, Colors.white],
-              stops: [0, solidEnd, fadeEnd, tintStart, tintFull, cardEnd, 1],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_slides.isEmpty) return const SizedBox.shrink();
 
     return LayoutBuilder(builder: (context, c) {
-      final bannerColor = ref.watch(heroColorProvider);
       final cardW = c.maxWidth - _sideMargin * 2;
       final cardH = cardW / _aspect;
       final dpr = MediaQuery.devicePixelRatioOf(context);
 
       return SizedBox(
-        height: _topGap + cardH + _bottomBleed,
+        height: _topGap + cardH,
         child: Stack(
           children: [
-            // Fond : orange du header derrière le haut de la bannière, puis
-            // fondu vers une teinte pêche très pâle (pas un blanc sec).
-            Positioned.fill(child: _backdrop(cardH, bannerColor)),
+            // Fond blanc uni (le header est blanc : aucun raccord à gérer).
+            const Positioned.fill(child: ColoredBox(color: Colors.white)),
 
             // Bannière : marges latérales + coins arrondis + ombre douce.
             Positioned(
@@ -371,12 +309,6 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(_radius),
-                  boxShadow: const [
-                    BoxShadow(
-                        color: Color(0x1F000000),
-                        blurRadius: 12,
-                        offset: Offset(0, 4)),
-                  ],
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(_radius),
@@ -416,6 +348,7 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
                           },
                         ),
                       ),
+                      // Points GRIS dans le bas de la bannière
                       if (_slides.length > 1)
                         Positioned(
                           bottom: 8,
@@ -427,16 +360,14 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
                               final active = k == _i;
                               return GestureDetector(
                                 onTap: () => _goToSlide(k),
+                                behavior: HitTestBehavior.opaque,
                                 child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 250),
-                                  margin: const EdgeInsets.symmetric(
-                                      horizontal: 2.5),
+                                  margin: const EdgeInsets.symmetric(horizontal: 2.5),
                                   width: active ? 16 : 6,
                                   height: 6,
                                   decoration: BoxDecoration(
-                                    color: active
-                                        ? Colors.white
-                                        : Colors.white.withOpacity(0.7),
+                                    color: active ? const Color(0xFF6B7280) : const Color(0xB3D1D5DB),
                                     borderRadius: BorderRadius.circular(3),
                                   ),
                                 ),

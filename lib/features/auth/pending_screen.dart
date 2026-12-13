@@ -1,6 +1,7 @@
 // lib/features/auth/pending_screen.dart — GROSHOP mobile
 // Compte fournisseur en attente de validation (ou refusé). Remplace l'ancien écran « Stub ».
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 

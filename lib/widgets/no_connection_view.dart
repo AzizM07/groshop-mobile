@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 
-const _kOrange = Color(0xFFFF7A00); // orange marque mobile
+const _kOrange = Color(0xFFFF7F02); // orange marque mobile
 const _kDark = Color(0xFF3B2A2A);
 
 /// Écran « Pas de connexion Internet » (icône Wi-Fi + X orange).
@@ -130,7 +131,7 @@ class OfflineBanner extends StatelessWidget {
     return Material(
       color: _kDark,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
         child: Row(
           children: [
             const Icon(Icons.wifi_off_rounded, size: 18, color: Colors.white),

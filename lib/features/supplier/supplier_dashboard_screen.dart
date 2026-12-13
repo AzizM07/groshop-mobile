@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,6 +11,7 @@ import '../../data/api/network_error.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
 import '../../widgets/no_connection_view.dart';
+import '../../widgets/neutral_refresh.dart';
 
 // ═══════ Palette « My Bazar Seller » ═══════
 const _orange = Color(0xFFFF8A00);
@@ -85,8 +88,7 @@ class SupplierDashboardScreen extends ConsumerWidget {
 
     return ColoredBox(
       color: _bg,
-      child: RefreshIndicator(
-        color: _orange,
+      child: NeutralRefresh(
         onRefresh: refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -102,6 +104,10 @@ class SupplierDashboardScreen extends ConsumerWidget {
               ),
             _Header(profile: profile),
             const SizedBox(height: 20),
+            if (profile != null && profile.verificationStatus != 'approved') ...[
+              _VerifyCard(profile: profile),
+              const SizedBox(height: 20),
+            ],
             _StatusTiles(orders: orders, prods: prods, loading: loading),
             const SizedBox(height: 20),
             _SalesCard(orders: orders, loading: loading),
@@ -112,6 +118,71 @@ class SupplierDashboardScreen extends ConsumerWidget {
             const SizedBox(height: 24),
             _RecentOrders(orders: orders, loading: loading),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ═══════ Carte « Mettez votre boutique en ligne » (dossier de vérification) ═══════
+class _VerifyCard extends StatelessWidget {
+  final SupplierProfileInfo profile;
+  const _VerifyCard({required this.profile});
+
+  @override
+  Widget build(BuildContext context) {
+    final ob = profile.onboarding;
+    final rejected = profile.verificationStatus == 'rejected';
+    final submitted = ob['submitted'] == true;
+    final companyOk = ob['company_complete'] == true;
+    final docsOk = ob['docs_complete'] == true;
+    final title = rejected
+        ? 'Dossier à corriger'
+        : (submitted ? 'Dossier en cours de vérification' : 'Mettez votre boutique en ligne');
+    final text = rejected
+        ? (profile.rejectionReason.isNotEmpty ? profile.rejectionReason : 'Corrigez votre dossier puis renvoyez-le.')
+        : (submitted
+            ? 'Nous le vérifions généralement sous 24 h.'
+            : 'Complétez vos informations et envoyez vos documents pour que les acheteurs voient vos produits.');
+    final fg = rejected ? _pink : (submitted ? _blue : _orange);
+    final bg = rejected ? _pinkSoft : (submitted ? _blueSoft : _orangeSoft);
+
+    Widget step(String label, bool ok) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(children: [
+            Icon(ok ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                size: 17, color: ok ? _green : _faint),
+            const SizedBox(width: 8),
+            Expanded(child: Text(label, style: AppTheme.body(size: 13, color: _ink))),
+          ]),
+        );
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: () => context.push('/supplier/verification'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(rejected ? Icons.error_outline_rounded : Icons.storefront_outlined, size: 22, color: fg),
+                const SizedBox(width: 10),
+                Expanded(child: Text(title, style: AppTheme.body(size: 15, weight: FontWeight.w800, color: _ink))),
+                Icon(Icons.chevron_right_rounded, color: fg),
+              ]),
+              const SizedBox(height: 6),
+              Text.raw(text, style: AppTheme.body(size: 12.5, color: _mute)),
+              if (!rejected && !submitted) ...[
+                const SizedBox(height: 6),
+                step('Informations de l\'entreprise', companyOk),
+                step('Documents (RNE, CIN)', docsOk),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -261,7 +332,7 @@ class _StatusTiles extends StatelessWidget {
         itemBuilder: (_, i) {
           final t = tiles[i];
           return Container(
-            width: 140,
+            width: 156,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: t.bg, borderRadius: BorderRadius.circular(22)),
             child: Column(
@@ -482,7 +553,7 @@ class _ModePill extends StatelessWidget {
               ))
           .toList(),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 10, 8),
         decoration: BoxDecoration(
           color: _orange,
           borderRadius: BorderRadius.circular(999),
@@ -518,7 +589,7 @@ class _StatsChartPainter extends CustomPainter {
   static const l = 36.0, r = 8.0, t = 38.0, b = 24.0;
 
   TextPainter _tp(String s, TextStyle style) =>
-      TextPainter(text: TextSpan(text: s, style: style), textDirection: TextDirection.ltr)..layout();
+      TextPainter(text: TextSpan(text: tr(s), style: style), textDirection: TextDirection.ltr)..layout();
 
   void _dash(Canvas c, Offset a, Offset z, Paint p, {double dash = 4, double gap = 4}) {
     final d = z - a;
@@ -691,7 +762,19 @@ class _TrendingProducts extends StatelessWidget {
                         decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(18)),
                         child: Stack(
                           children: [
-                            const Center(child: Icon(Icons.inventory_2_outlined, size: 34, color: _faint)),
+                            Positioned.fill(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(18),
+                                child: (r.image != null)
+                                    ? Image.network(
+                                        r.image!,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => const Center(
+                                            child: Icon(Icons.inventory_2_outlined, size: 34, color: _faint)),
+                                      )
+                                    : const Center(child: Icon(Icons.inventory_2_outlined, size: 34, color: _faint)),
+                              ),
+                            ),
                             Positioned(
                               top: 8,
                               left: 8,

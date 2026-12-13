@@ -1,12 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF0F1419);
 const _sub = Color(0xFF3D4853);
 const _mute = Color(0xFF6B7785);
@@ -170,7 +172,7 @@ class _DraftChatScreenState extends ConsumerState<DraftChatScreen> {
             ]),
           ),
           IconButton(
-            tooltip: 'Boutique',
+            tooltip: tr('Boutique'),
             icon: const Icon(Icons.storefront_outlined, size: 23, color: _ink),
             onPressed: () => context.push('/fournisseur/${d.supplierSlug}'),
           ),
@@ -308,7 +310,7 @@ class _DraftChatScreenState extends ConsumerState<DraftChatScreen> {
               maxLines: 4,
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _send(),
-              decoration: const InputDecoration(border: InputBorder.none, hintText: 'Veuillez entrer votre message…'),
+              decoration: InputDecoration(border: InputBorder.none, hintText: tr('Veuillez entrer votre message…')),
               style: AppTheme.body(size: 14, color: _ink),
             ),
           ),

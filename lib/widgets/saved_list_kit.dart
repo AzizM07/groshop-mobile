@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/theme.dart';
@@ -12,7 +13,7 @@ import 'product_card.dart';
 
 class SavedColors {
   SavedColors._();
-  static const orange = Color(0xFFFF7A00);
+  static const orange = Color(0xFFFF7F02);
   static const ink = Color(0xFF0F1419);
   static const mute = Color(0xFF6B7785);
   static const faint = Color(0xFF9AA3AE);
@@ -256,7 +257,7 @@ class _ProductSavedRowState extends ConsumerState<ProductSavedRow> {
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (widget.editing)
             Padding(
-              padding: const EdgeInsets.only(right: 12, top: 50),
+              padding: const EdgeInsetsDirectional.only(end: 12, top: 50),
               child: SelectCheckbox(checked: widget.selected),
             ),
           ClipRRect(

@@ -1,11 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
 import '../../data/models/messaging_models.dart';
 import '../../state/auth_provider.dart';
 import '../../state/conversation_provider.dart';
+import '../../widgets/neutral_refresh.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF0F1419);
@@ -58,9 +61,9 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                 const SizedBox(width: 8),
                 Expanded(child: TextField(
                   onChanged: (v) => setState(() => _q = v),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true, border: InputBorder.none,
-                    hintText: 'Rechercher des messages ou des fournisseurs'),
+                    hintText: tr('Rechercher des messages ou des fournisseurs')),
                   style: AppTheme.body(size: 14, color: _ink),
                 )),
               ]),
@@ -93,8 +96,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                     Text(_q.isNotEmpty ? 'Aucun résultat' : 'Aucune conversation', style: AppTheme.body(size: 13.5, color: _faint)),
                   ]));
                 }
-                return RefreshIndicator(
-                  color: _orange,
+                return NeutralRefresh(
                   onRefresh: () async { ref.invalidate(conversationsProvider); await ref.read(conversationsProvider.future); },
                   child: ListView.builder(
                     itemCount: filtered.length,
@@ -138,12 +140,12 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
               ]),
               const SizedBox(height: 4),
               Row(children: [
-                Expanded(child: Text(c.lastMessage ?? 'Démarrer la conversation',
+                Expanded(child: Text.raw(c.lastMessage ?? tr('Démarrer la conversation'),
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: AppTheme.body(size: 13, weight: c.unreadCount > 0 ? FontWeight.w600 : FontWeight.w400,
                         color: c.unreadCount > 0 ? _ink : _mute))),
                 if (c.unreadCount > 0) Container(
-                  margin: const EdgeInsets.only(left: 6),
+                  margin: const EdgeInsetsDirectional.only(start: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 5),
                   constraints: const BoxConstraints(minWidth: 18), height: 18,
                   decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(9)),

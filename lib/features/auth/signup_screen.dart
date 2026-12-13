@@ -6,7 +6,8 @@
 // CGU, connexion sociale et encart « devenir fournisseur ».
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +17,7 @@ import '../../data/api/auth_api.dart';
 import '../../pages/auth/_shared/social_buttons.dart';
 import '../../state/auth_provider.dart';
 import 'auth_widgets.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
   const SignupScreen({super.key});
@@ -224,18 +226,18 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 4, 28, 24),
+        padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 28, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             IconButton(
               onPressed: _handleBack,
-              tooltip: 'Retour',
+              tooltip: tr('Retour'),
               icon: const Icon(Icons.arrow_back_ios_new,
                   size: 20, color: Colors.white),
             ),
             Padding(
-              padding: const EdgeInsets.only(left: 22, top: 6),
+              padding: const EdgeInsetsDirectional.only(start: 22, top: 6),
               child: Text.rich(
                 TextSpan(
                   style: authText(24,

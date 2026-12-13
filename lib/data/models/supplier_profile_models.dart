@@ -44,7 +44,7 @@ class SupplierProfile {
   final String id, companyName, slug, city, wilaya, createdAt;
   final bool verified;
   final double ratingAvg;
-  final int ratingCount, followersCount;
+  final int ratingCount, followersCount, totalProducts;
   final SupplierStore store;
   final List<SupplierReview> reviews;
 
@@ -59,6 +59,7 @@ class SupplierProfile {
     required this.ratingAvg,
     required this.ratingCount,
     required this.followersCount,
+    this.totalProducts = 0,
     required this.store,
     required this.reviews,
   });
@@ -73,10 +74,11 @@ class SupplierProfile {
       city: _s(j['city']),
       wilaya: _s(j['wilaya']),
       createdAt: _s(j['created_at']),
-      verified: _s(j['verification_status']) == 'verified',
+      verified: ['approved', 'verified'].contains(_s(j['verification_status'])),
       ratingAvg: _toD(j['rating_avg'] ?? j['rating']),
       ratingCount: _toI(j['rating_count']),
       followersCount: _toI(j['followers_count']),
+      totalProducts: _toI(j['total_products']),
       store: SupplierStore.fromJson(
           (rawStore is Map) ? rawStore.cast<String, dynamic>() : const {}),
       reviews: ((j['reviews'] as List?) ?? const [])
@@ -89,12 +91,16 @@ class SupplierProfile {
 
 class SupplierStore {
   final String? logoUrl, bannerUrl, heroTitle, description, mission;
+  final String? highlightImage1, highlightImage2, catalogueBannerUrl;
   final double? responseRate;
   final List<String> certifications, aboutImages;
 
   const SupplierStore({
     this.logoUrl,
     this.bannerUrl,
+    this.highlightImage1,
+    this.highlightImage2,
+    this.catalogueBannerUrl,
     this.heroTitle,
     this.description,
     this.mission,
@@ -103,9 +109,21 @@ class SupplierStore {
     this.aboutImages = const [],
   });
 
+  /// Bannières affichées en défilement (comme la vitrine mobile du web) : 4 au maximum, sans doublon.
+  List<String> get banners {
+    final out = <String>[];
+    for (final u in [bannerUrl, highlightImage1, highlightImage2, catalogueBannerUrl]) {
+      if (u != null && u.isNotEmpty && !out.contains(u)) out.add(u);
+    }
+    return out.take(4).toList();
+  }
+
   factory SupplierStore.fromJson(Map<String, dynamic> j) => SupplierStore(
         logoUrl: _firstUrl([j['brand_logo_url'], j['logo_url'], j['logo']]),
         bannerUrl: _firstUrl([j['banner_url'], j['banner']]),
+        highlightImage1: _sn(j['highlight_image_1']),
+        highlightImage2: _sn(j['highlight_image_2']),
+        catalogueBannerUrl: _sn(j['catalogue_banner_url']),
         heroTitle: _sn(j['hero_title']),
         description: _sn(j['description']),
         mission: _sn(j['mission']),
@@ -117,7 +135,7 @@ class SupplierStore {
 
 class SupplierReview {
   final double rating;
-  final String text, authorName, city, avatarUrl;
+  final String text, authorName, city, avatarUrl, productName;
   final List<String> images;
 
   const SupplierReview({
@@ -127,10 +145,11 @@ class SupplierReview {
     required this.city,
     required this.avatarUrl,
     required this.images,
+    this.productName = '',
   });
 
   factory SupplierReview.fromJson(Map<String, dynamic> j) {
-    final a = _s(j['author_name']);
+    final a = _s(j['author_name']).isNotEmpty ? _s(j['author_name']) : _s(j['buyer_name']);
     final r = _s(j['reviewer_name']);
     final att = _strList(j['attached_images']);
     return SupplierReview(
@@ -140,6 +159,7 @@ class SupplierReview {
       city: _s(j['city']),
       avatarUrl: _s(j['avatar_url']),
       images: att.isNotEmpty ? att : _strList(j['photos']),
+      productName: _s(j['product_name']),
     );
   }
 }

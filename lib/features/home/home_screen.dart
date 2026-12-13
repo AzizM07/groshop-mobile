@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
@@ -10,10 +12,12 @@ import '../../widgets/async_view.dart';
 import '../../widgets/product_card.dart';
 import '../../widgets/native_ad_tile.dart';
 import '../search/search_screen.dart' show SearchResultsView;
+import '../../widgets/native_ad_pool.dart';
 import 'widgets/home_header.dart';
 import 'widgets/mobile_hero_grid.dart';
 import 'widgets/best_sellers.dart';
 import 'widgets/home_category_row.dart';
+import '../../widgets/neutral_refresh.dart';
 
 /// Accueil : header FIXE + contenu qui glisse d'une catégorie à l'autre.
 ///
@@ -39,6 +43,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Hauteur du header superposé (les contenus démarrent dessous).
   final _inset = ValueNotifier<double>(0);
   bool _measured = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Précharge les pubs dès l'ouverture de l'accueil : quand on arrive à la 15e carte,
+    // la pub est déjà prête (aucun trou ni attente dans la liste de produits).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(nativeAdPoolProvider);
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -102,7 +116,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   onHorizontalDragEnd: (d) => _swipe(d, ids, current),
-                  child: _CategoryPager(current: currentKey, dir: _dir, builder: _buildPage),
+                  child: _CategoryPager(key: ValueKey(I18n.lang.value), current: currentKey, dir: _dir, builder: _buildPage),
                 ),
               ),
             ),
@@ -139,7 +153,7 @@ class _CategoryPager extends StatefulWidget {
   final String current;
   final int dir;
   final Widget Function(String key) builder;
-  const _CategoryPager({required this.current, required this.dir, required this.builder});
+  const _CategoryPager({super.key, required this.current, required this.dir, required this.builder});
 
   @override
   State<_CategoryPager> createState() => _CategoryPagerState();
@@ -247,6 +261,14 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   final _scroll = ScrollController();
   bool _scrolled = false;
 
+  // ── Fil infini : pages suivantes chargées quand on approche du bas ──
+  static const _pageSize = 30;
+  final List<Product> _extra = []; // produits des pages 2, 3, 4…
+  int _page = 1; // dernière page chargée (la page 1 vient de recommendedProvider)
+  bool _hasMore = true;
+  bool _loadingMore = false;
+  bool _moreFailed = false;
+
   @override
   void initState() {
     super.initState();
@@ -256,7 +278,42 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         _scrolled = s;
         widget.onScrolled(s);
       }
+      // ~2 écrans avant la fin : la page suivante est déjà là quand on arrive en bas.
+      if (_scroll.hasClients &&
+          _scroll.position.pixels > _scroll.position.maxScrollExtent - 1600) {
+        _loadMore();
+      }
     });
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    final first = ref.read(recommendedProvider).valueOrNull;
+    if (first == null) return;
+    _loadingMore = true;
+    _moreFailed = false;
+    if (mounted) setState(() {});
+    try {
+      final res = await ref
+          .read(productsApiProvider)
+          .recommendedPage(page: _page + 1, pageSize: _pageSize);
+      if (!mounted) return;
+      final seen = <String>{for (final p in first) p.id, for (final p in _extra) p.id};
+      final fresh = res.items.where((p) => seen.add(p.id)).toList();
+      setState(() {
+        _page += 1;
+        _extra.addAll(fresh);
+        // Fin du catalogue, ou page sans nouveauté (garde-fou anti-boucle)
+        _hasMore = res.hasMore && fresh.isNotEmpty;
+        _loadingMore = false;
+      });
+      // L'écran n'est pas encore rempli (peu de produits) → on continue.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients && _scroll.position.maxScrollExtent < 1600) _loadMore();
+      });
+    } catch (_) {
+      if (mounted) setState(() { _loadingMore = false; _moreFailed = true; });
+    }
   }
 
   @override
@@ -267,6 +324,13 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
 
   /// Rafraîchit tout l'accueil (tirer vers le bas, bouton Réessayer, retour du réseau).
   Future<void> _refresh() async {
+    setState(() {
+      _extra.clear();
+      _page = 1;
+      _hasMore = true;
+      _loadingMore = false;
+      _moreFailed = false;
+    });
     ref.invalidate(recommendedProvider);
     ref.invalidate(trendingProvider);
     ref.invalidate(categoriesProvider);
@@ -297,17 +361,23 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   }
 
   Widget _feed(List<Product> items, double top) {
-    // Feed mixte : 2 produits puis 1 annonce (jamais en dernière position).
+    // Feed mixte : 1 annonce tous les 15 produits (jamais en dernière position).
+    final all = [...items, ..._extra];
     final feed = <Product?>[];
-    for (var i = 0; i < items.length; i++) {
-      feed.add(items[i]);
-      final isPairEnd = (i + 1) % 2 == 0;
-      if (isPairEnd && i != items.length - 1) feed.add(null);
+    for (var i = 0; i < all.length; i++) {
+      feed.add(all[i]);
+      final adSlot = (i + 1) % 15 == 0;
+      if (adSlot && i != all.length - 1) feed.add(null);
+    }
+    // Page 1 affichée : on prépare tout de suite la suivante.
+    if (_extra.isEmpty && _hasMore && !_loadingMore && !_moreFailed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadMore();
+      });
     }
 
-    return RefreshIndicator(
+    return NeutralRefresh(
       onRefresh: _refresh,
-      color: const Color(0xFFFF7A00),
       edgeOffset: top, // la roue apparaît sous le header
       child: CustomScrollView(
         controller: _scroll,
@@ -318,16 +388,22 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
           // Catégories en UNE ligne qui défile horizontalement.
           const SliverToBoxAdapter(child: HomeCategoryRow()),
           const SliverToBoxAdapter(child: BestSellers()),
-          // Fond blanc uni : plus de bande grise entre les sections.
+          // Séparation nette entre « Best Sellers » et « Pour vous » : espace + bande grise.
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.only(top: 18),
+              child: ColoredBox(color: Color(0xFFF1F3F5), child: SizedBox(height: 8, width: double.infinity)),
+            ),
+          ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 22, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
               child: Text('Pour vous',
                   style: AppTheme.body(size: 19, weight: FontWeight.w700, color: const Color(0xFF0F1419))),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
             sliver: SliverMasonryGrid.count(
               crossAxisCount: 2,
               crossAxisSpacing: 10,
@@ -348,6 +424,21 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
               },
             ),
           ),
+          // Bas de liste : chargement de la suite, ou « Réessayer » si le réseau a échoué
+          if (_hasMore || _moreFailed)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 32),
+                child: Center(
+                  child: _moreFailed
+                      ? TextButton(onPressed: _loadMore, child: const Text('Réessayer'))
+                      : const SizedBox(
+                          width: 22, height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFFFF7F02)),
+                        ),
+                ),
+              ),
+            ),
         ],
       ),
     );

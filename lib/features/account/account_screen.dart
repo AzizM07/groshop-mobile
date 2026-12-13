@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
@@ -18,8 +20,9 @@ import '../../state/auth_provider.dart';
 import '../../state/cart_provider.dart';
 import '../../state/seen_store.dart';
 import '../../widgets/product_card.dart';
+import '../../widgets/neutral_refresh.dart';
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
@@ -37,7 +40,7 @@ String _fmt(num n) => n.toStringAsFixed(2).replaceAll('.', ',');
 
 /// Couleurs pleines et intenses de l'avatar (toutes lisibles avec une lettre blanche).
 const _avatarColors = <Color>[
-  Color(0xFFFF7A00), // orange GROSHOP
+  Color(0xFFFF7F02), // orange GROSHOP
   Color(0xFFE53935), // rouge
   Color(0xFFD81B60), // framboise
   Color(0xFF8E24AA), // violet
@@ -65,7 +68,10 @@ class AccountScreen extends ConsumerStatefulWidget {
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
 }
 
-class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindingObserver {
+class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindingObserver, LangReload<AccountScreen> {
+  @override
+  void onLangChanged() => _load();
+
   List<Map<String, dynamic>>? _orders, _toReview;
   List<Product>? _favorites, _recommended;
   List<FollowedShop>? _shops;
@@ -289,8 +295,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
         backgroundColor: _bg,
         body: SafeArea(
           bottom: false,
-          child: RefreshIndicator(
-            color: _orange,
+          child: NeutralRefresh(
             onRefresh: _load,
             child: ListView(
               // Toujours scrollable : le pull-to-refresh marche même si la page est courte.
@@ -480,7 +485,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
             // Prix long (« 12 345,00 TND ») : rétrécit au lieu de passer à la ligne.
             FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Text('${_fmt(p.basePrice)} TND', maxLines: 1,
                   style: AppTheme.body(size: 12, weight: FontWeight.w700, color: _orange)),
             ),

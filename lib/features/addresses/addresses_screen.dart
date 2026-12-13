@@ -3,11 +3,14 @@
 //  • liste, adresse par défaut en un tap, modifier, supprimer (avec confirmation)
 //  • formulaire : nom, téléphone, gouvernorat, ville, code postal, adresse, complément
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/api_client.dart';
 import '../../widgets/saved_list_kit.dart';
+import '../../widgets/neutral_refresh.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 const _gouvernorats = <String>[
   'Ariana', 'Béja', 'Ben Arous', 'Bizerte', 'Gabès', 'Gafsa', 'Jendouba', 'Kairouan', 'Kasserine',
@@ -169,7 +172,7 @@ class _AddressesScreenState extends ConsumerState<AddressesScreen> {
                             textAlign: TextAlign.center, style: TextStyle(color: SavedColors.mute)),
                       ),
                     )
-                  : RefreshIndicator(
+                  : NeutralRefresh(
                       onRefresh: _load,
                       child: ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -211,9 +214,9 @@ class _AddressesScreenState extends ConsumerState<AddressesScreen> {
             TextButton(onPressed: () => _makeDefault(a), child: const Text('Définir par défaut')),
           const Spacer(),
           IconButton(
-              tooltip: 'Modifier', onPressed: () => _edit(a), icon: const Icon(Icons.edit_outlined, size: 20)),
+              tooltip: tr('Modifier'), onPressed: () => _edit(a), icon: const Icon(Icons.edit_outlined, size: 20)),
           IconButton(
-              tooltip: 'Supprimer',
+              tooltip: tr('Supprimer'),
               onPressed: () => _delete(a),
               icon: const Icon(Icons.delete_outline, size: 20, color: SavedColors.danger)),
         ]),
@@ -260,7 +263,7 @@ class _AddressFormState extends State<_AddressForm> {
     super.dispose();
   }
 
-  String? _req(String? v) => (v == null || v.trim().isEmpty) ? 'Champ obligatoire' : null;
+  String? _req(String? v) => (v == null || v.trim().isEmpty) ? tr('Champ obligatoire') : null;
 
   Future<void> _save() async {
     if (!(_form.currentState?.validate() ?? false)) return;
@@ -304,7 +307,7 @@ class _AddressFormState extends State<_AddressForm> {
   }
 
   InputDecoration _dec(String label) => InputDecoration(
-        labelText: label,
+        labelText: trn(label),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       );
@@ -329,7 +332,7 @@ class _AddressFormState extends State<_AddressForm> {
               keyboardType: TextInputType.phone,
               validator: (v) {
                 final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                return d.length < 8 ? 'Numéro invalide (8 chiffres minimum)' : null;
+                return d.length < 8 ? tr('Numéro invalide (8 chiffres minimum)') : null;
               },
             ),
             const SizedBox(height: 10),
@@ -339,7 +342,7 @@ class _AddressFormState extends State<_AddressForm> {
               decoration: _dec('Gouvernorat'),
               items: [for (final g in _gouvernorats) DropdownMenuItem(value: g, child: Text(g))],
               onChanged: (v) => setState(() => _region = v),
-              validator: (v) => v == null ? 'Choisissez un gouvernorat' : null,
+              validator: (v) => v == null ? tr('Choisissez un gouvernorat') : null,
             ),
             const SizedBox(height: 10),
             Row(children: [

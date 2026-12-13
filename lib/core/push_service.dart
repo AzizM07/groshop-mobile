@@ -39,6 +39,26 @@ class PushService {
   /// +1 à chaque notification reçue app ouverte → les écrans (messages, badge) se rafraîchissent.
   final ValueNotifier<int> ticks = ValueNotifier<int>(0);
 
+  /// ⭐ Déc. 2026 : dans l'espace FOURNISSEUR, une notification reçue app ouverte
+  /// s'affiche en bandeau dans l'app (comme les toasts du site) au lieu d'une
+  /// notification système. La coque fournisseur écoute cette valeur.
+  final ValueNotifier<InAppNotice?> inApp = ValueNotifier<InAppNotice?>(null);
+
+  /// Ouvre le lien d'une notification (bandeau dans l'app).
+  void openLink(String? link) => _open(link);
+
+  bool _inSupplierSpace() {
+    try {
+      final cur = _router?.routerDelegate.currentConfiguration.uri.path ?? '';
+      // Seulement les 5 onglets : eux seuls ont le bandeau (SupplierShell). Ailleurs (détail d'une commande,
+      // statistiques…) on garde la notification système, sinon l'alerte serait perdue.
+      const tabs = {'/supplier', '/supplier/orders', '/supplier/products', '/supplier/messages', '/supplier/settings'};
+      return tabs.contains(cur);
+    } catch (_) {
+      return false;
+    }
+  }
+
   final FirebaseMessaging _fm = FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
 
@@ -159,6 +179,15 @@ class PushService {
     final n = m.notification;
     if (n == null) return;
     if (_isViewingLink(m.data['link'])) return; // déjà dans cette conversation : pas de bannière en double
+    if (_inSupplierSpace()) {
+      inApp.value = InAppNotice(
+        title: n.title ?? '',
+        body: n.body ?? '',
+        link: m.data['link']?.toString(),
+        kind: InAppNotice.classify('${m.data['type'] ?? ''} ${m.data['kind'] ?? ''} ${m.data['event'] ?? ''} ${n.title ?? ''}'),
+      );
+      return;
+    }
     if (Platform.isIOS) return; // iOS l'affiche déjà (presentation options)
     final imgPath = await _downloadImage(n.android?.imageUrl);
     // payload = « link|push_id » (le push_id sert à compter les ouvertures)
@@ -255,6 +284,12 @@ class PushService {
       to = '/parametres';
     } else if (path == '/dashboard/addresses') {
       to = '/adresses';
+    } else if (path == '/supplier/orders' && query.length > 1) {
+      // Notification « Nouvelle commande » : /supplier/orders?order=<id> → détail de la commande
+      try {
+        final id = Uri.splitQueryString(query.substring(1))['order'];
+        if (id != null && id.isNotEmpty) return '/supplier/orders/$id';
+      } catch (_) {}
     }
     return '${to ?? path}$query';
   }
@@ -271,11 +306,64 @@ class PushService {
       if (uri.hasQuery) path = '$path?${uri.query}';
     }
     path = _webToApp(path);
+
+    // App lancée par la notification : le splash va faire context.go('/') et
+    // écraserait la page. On garde le lien et on l'ouvre quand le splash a fini.
+    if (_onSplash()) {
+      _pending = path;
+      return;
+    }
+    _pushPath(path, link);
+  }
+
+  String? _pending;
+
+  bool _onSplash() {
+    try {
+      final cur = _router?.routerDelegate.currentConfiguration.uri.path;
+      return cur == null || cur == '/splash';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _pushPath(String path, [String? original]) {
     try {
       _router?.push(path);
     } catch (e) {
-      debugPrint('🔔 Lien de notification inconnu : $link ($e)');
+      debugPrint('🔔 Lien de notification inconnu : ${original ?? path} ($e)');
       _router?.go('/');
     }
+  }
+
+  /// Appelé par le splash juste après son context.go : ouvre la page visée par
+  /// la notification (produit, commande…) au lieu de rester sur l'accueil.
+  void openPendingLink() {
+    final path = _pending;
+    if (path == null) return;
+    _pending = null;
+    Future.delayed(const Duration(milliseconds: 350), () => _pushPath(path));
+  }
+}
+
+/// Bandeau de notification affiché dans l'app (espace fournisseur).
+class InAppNotice {
+  final String title;
+  final String body;
+  final String? link;
+  /// ok (validation) · cmd (commande) · msg (message) · ko (refus) · info
+  final String kind;
+  final DateTime at;
+  InAppNotice({required this.title, required this.body, this.link, this.kind = 'info', DateTime? at})
+      : at = at ?? DateTime.now();
+
+  /// Même classement que le site (SupplierNotifyContext.classify).
+  static String classify(String text) {
+    final t = text.toLowerCase();
+    if (RegExp(r'reject|refus|declin|denied|non conforme').hasMatch(t)) return 'ko';
+    if (RegExp(r'approv|valid|verified|accept|v[ée]rifi').hasMatch(t)) return 'ok';
+    if (RegExp(r'order|commande').hasMatch(t)) return 'cmd';
+    if (RegExp(r'message|chat|conversation').hasMatch(t)) return 'msg';
+    return 'info';
   }
 }

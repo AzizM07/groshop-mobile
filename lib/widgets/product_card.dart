@@ -1,16 +1,26 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:go_router/go_router.dart';
 import '../core/theme.dart';
 import '../data/models/product.dart';
 
-const _orange = Color(0xFFFF5E20);
+const _orange = Color(0xFFFF7F02); // médailles (orange du logo)
 const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
-const _blue = Color(0xFF1A6DD2);
-const _green = Color(0xFF0F9D58);
-const _certBlue = Color(0xFF2E7CF6);
+const _sealBlue = Color(0xFF2C6BFF);
+
+// Couleurs des étiquettes (mêmes valeurs que ProductBadges.jsx du web)
+const _tagPromo = Color(0xFFFF0F5B);
+const _tagTrend = Color(0xFFFF6A00);
+const _tagChoice = Color(0xFF2C6BFF);
+const _tagShipping = Color(0xFF00A85A);
+const _tagTop = Color(0xFFFF8A00);
+const _tagOut = Color(0xFF8A94A0);
+/// Nombre maximum d'étiquettes devant le nom.
+const _maxTitleBadges = 2;
 const _star = Color(0xFFFFCE00);
 const _starOff = Color(0xFFE3E6EA);
 
@@ -44,7 +54,7 @@ class ProductCard extends StatelessWidget {
     final (mn, _) = p.priceRange;
     final showTab = promoTab && p.isPromo;
 
-    return GestureDetector(
+    return ContentDirection(child: GestureDetector(
       onTap: () => context.push('/produit/${p.id}'),
       behavior: HitTestBehavior.opaque,
       child: Column(
@@ -64,25 +74,30 @@ class ProductCard extends StatelessWidget {
                       ? const BorderRadius.vertical(top: Radius.circular(8))
                       : BorderRadius.circular(8),
                   child: Stack(fit: StackFit.expand, children: [
-                    Container(
-                      color: const Color(0xFFF7F8FA),
-                      child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                          ? CachedNetworkImage(
-                              imageUrl: p.primaryImage!,
-                              fit: BoxFit.cover,
-                              placeholder: (_, __) => const ColoredBox(color: Color(0xFFF7F8FA)),
-                              errorWidget: (_, __, ___) => const Icon(Icons.image_outlined, color: Color(0xFFC0C6CC), size: 30),
-                            )
-                          : const Icon(Icons.inventory_2_outlined, color: Color(0xFFC0C6CC), size: 30),
+                    Opacity(
+                      opacity: p.inStock ? 1 : 0.45,
+                      child: ColorFiltered(
+                        colorFilter: p.inStock
+                            ? const ColorFilter.mode(Colors.transparent, BlendMode.dst)
+                            : const ColorFilter.matrix(<double>[
+                                0.6064, 0.3576, 0.036, 0, 0,
+                                0.1788, 0.7852, 0.036, 0, 0,
+                                0.1788, 0.3576, 0.4636, 0, 0,
+                                0, 0, 0, 1, 0,
+                              ]),
+                        child: Container(
+                          color: const Color(0xFFF7F8FA),
+                          child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
+                              ? CachedNetworkImage(
+                                  imageUrl: p.primaryImage!,
+                                  fit: BoxFit.cover,
+                                  placeholder: (_, __) => const ColoredBox(color: Color(0xFFF7F8FA)),
+                                  errorWidget: (_, __, ___) => const Icon(Icons.image_outlined, color: Color(0xFFC0C6CC), size: 30),
+                                )
+                              : const Icon(Icons.inventory_2_outlined, color: Color(0xFFC0C6CC), size: 30),
+                        ),
+                      ),
                     ),
-                    if (showTrendingBadge)
-                      Positioned(top: 8, left: 8, child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(color: const Color(0xFFFF6A2E), borderRadius: BorderRadius.circular(4)),
-                        child: Text('TENDANCE', style: AppTheme.body(size: 8.5, weight: FontWeight.w700, color: Colors.white)))),
-                    if (!p.inStock)
-                      Container(color: Colors.white70, alignment: Alignment.center,
-                        child: Text('RUPTURE', style: AppTheme.body(size: 12, weight: FontWeight.w700, color: _ink))),
                   ]),
                 ),
               ),
@@ -93,26 +108,23 @@ class ProductCard extends StatelessWidget {
           }),
           SizedBox(height: showTab ? 2 : 5),
 
-          // ── Badges sous l'image (Certifié / Livraison offerte) — rétrécis ──
-          if (p.supplierVerified || p.isFreeShipping)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Wrap(spacing: 3, runSpacing: 3, children: [
-                if (p.supplierVerified) _badge('Certifié', _certBlue, Colors.white),
-                if (p.isFreeShipping) _badge('Livraison offerte', _green, Colors.white),
-              ]),
-            ),
-
-          // ── Nom (2 lignes) ──
-          Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: AppTheme.body(size: 12.5, weight: FontWeight.w400, color: _ink).copyWith(height: 1.2)),
+          // ── Nom (2 lignes) : étiquettes pleines DEVANT le nom, comme le web ──
+          Text.rich(
+            TextSpan(children: [
+              ..._titleBadges(p, showTab),
+              TextSpan(text: p.name),
+            ]),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTheme.body(size: 12.5, weight: FontWeight.w400, color: _ink).copyWith(height: 1.2),
+          ),
           const SizedBox(height: _gap),
 
           // ── Prix (16,00 TND) ──
           if (p.priceLocked)
             // Prix réservé aux comptes vérifiés : le backend renvoie 0 → ne pas l'afficher.
-            Text('Prix réservé',
-                style: AppTheme.body(size: 14, weight: FontWeight.w700, color: const Color(0xFF00A3C4)).copyWith(height: 1.1))
+            Text('Prix révélé au lancement',
+                style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink).copyWith(height: 1.1))
           else
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 5, children: [
             Text.rich(TextSpan(
@@ -123,10 +135,11 @@ class ProductCard extends StatelessWidget {
             if (p.oldPrice != null && p.oldPrice! > mn)
               Text('${_price(p.oldPrice!)} TND',
                   style: AppTheme.body(size: 11, color: _faint).copyWith(decoration: TextDecoration.lineThrough, height: _lh)),
+            if (p.discount != null && p.discount! > 0) _tag('−${p.discount} %', _tagPromo, 10),
           ]),
 
           // ── Étoiles + note + (avis) ──
-          if (p.ratingAvg != null)
+          if (p.ratingAvg != null && (p.reviewCount ?? 0) > 0)
             Padding(
               padding: const EdgeInsets.only(top: _gap),
               child: Row(children: [
@@ -136,7 +149,7 @@ class ProductCard extends StatelessWidget {
                 Text(p.ratingAvg!.toStringAsFixed(1),
                     style: AppTheme.body(size: 11, weight: FontWeight.w600, color: _ink).copyWith(height: _lh)),
                 if (p.reviewCount != null && p.reviewCount! > 0)
-                  Text(' (${p.reviewCount})', style: AppTheme.body(size: 10.5, color: _mute).copyWith(height: _lh)),
+                  Text(' · ${_count(p.reviewCount!)} avis', style: AppTheme.body(size: 10.5, color: _mute).copyWith(height: _lh)),
               ]),
             ),
 
@@ -158,35 +171,41 @@ class ProductCard extends StatelessWidget {
                 child: Text('${_count(p.soldCount!)} vendus',
                     style: AppTheme.body(size: 11.5, color: _mute).copyWith(height: _lh))),
 
-          // ── Fournisseur + Verified + médailles + années ──
-          if (p.supplierName != null || p.supplierVerified || p.supplierMedals > 0 || p.yearsActive != null)
+          // ── Fournisseur + sceau bleu ✓ + médailles ◆ + années (comme le web) ──
+          if (p.supplierName != null || p.supplierVerified || p.supplierMedals > 0 || (p.yearsActive ?? 0) > 0)
             Padding(
               padding: const EdgeInsets.only(top: _gap),
               child: Row(children: [
                 if (p.supplierName != null)
                   Flexible(child: Text(p.supplierName!, maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: AppTheme.body(size: 11.5, color: _mute).copyWith(height: _lh))),
-                if (p.supplierVerified) Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.verified, size: 11, color: _blue),
-                    const SizedBox(width: 2),
-                    Text('Verified', style: AppTheme.body(size: 11, weight: FontWeight.w700, color: _blue).copyWith(height: _lh)),
-                  ])),
-                if (p.supplierMedals > 0) Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Row(mainAxisSize: MainAxisSize.min,
-                    children: List.generate(p.supplierMedals, (_) => const Padding(
-                      padding: EdgeInsets.only(left: 1),
-                      child: Icon(Icons.workspace_premium, size: 10, color: _orange))))),
-                if (p.yearsActive != null) Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Text('${p.yearsActive} ans', style: AppTheme.body(size: 11, color: _mute).copyWith(height: _lh))),
+                if (p.supplierVerified)
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(start: 4),
+                    child: Icon(Icons.verified, size: 12, color: _sealBlue),
+                  ),
+                if (p.supplierMedals > 0)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: List.generate(p.supplierMedals.clamp(0, 5), (_) => const Padding(
+                        padding: EdgeInsetsDirectional.only(end: 1),
+                        child: Icon(Icons.diamond, size: 9, color: _orange),
+                      )),
+                    ),
+                  ),
+                if ((p.yearsActive ?? 0) > 0)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 4),
+                    child: Text('${p.yearsActive} ${p.yearsActive! > 1 ? 'ans' : 'an'}',
+                        style: AppTheme.body(size: 11, color: _mute).copyWith(height: _lh)),
+                  ),
               ]),
             ),
         ],
       ),
-    );
+    ));
   }
 
   // Onglet « Nos Promos » : petite extension sous l'image, bord haut concave.
@@ -207,12 +226,39 @@ class ProductCard extends StatelessWidget {
         ),
       );
 
-  // Badge compact façon AliExpress (~15px de haut au lieu de ~22px).
-  Widget _badge(String t, Color bg, Color fg) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(2)),
-        child: Text(t, style: AppTheme.body(size: 9.5, weight: FontWeight.w700, color: fg).copyWith(height: 1.15)),
+  /// Étiquette pleine (texte blanc gras, coins à peine arrondis) ; `size` = taille du texte.
+  Widget _tag(String t, Color bg, double size, {bool plus = false}) => Container(
+        padding: EdgeInsets.symmetric(horizontal: size * 0.38 * 1.25),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(size * 0.22 * 1.25)),
+        child: Text.rich(
+          TextSpan(
+            text: t,
+            style: AppTheme.body(size: size, weight: FontWeight.w700, color: Colors.white).copyWith(height: 1.3),
+            children: [
+              if (plus) TextSpan(text: '+', style: TextStyle(color: const Color(0xFFFFE45C), fontSize: size)),
+            ],
+          ),
+        ),
       );
+
+  /// Étiquettes devant le nom : 2 au maximum, dans l'ordre de priorité du web
+  /// (Rupture › Promo › Top ventes › Choix+ › Livraison offerte › Tendance).
+  List<InlineSpan> _titleBadges(Product p, bool showTab) {
+    final list = <Widget>[
+      if (!p.inStock) _tag('Rupture', _tagOut, 10),
+      if (p.badgeFlash && !showTab) _tag('Promo', _tagPromo, 10),
+      if (p.isTopSeller) _tag('Top ventes', _tagTop, 10),
+      if (p.badgeChoice) _tag('Choix', _tagChoice, 10, plus: true),
+      if (p.isFreeShipping) _tag('Livraison offerte', _tagShipping, 10),
+      if (showTrendingBadge) _tag('Tendance', _tagTrend, 10),
+    ];
+    return [
+      for (final w in list.take(_maxTitleBadges)) ...[
+        WidgetSpan(alignment: PlaceholderAlignment.middle, child: w),
+        const TextSpan(text: ' '),
+      ],
+    ];
+  }
 }
 
 // Découpe : bord haut concave (creux au centre) + coins bas arrondis.

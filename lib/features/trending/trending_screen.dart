@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import '../../core/theme.dart';
@@ -6,6 +7,7 @@ import '../../data/api/products_api.dart';
 import '../../data/models/product.dart';
 import '../../widgets/async_view.dart';
 import '../../widgets/product_card.dart';
+import '../../widgets/neutral_refresh.dart';
 
 /// « Best Sellers » en plein écran (ouvert depuis le titre de la section
 /// sur l'accueil). Avant, le lien pointait vers /tendances qui n'existait
@@ -30,9 +32,8 @@ class TrendingScreen extends ConsumerWidget {
       body: AsyncView<List<Product>>(
         value: trending,
         onRetry: refresh,
-        data: (items) => RefreshIndicator(
+        data: (items) => NeutralRefresh(
           onRefresh: refresh,
-          color: AppColors.primary,
           child: items.isEmpty
               ? ListView(
                   physics: const AlwaysScrollableScrollPhysics(),

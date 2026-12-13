@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
@@ -15,7 +17,7 @@ const _maxItems = 12;
 
 /// Combien de cartes tiennent sur la largeur de l'écran (2.2 = deux cartes
 /// entières + le début de la 3e, pour montrer qu'on peut faire défiler).
-const _cardsPerScreen = 2.2;
+const _cardsPerScreen = 3.3;
 
 const _gap = 12.0;
 const _sidePad = 16.0;
@@ -26,7 +28,7 @@ const _muted = Color(0xFF6B7280);
 const _star = Color(0xFFF5A623);
 const _moqBlue = Color(0xFF2563EB);
 const _imgBg = Color(0xFFF5F5F5);
-const _flame = Color(0xFFFF7A00);
+const _flame = Color(0xFFFF7F02);
 
 /// 1234.5 → « 1 234,50 »
 String formatTnd(num? n) {
@@ -65,13 +67,12 @@ class BestSellers extends ConsumerWidget {
     final list = items.take(_maxItems).toList();
 
     final screenW = MediaQuery.sizeOf(context).width;
-    final cardW = ((screenW - _sidePad - _gap * 2) / _cardsPerScreen).clamp(140.0, 220.0).toDouble();
-    // Hauteur de la ligne = photo + textes (suit la taille de police du téléphone).
-    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4).toDouble();
-    final rowH = cardW + 126 * textScale;
+    final cardW = ((screenW - _sidePad - _gap * 2) / _cardsPerScreen).clamp(100.0, 220.0).toDouble();
+    // Aucune hauteur fixe : la ligne prend la hauteur de ses cartes (photo + textes),
+    // quelle que soit la taille de police du téléphone → jamais de débordement.
 
     return Padding(
-      padding: const EdgeInsets.only(top: 18),
+      padding: const EdgeInsets.only(top: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -79,7 +80,7 @@ class BestSellers extends ConsumerWidget {
           InkWell(
             onTap: () => context.push('/tendances'),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(_sidePad, 2, 8, 2),
+              padding: const EdgeInsetsDirectional.fromSTEB(_sidePad, 0, 8, 0),
               child: Row(
                 children: [
                   const Icon(Icons.local_fire_department_rounded, size: 24, color: _flame),
@@ -97,23 +98,21 @@ class BestSellers extends ConsumerWidget {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: _sidePad),
-            child: Text('Les plus commandés en ce moment',
-                style: AppTheme.body(size: 13.5, color: _muted)),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
 
           // ── Cartes ──
-          SizedBox(
-            height: rowH,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: _sidePad),
-              itemCount: list.length,
-              separatorBuilder: (_, __) => const SizedBox(width: _gap),
-              itemBuilder: (_, i) => BestSellerCard(product: list[i], width: cardW),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: _sidePad),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < list.length; i++) ...[
+                  if (i > 0) const SizedBox(width: _gap),
+                  BestSellerCard(product: list[i], width: cardW),
+                ],
+              ],
             ),
           ),
         ],
@@ -136,13 +135,15 @@ class BestSellerCard extends StatelessWidget {
     final rating = p.ratingAvg;
     final moq = p.moq ?? 0;
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    // Petites cartes (accueil : ~3 par écran) → textes un peu plus petits
+    final small = width < 150;
 
     final meta = <String>[
       if (rating != null && rating > 0) rating.toStringAsFixed(1).replaceAll('.', ','),
       if (sold > 0) _soldLabel(sold),
     ].join(' · ');
 
-    return SizedBox(
+    return ContentDirection(child: SizedBox(
       width: width,
       child: InkWell(
         onTap: () => context.push('/produit/${p.id}'),
@@ -181,7 +182,7 @@ class BestSellerCard extends StatelessWidget {
               p.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: AppTheme.body(size: 14, color: _ink).copyWith(height: 1.35),
+              style: AppTheme.body(size: small ? 12 : 14, color: _ink).copyWith(height: 1.3),
             ),
             const SizedBox(height: 4),
 
@@ -189,17 +190,17 @@ class BestSellerCard extends StatelessWidget {
             if (p.priceLocked)
               Text('Prix réservé',
                   maxLines: 1,
-                  style: AppTheme.body(size: 15, weight: FontWeight.w700, color: const Color(0xFF00A3C4)))
+                  style: AppTheme.body(size: small ? 12.5 : 15, weight: FontWeight.w700, color: const Color(0xFF00A3C4)))
             else
               Text.rich(
                 TextSpan(
                   text: mn == mx ? formatTnd(mn) : '${formatTnd(mn)} – ${formatTnd(mx)}',
-                  style: AppTheme.body(size: mn == mx ? 19 : 16, weight: FontWeight.w700, color: _ink)
+                  style: AppTheme.body(size: small ? (mn == mx ? 15 : 12.5) : (mn == mx ? 19 : 16), weight: FontWeight.w700, color: _ink)
                       .copyWith(height: 1.2, letterSpacing: -0.2),
                   children: [
                     TextSpan(
                       text: ' TND',
-                      style: AppTheme.body(size: 12, weight: FontWeight.w500, color: _muted),
+                      style: AppTheme.body(size: small ? 10 : 12, weight: FontWeight.w500, color: _muted),
                     ),
                   ],
                 ),
@@ -223,7 +224,7 @@ class BestSellerCard extends StatelessWidget {
                     child: Text(meta,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 13, color: _muted)),
+                        style: AppTheme.body(size: small ? 11 : 13, color: _muted)),
                   ),
                 ],
               ),
@@ -240,7 +241,7 @@ class BestSellerCard extends StatelessWidget {
                     child: Text('Min. $moq ${_unitLabel(p.unit, moq)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 13, color: _moqBlue)),
+                        style: AppTheme.body(size: small ? 11 : 13, color: _moqBlue)),
                   ),
                 ],
               ),
@@ -248,6 +249,6 @@ class BestSellerCard extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }

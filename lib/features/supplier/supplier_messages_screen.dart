@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
 import '../../data/models/messaging_models.dart';
 import '../../state/conversation_provider.dart';
 import '../../state/auth_provider.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 const _orange = Color(0xFFFF5E20);
 const _orangeTint = Color(0x1AFF5E20);
@@ -86,7 +88,7 @@ class _SupplierMessagesScreenState extends ConsumerState<SupplierMessagesScreen>
                 decoration: InputDecoration(
                   isDense: true, border: InputBorder.none,
                   contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                  hintText: 'Client, ville, produit…',
+                  hintText: tr('Client, ville, produit…'),
                   hintStyle: AppTheme.body(size: 13, color: _faint),
                 ),
               ),
@@ -104,7 +106,7 @@ class _SupplierMessagesScreenState extends ConsumerState<SupplierMessagesScreen>
         Row(children: [
           for (final f in const [('all', 'Tous'), ('unread', 'Non lus')])
             Padding(
-              padding: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsetsDirectional.only(end: 6),
               child: GestureDetector(
                 onTap: () => setState(() => _filter = f.$1),
                 child: Container(
@@ -198,7 +200,7 @@ class _SupplierMessagesScreenState extends ConsumerState<SupplierMessagesScreen>
                   ),
                   if (unread)
                     Container(
-                      margin: const EdgeInsets.only(left: 6),
+                      margin: const EdgeInsetsDirectional.only(start: 6),
                       padding: const EdgeInsets.symmetric(horizontal: 5),
                       constraints: const BoxConstraints(minWidth: 18),
                       height: 18,
@@ -333,7 +335,7 @@ class _ChatViewState extends ConsumerState<_ChatView> {
                     decoration: InputDecoration(
                       isDense: true, border: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                      hintText: 'Écrivez votre message…',
+                      hintText: tr('Écrivez votre message…'),
                       hintStyle: AppTheme.body(size: 13.5, color: _faint),
                     ),
                   ),
@@ -365,12 +367,12 @@ class _ChatViewState extends ConsumerState<_ChatView> {
           bottomLeft: Radius.circular(mine ? 15 : 4), bottomRight: Radius.circular(mine ? 4 : 15),
         ),
       ),
-      child: Text(m.isText ? m.content : (m.content.isNotEmpty ? m.content : '📋 Devis'),
+      child: Text.raw(m.isText ? m.content : (m.content.isNotEmpty ? m.content : tr('📋 Devis')),
           style: AppTheme.body(size: 13.5, color: mine ? Colors.white : _ink).copyWith(height: 1.4)),
     );
 
     final meta = Padding(
-      padding: EdgeInsets.only(top: 3, left: mine ? 0 : 4, right: mine ? 2 : 0),
+      padding: EdgeInsetsDirectional.only(top: 3, start: mine ? 0 : 4, end: mine ? 2 : 0),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Text(_fmtTime(m.createdAt), style: AppTheme.body(size: 9.5, color: _faint)),
         if (mine) ...[

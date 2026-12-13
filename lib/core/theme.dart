@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Design system GROSHOP — calqué sur le web (orange #FF5E00, DM Sans, Fraunces).
+/// Design system GROSHOP — calqué sur le web (orange logo #FF7F02, DM Sans, Fraunces).
 class AppColors {
   AppColors._();
 
   // Orange de marque
-  static const Color primary     = Color(0xFFFF7A00);   // ⬅️ mobile
-static const Color primarySoft = Color(0x14FF7A00);   // ⬅️ ~8% de FF7A00
+  static const Color primary     = Color(0xFFFF7F02);
+static const Color primarySoft = Color(0x14FF7F02);   // ⬅️ ~8% de FF7F02
   static const Color primaryDark = Color(0xFFFF4500);
 
   // Neutres froids (repris de l'admin)

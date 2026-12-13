@@ -1,10 +1,12 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/theme.dart';
 import '../../data/api/search_api.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 /// Page de recherche dédiée (ouverte au tap sur la barre du header).
 /// Vide → recherches récentes. En frappe (≥2 car.) → autocomplétion.
@@ -148,7 +150,7 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
   // ── Barre du haut : back + champ (caméra | input | bouton noir) ──
   Widget _topBar() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 8, 12, 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 12, 8),
       child: Row(
         children: [
           IconButton(
@@ -158,7 +160,7 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
           Expanded(
             child: Container(
               height: 44,
-              padding: const EdgeInsets.only(left: 12, right: 4),
+              padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(999),
@@ -189,7 +191,7 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
                         contentPadding: EdgeInsets.zero,
-                        hintText: 'Rechercher un produit…',
+                        hintText: tr('Rechercher un produit…'),
                         hintStyle:
                             AppTheme.body(size: 14.5, color: const Color(0xFF9AA3AE)),
                       ),

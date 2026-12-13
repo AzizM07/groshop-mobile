@@ -37,12 +37,14 @@ class CustomizationApi {
     required String productId,
     required int quantity,
     String? variantId,
+    List<String>? variantIds,
     required List<Map<String, dynamic>> values,
   }) async {
     await _dio.post('/cart/', data: {
       'product_id': productId,
       'quantity': quantity,
       'variant_id': variantId,
+      if (variantIds != null && variantIds.isNotEmpty) 'variant_ids': variantIds,
       'is_customized': true,
       'customization_values': values,
       'customization_request_id': null,

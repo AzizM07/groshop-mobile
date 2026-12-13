@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,9 +10,9 @@ import '../../core/theme.dart';
 import '../../data/api/account_api.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/saved_list_kit.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 const _langs = <(String, String)>[('fr', 'Français'), ('en', 'English'), ('ar', 'العربية')];
-const _langKey = 'groshop_lang'; // même clé que le localStorage web
 
 const _green = Color(0xFF0E9F6E);
 
@@ -47,16 +48,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  String _lang = 'fr';
-
-  @override
-  void initState() {
-    super.initState();
-    SharedPreferences.getInstance().then((p) {
-      final v = p.getString(_langKey);
-      if (mounted && _langs.any((l) => l.$1 == v)) setState(() => _lang = v!);
-    });
-  }
+  // La langue courante vient du système i18n (déjà chargée au démarrage).
+  String get _lang => I18n.lang.value;
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
@@ -73,7 +66,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Text('Langue', style: AppTheme.body(size: 17, weight: FontWeight.w700, color: SavedColors.ink)),
             ),
           ),
@@ -88,8 +81,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     if (picked == null || picked == _lang) return;
-    setState(() => _lang = picked);
-    (await SharedPreferences.getInstance()).setString(_langKey, picked);
+    // Applique la langue tout de suite (textes + sens de lecture) et la mémorise.
+    await I18n.setLang(picked, await SharedPreferences.getInstance());
+    if (mounted) setState(() {});
     try {
       await ref.read(accountApiProvider).setLanguage(picked);
       if (mounted) _snack('Langue enregistrée.');
@@ -142,7 +136,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         child: ListView(padding: EdgeInsets.zero, children: [
           Container(
             color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(4, 8, 14, 8),
+            padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 14, 8),
             child: Row(children: [
               IconButton(
                 icon: const Icon(Icons.arrow_back, color: SavedColors.ink),
@@ -338,7 +332,7 @@ class _PasswordDialogState extends ConsumerState<_PasswordDialog> {
   }
 
   InputDecoration _deco(String label) => InputDecoration(
-        labelText: label,
+        labelText: trn(label),
         border: const OutlineInputBorder(),
         isDense: true,
       );
@@ -395,7 +389,7 @@ class _PasswordDialogState extends ConsumerState<_PasswordDialog> {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
                 decoration: _deco('Confirmer').copyWith(
-                  errorText: mismatch ? 'Ne correspond pas' : null,
+                  errorText: mismatch ? tr('Ne correspond pas') : null,
                 ),
               ),
               Row(children: [
@@ -412,6 +406,183 @@ class _PasswordDialogState extends ConsumerState<_PasswordDialog> {
           TextButton(
             onPressed: _busy ? null : _submit,
             child: Text(_busy ? 'Envoi…' : 'Enregistrer', style: const TextStyle(color: SavedColors.orange)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+// ─────────────────────────── Réutilisés par l'espace fournisseur ───────────────────────────
+
+/// Fenêtre « Changer le mot de passe » (même règles que le site).
+Future<void> showChangePasswordDialog(BuildContext context) => showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _PasswordDialog(),
+    );
+
+/// Fenêtre « Changer d'adresse e-mail » : un lien de confirmation part vers la nouvelle adresse.
+Future<void> showChangeEmailDialog(BuildContext context) => showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _EmailDialog(),
+    );
+
+/// Nom de la langue actuelle (« Français », « English », « العربية »).
+String appLanguageLabel() =>
+    _langs.firstWhere((l) => l.$1 == I18n.lang.value, orElse: () => _langs.first).$2;
+
+/// Choix de la langue : appliquée tout de suite, enregistrée sur le compte.
+Future<void> pickAppLanguage(BuildContext context, WidgetRef ref) async {
+  final current = I18n.lang.value;
+  final picked = await showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+    builder: (c) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const SizedBox(height: 10),
+        Container(
+            width: 36,
+            height: 4,
+            decoration: BoxDecoration(color: SavedColors.line, borderRadius: BorderRadius.circular(2))),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text('Langue', style: AppTheme.body(size: 17, weight: FontWeight.w700, color: SavedColors.ink)),
+          ),
+        ),
+        for (final l in _langs)
+          ListTile(
+            title: Text.raw(l.$2, style: AppTheme.body(size: 15, color: SavedColors.ink)),
+            trailing: l.$1 == current ? const Icon(Icons.check, color: SavedColors.orange) : null,
+            onTap: () => Navigator.pop(c, l.$1),
+          ),
+        const SizedBox(height: 8),
+      ]),
+    ),
+  );
+  if (picked == null || picked == current) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final api = ref.read(accountApiProvider);
+  await I18n.setLang(picked, await SharedPreferences.getInstance());
+  try {
+    await api.setLanguage(picked);
+    messenger?.showSnackBar(SnackBar(content: Text('Langue enregistrée.')));
+  } catch (_) {
+    messenger?.showSnackBar(SnackBar(content: Text('Langue enregistrée sur cet appareil.')));
+  }
+}
+
+class _EmailDialog extends ConsumerStatefulWidget {
+  const _EmailDialog();
+  @override
+  ConsumerState<_EmailDialog> createState() => _EmailDialogState();
+}
+
+class _EmailDialogState extends ConsumerState<_EmailDialog> {
+  final _email = TextEditingController();
+  final _pwd = TextEditingController();
+  bool _busy = false;
+  bool _show = false;
+  String? _error;
+  String? _sentTo;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _pwd.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    final mail = _email.text.trim();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(mail)) {
+      setState(() => _error = 'Adresse e-mail invalide.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(accountApiProvider).requestEmailChange(mail, _pwd.text);
+      if (mounted) setState(() => _sentTo = mail);
+    } catch (e) {
+      if (mounted) setState(() => _error = _errorText(e, "Impossible d'envoyer le lien."));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_sentTo != null) {
+      return AlertDialog(
+        title: const Text('Vérifiez votre boîte mail'),
+        content: Text.rich(TextSpan(children: [
+          TextSpan(text: '${tr('Un lien de confirmation a été envoyé à')} '),
+          TextSpan(text: _sentTo, style: const TextStyle(fontWeight: FontWeight.w700)),
+          TextSpan(text: '. ${tr('Votre adresse changera dès que vous aurez cliqué dessus.')}'),
+        ])),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Compris', style: TextStyle(color: SavedColors.orange)),
+          ),
+        ],
+      );
+    }
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: const Text("Changer d'adresse e-mail"),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              controller: _email,
+              enabled: !_busy,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(
+                labelText: tr('Nouvelle adresse e-mail'),
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _pwd,
+              enabled: !_busy,
+              obscureText: !_show,
+              autofillHints: const [AutofillHints.password],
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: tr('Mot de passe actuel'),
+                helperText: tr('Connecté avec Google ou Facebook ? Laissez ce champ vide.'),
+                helperMaxLines: 2,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            Row(children: [
+              Checkbox(value: _show, onChanged: _busy ? null : (v) => setState(() => _show = v ?? false)),
+              const Flexible(child: Text('Afficher')),
+            ]),
+            if (_error != null) Text(_error!, style: const TextStyle(color: SavedColors.danger, fontSize: 13)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Annuler')),
+          TextButton(
+            onPressed: _busy ? null : _submit,
+            child: Text(_busy ? 'Envoi…' : 'Envoyer le lien',
+                style: const TextStyle(color: SavedColors.orange)),
           ),
         ],
       ),

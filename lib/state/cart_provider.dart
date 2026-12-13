@@ -41,8 +41,8 @@ class CartNotifier extends Notifier<CartState> {
     }
   }
 
-  Future<bool> add(String productId, int quantity, {String? variantId}) async {
-    final ok = await _api.add(productId, quantity, variantId: variantId);
+  Future<bool> add(String productId, int quantity, {String? variantId, List<String>? variantIds}) async {
+    final ok = await _api.add(productId, quantity, variantId: variantId, variantIds: variantIds);
     if (ok) await refresh();
     return ok;
   }

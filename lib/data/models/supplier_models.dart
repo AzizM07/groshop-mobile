@@ -17,12 +17,47 @@ class SubOrderItem {
   final String productName;
   final String? productCategory;
   final double totalTnd;
-  const SubOrderItem({required this.productName, this.productCategory, this.totalTnd = 0});
+  final double unitPriceTnd;
+  final int quantity;
+  /// Variantes choisies par le client : « Couleur: Rouge, Taille: XL » (vide si aucune).
+  final String variantLabel;
+  final String? image;
+  /// Personnalisation saisie par le client : « Texte : Mehdi », « Logo : https://… ».
+  final List<String> customLines;
+  const SubOrderItem({
+    required this.productName,
+    this.productCategory,
+    this.totalTnd = 0,
+    this.unitPriceTnd = 0,
+    this.quantity = 1,
+    this.variantLabel = '',
+    this.image,
+    this.customLines = const [],
+  });
+
+  static List<String> _custom(dynamic raw) {
+    if (raw is! List) return const [];
+    final out = <String>[];
+    for (final c in raw) {
+      if (c is! Map) continue;
+      final label = (c['label'] ?? '').toString().trim();
+      final v = c['value'];
+      final value = v is List ? v.join(', ') : (v ?? '').toString().trim();
+      if (value.isEmpty) continue;
+      out.add(label.isEmpty ? value : '$label : $value');
+    }
+    return out;
+  }
 
   factory SubOrderItem.fromJson(Map m) => SubOrderItem(
         productName: m['product_name']?.toString() ?? '',
         productCategory: m['product_category']?.toString(),
         totalTnd: _d(m['total_tnd']),
+        unitPriceTnd: _d(m['unit_price_tnd']),
+        quantity: _i(m['quantity']) == 0 ? 1 : _i(m['quantity']),
+        variantLabel: (m['variant_label'] ?? m['variant'] ?? '').toString(),
+        image: (m['product_image']?.toString().isNotEmpty ?? false) ? m['product_image'].toString() : null,
+        customLines: _custom(m['customization_values']),
       );
 }
 
@@ -37,6 +72,24 @@ class SubOrder {
   final String? paymentMethod;
   final List<SubOrderItem> items;
 
+  // ── Détail (client, livraison, délai de réponse) ──
+  /// N° affiché partout (ORD-2026-0027), le même que dans la notification.
+  final String? reference;
+  final String? paymentStatus;
+  final double shippingTnd;
+  final double totalTnd;
+  final String? buyerPhone;
+  final String? buyerEmail;
+  final String? buyerCompany;
+  final String? recipientName;
+  final String? shippingAddress;
+  final String? notes;
+  final String? deliveryType;
+  final String? cancellationReason;
+  /// Échéance pour accepter / refuser (seulement tant que la commande est « En attente »).
+  final DateTime? respondBy;
+  final bool respondOverdue;
+
   const SubOrder({
     required this.id,
     required this.status,
@@ -47,7 +100,32 @@ class SubOrder {
     this.primaryImage,
     this.paymentMethod,
     this.items = const [],
+    this.reference,
+    this.paymentStatus,
+    this.shippingTnd = 0,
+    this.totalTnd = 0,
+    this.buyerPhone,
+    this.buyerEmail,
+    this.buyerCompany,
+    this.recipientName,
+    this.shippingAddress,
+    this.notes,
+    this.deliveryType,
+    this.cancellationReason,
+    this.respondBy,
+    this.respondOverdue = false,
   });
+
+  /// « ORD-2026-0027 » (ou, à défaut, un court identifiant).
+  String get displayRef =>
+      (reference != null && reference!.isNotEmpty)
+          ? reference!
+          : '#${(id.length > 8 ? id.substring(0, 8) : id).toUpperCase()}';
+
+  static String? _nz(dynamic v) {
+    final s = v?.toString().trim() ?? '';
+    return s.isEmpty ? null : s;
+  }
 
   factory SubOrder.fromJson(Map m) => SubOrder(
         id: '${m['id']}',
@@ -61,6 +139,20 @@ class SubOrder {
         items: (m['items'] is List)
             ? (m['items'] as List).whereType<Map>().map(SubOrderItem.fromJson).toList()
             : const [],
+        reference: _nz(m['order_reference']),
+        paymentStatus: _nz(m['payment_status']),
+        shippingTnd: _d(m['shipping_tnd']),
+        totalTnd: m['total_tnd'] == null ? _d(m['subtotal_tnd']) + _d(m['shipping_tnd']) : _d(m['total_tnd']),
+        buyerPhone: _nz(m['buyer_phone']),
+        buyerEmail: _nz(m['buyer_email']),
+        buyerCompany: _nz(m['buyer_company']),
+        recipientName: _nz(m['recipient_name']),
+        shippingAddress: _nz(m['shipping_address']),
+        notes: _nz(m['notes']),
+        deliveryType: _nz(m['delivery_type']),
+        cancellationReason: _nz(m['cancellation_reason']),
+        respondBy: DateTime.tryParse(m['respond_by']?.toString() ?? '')?.toLocal(),
+        respondOverdue: m['respond_overdue'] == true,
       );
 }
 
@@ -84,9 +176,11 @@ class ProductViewRow {
   final int uniques;
   final double avgSeconds;
   final num engagementPct;
+  final String? image;
   const ProductViewRow({
     required this.productId,
     required this.name,
+    this.image,
     this.views = 0,
     this.uniques = 0,
     this.avgSeconds = 0,
@@ -96,6 +190,7 @@ class ProductViewRow {
   factory ProductViewRow.fromJson(Map m) => ProductViewRow(
         productId: '${m['product_id']}',
         name: m['name']?.toString() ?? '',
+        image: (m['image']?.toString().isNotEmpty ?? false) ? m['image'].toString() : null,
         views: _i(m['views']),
         uniques: _i(m['uniques']),
         avgSeconds: _d(m['avg_seconds']),
@@ -177,8 +272,12 @@ class MyProduct {
   final int ratingCount;
   final String? categoryName;
   final String? primaryImage;
+  /// Disponibilité réelle (case « En stock » du produit) — c'est elle que le site affiche.
+  /// stock_qty n'est pas tenu à jour par les fournisseurs (souvent 0).
+  final bool inStock;
 
   const MyProduct({
+    this.inStock = true,
     this.id = '',
     this.name = '',
     this.status = 'draft',
@@ -202,6 +301,21 @@ class MyProduct {
         ratingCount: _i(m['rating_count']),
         categoryName: m['category_name']?.toString(),
         primaryImage: m['primary_image']?.toString(),
+        inStock: (m['in_stock'] is bool) ? m['in_stock'] as bool : _i(m['stock_qty']) > 0,
+      );
+
+  MyProduct copyWith({bool? inStock}) => MyProduct(
+        id: id,
+        name: name,
+        status: status,
+        basePriceTnd: basePriceTnd,
+        stockQty: stockQty,
+        soldCount: soldCount,
+        ratingAvg: ratingAvg,
+        ratingCount: ratingCount,
+        categoryName: categoryName,
+        primaryImage: primaryImage,
+        inStock: inStock ?? this.inStock,
       );
 }
 
@@ -221,8 +335,21 @@ class SupplierProfileInfo {
   final String? phone;
   final String verificationStatus;
   final String? logoUrl;
+  final String slug;
+  final String legalName;
+  final String rejectionReason;
+  final bool rneProvided;
+  final bool cinProvided;
+  /// État du dossier de vérification (« onboarding » du serveur).
+  final Map<String, dynamic> onboarding;
 
   const SupplierProfileInfo({
+    this.slug = '',
+    this.legalName = '',
+    this.rejectionReason = '',
+    this.rneProvided = false,
+    this.cinProvided = false,
+    this.onboarding = const {},
     this.id = '',
     this.email = '',
     this.fullName,
@@ -257,6 +384,12 @@ class SupplierProfileInfo {
       phone: m['phone']?.toString(),
       verificationStatus: m['verification_status']?.toString() ?? 'pending',
       logoUrl: store['logo_url']?.toString(),
+      slug: m['slug']?.toString() ?? '',
+      legalName: m['legal_name']?.toString() ?? '',
+      rejectionReason: m['rejection_reason']?.toString() ?? '',
+      rneProvided: m['rne_provided'] == true,
+      cinProvided: m['cin_provided'] == true,
+      onboarding: (m['onboarding'] is Map) ? (m['onboarding'] as Map).cast<String, dynamic>() : const {},
     );
   }
 }

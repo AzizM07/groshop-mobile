@@ -105,7 +105,7 @@ class _AsyncViewState<T> extends ConsumerState<AsyncView<T>> {
     // 2) Rien en cache : cercle pendant le chargement / réessai.
     if (_retrying || value.isLoading || !value.hasError) {
       return _inset(const Center(
-        child: CircularProgressIndicator(color: Color(0xFFFF7A00)),
+        child: CircularProgressIndicator(color: Color(0xFFFF7F02)),
       ));
     }
 

@@ -1,18 +1,21 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
 import '../../core/theme.dart';
+import '../../data/api/api_client.dart' show dioProvider;
 import '../../data/api/products_api.dart' show recommendedProvider;
 import '../../data/models/cart.dart';
 import '../../state/auth_provider.dart';
 import '../../state/cart_provider.dart';
 import '../../widgets/product_card.dart';
 import '../checkout/checkout_screen.dart' show CheckoutLine;
+import '../../widgets/neutral_refresh.dart';
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF1A1A1A);
 const _mute = Color(0xFF7A7A7A);
 const _faint = Color(0xFFA0A0A0);
@@ -20,7 +23,7 @@ const _line = Color(0xFFEDEDED);
 const _soft = Color(0xFFFFF0E8);
 const _green = Color(0xFF05C46B);
 const _red = Color(0xFFDC2626);
-const _bg = Color(0xFFF4F5F7);
+const _bg = Colors.white;
 
 /// Animation du panier vide (même fichier que le web : « Add to basket.json »).
 /// ⚠️ À copier dans assets/lottie/ SANS espaces dans le nom, et à déclarer
@@ -38,6 +41,26 @@ String _fmt(num n) {
   return '${b.toString()},${p[1]}';
 }
 
+/// Adresse de livraison affichée en haut du panier (défaut, sinon la 1re).
+/// null = aucune adresse enregistrée (ou erreur) → « Ajouter une adresse ».
+final _deliveryAddressProvider = FutureProvider.autoDispose<String?>((ref) async {
+  try {
+    final r = await ref.read(dioProvider).get('/auth/addresses/');
+    final d = r.data;
+    final list = (d is List ? d : (d is Map ? (d['results'] ?? const []) : const []));
+    final maps = (list as List).whereType<Map>().toList();
+    if (maps.isEmpty) return null;
+    final a = maps.firstWhere((m) => m['is_default'] == true, orElse: () => maps.first);
+    final city = (a['city'] ?? '').toString().trim();
+    final region = (a['region'] ?? '').toString().trim();
+    if (city.isEmpty && region.isEmpty) return null;
+    if (city.isEmpty || city.toLowerCase() == region.toLowerCase()) return region.isEmpty ? city : region;
+    return region.isEmpty ? city : '$city, $region';
+  } catch (_) {
+    return null;
+  }
+});
+
 class CartScreen extends ConsumerStatefulWidget {
   const CartScreen({super.key});
   @override
@@ -45,8 +68,10 @@ class CartScreen extends ConsumerStatefulWidget {
 }
 
 class _CartScreenState extends ConsumerState<CartScreen> {
-  final Set<String> _selected = {};
-  final Set<String> _known = {};
+  // static : la sélection survit si l'écran est reconstruit (changement d'onglet, de compte…) ;
+  // « Tout » décoché + ajout d'un produit ne recoche donc PAS les anciens articles.
+  static final Set<String> _selected = {};
+  static final Set<String> _known = {};
 
   void _syncSelection(List<CartItem> items) {
     // Les nouveaux articles sont sélectionnés par défaut ; ceux que
@@ -125,12 +150,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         child: Column(children: [
           _titleBar(cart.items.length),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 12),
-              children: [
-                _selectAll(allSelected, cart.items),
-                ...groups.entries.map((e) => _supplierGroup(e.value)),
-              ],
+            child: NeutralRefresh(
+              onRefresh: () {
+                ref.invalidate(_deliveryAddressProvider);
+                return ref.read(cartProvider.notifier).refresh();
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                children: [
+                  _selectAll(allSelected, cart.items),
+                  ...groups.entries.map((e) => _supplierGroup(e.value)),
+                ],
+              ),
             ),
           ),
           _actionBar(total, savings, selCount, allSelected, cart.items),
@@ -141,38 +173,66 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   Widget _titleBar(int n) => Container(
         color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(children: [
-          Flexible(
-            child: Text('Panier ($n)', maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 20, weight: FontWeight.w600, color: _ink)),
-          ),
-          const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-            decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(999)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.location_on_outlined, size: 12, color: _orange),
-              const SizedBox(width: 3),
-              Text('Tunisie', maxLines: 1, style: AppTheme.body(size: 11.5, weight: FontWeight.w500, color: _orange)),
-            ]),
-          ),
-          const Spacer(),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: () => _confirmClear(),
-            behavior: HitTestBehavior.opaque,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.delete_outline, size: 16, color: _mute),
-              const SizedBox(width: 4),
-              Text('Vider', maxLines: 1, style: AppTheme.body(size: 12.5, color: _mute)),
-            ]),
-          ),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+              child: Text('Panier ($n)', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 20, weight: FontWeight.w600, color: _ink)),
+            ),
+            GestureDetector(
+              onTap: () => _confirmClear(),
+              behavior: HitTestBehavior.opaque,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.delete_outline, size: 16, color: _mute),
+                const SizedBox(width: 4),
+                Text('Vider', maxLines: 1, style: AppTheme.body(size: 12.5, color: _mute)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 2),
+          _addressLine(),
         ]),
       );
 
+  /// Petite ligne « Livrer à … » → ouvre les adresses de livraison.
+  Widget _addressLine() {
+    final addr = ref.watch(_deliveryAddressProvider);
+    final label = addr.when(
+      data: (v) => v,
+      loading: () => null,
+      error: (_, __) => null,
+    );
+    final loading = addr.isLoading;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () async {
+        await context.push('/dashboard/addresses');
+        if (mounted) ref.invalidate(_deliveryAddressProvider);
+      },
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.location_on_outlined, size: 14, color: _mute),
+        const SizedBox(width: 4),
+        Flexible(
+          child: loading
+              ? Text('Adresse de livraison', maxLines: 1, style: AppTheme.body(size: 12.5, color: _faint))
+              : label == null
+                  ? Text('Ajouter une adresse de livraison', maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 12.5, weight: FontWeight.w500, color: _ink))
+                  : Text.rich(
+                      TextSpan(text: 'Livrer à ', style: AppTheme.body(size: 12.5, color: _mute), children: [
+                        TextSpan(text: label, style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: _ink)),
+                      ]),
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        const SizedBox(width: 2),
+        const Icon(Icons.chevron_right_rounded, size: 16, color: _faint),
+      ]),
+    );
+  }
+
   Widget _selectAll(bool all, List<CartItem> items) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+        padding: const EdgeInsets.fromLTRB(0, 4, 0, 2),
         child: GestureDetector(
           onTap: () => setState(() => all ? _selected.clear() : _selected.addAll(items.map((i) => i.id))),
           behavior: HitTestBehavior.opaque,
@@ -192,24 +252,29 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final ids = items.map((i) => i.id).toList();
     final all = ids.every(_selected.contains);
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _line)),
-      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(top: 4),
+      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Color(0xFFF1F1F1)))),
       child: Column(children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(children: [
             GestureDetector(
               onTap: () => setState(() => all ? ids.forEach(_selected.remove) : _selected.addAll(ids)),
               child: _check(all, 22)),
             const SizedBox(width: 10),
-            Container(width: 24, height: 24,
-              decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(6)),
-              clipBehavior: Clip.antiAlias,
-              child: (sup?.logoUrl != null && sup!.logoUrl!.isNotEmpty)
-                  ? CachedNetworkImage(imageUrl: sup.logoUrl!, fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => const Icon(Icons.storefront, size: 13, color: _orange))
-                  : const Icon(Icons.storefront, size: 13, color: _orange)),
+            // Logo de la boutique s'il existe, sinon simple icône boutique noire (sans fond).
+            (sup?.logoUrl != null && sup!.logoUrl!.isNotEmpty)
+                ? Container(width: 30, height: 30,
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle,
+                        border: Border.all(color: _line)),
+                    clipBehavior: Clip.antiAlias,
+                    child: CachedNetworkImage(imageUrl: sup.logoUrl!, fit: BoxFit.contain,
+                        placeholder: (_, __) => const SizedBox.shrink(),
+                        errorWidget: (_, __, ___) =>
+                            const Icon(Icons.storefront_outlined, size: 16, color: _ink)))
+                : const SizedBox(width: 30, height: 30,
+                    child: Icon(Icons.storefront_outlined, size: 22, color: _ink)),
             const SizedBox(width: 8),
             Flexible(child: Text(sup?.name ?? 'Fournisseur', maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink))),
@@ -217,7 +282,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           ]),
         ),
         ...items.map((it) => Column(children: [
-          Container(height: 1, color: const Color(0xFFF2F2F2), margin: const EdgeInsets.symmetric(horizontal: 14)),
           _row(it),
         ])),
       ]),
@@ -226,16 +290,18 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   Widget _row(CartItem it) {
     final sel = _selected.contains(it.id);
+    final unit = (it.unit ?? '').trim().isEmpty ? 'pièce' : it.unit!;
     return Padding(
-      padding: const EdgeInsets.all(14),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.only(top: 28),
-            child: GestureDetector(onTap: () => setState(() => sel ? _selected.remove(it.id) : _selected.add(it.id)), child: _check(sel, 20))),
-        const SizedBox(width: 10),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        GestureDetector(
+            onTap: () => setState(() => sel ? _selected.remove(it.id) : _selected.add(it.id)),
+            behavior: HitTestBehavior.opaque,
+            child: Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: _check(sel, 20))),
         GestureDetector(
           onTap: () => context.push('/produit/${it.productId}'),
           child: ClipRRect(borderRadius: BorderRadius.circular(10),
-            child: SizedBox(width: 84, height: 84,
+            child: SizedBox(width: 88, height: 88,
               child: (it.imageUrl != null && it.imageUrl!.isNotEmpty)
                   ? CachedNetworkImage(imageUrl: it.imageUrl!, fit: BoxFit.cover,
                       errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF6F6F6)))
@@ -244,62 +310,63 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(it.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: AppTheme.body(size: 13.5, weight: FontWeight.w500, color: _ink).copyWith(height: 1.3)),
-          if (it.variantName != null) Padding(padding: const EdgeInsets.only(top: 3),
+              style: AppTheme.body(size: 13.5, weight: FontWeight.w500, color: _ink).copyWith(height: 1.25)),
+          if (it.variantName != null) Padding(padding: const EdgeInsets.only(top: 2),
               child: Text(it.variantName!, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: AppTheme.body(size: 12, color: _faint))),
-          const SizedBox(height: 7),
+          const SizedBox(height: 4),
 
-          // ── Prix : pleine largeur, rétrécit au lieu de déborder ──
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text('${_fmt(it.lineTotal)} TND', maxLines: 1,
-                  style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
-              if (it.oldPrice > it.unitPrice) Padding(padding: const EdgeInsets.only(left: 5, bottom: 1),
-                  child: Text(_fmt(it.oldPrice), maxLines: 1,
-                      style: AppTheme.body(size: 11, color: const Color(0xFFBBBBBB)).copyWith(decoration: TextDecoration.lineThrough))),
-            ]),
-          ),
-          Text('${_fmt(it.unitPrice)} / ${it.unit}${it.quantity <= it.moq ? ' · MOQ ${it.moq}' : ''}',
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: AppTheme.body(size: 11, color: _faint)),
-          const SizedBox(height: 8),
-
-          // ── Livraison (se replie) + quantité + supprimer ──
+          // ── Prix à gauche, quantité à droite (même ligne) ──
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             Expanded(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Padding(padding: EdgeInsets.only(top: 1),
-                    child: Icon(Icons.local_shipping_outlined, size: 12, color: _green)),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text('Livraison sous ${it.deliveryDays ?? '2–5'} jours',
-                      maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: AppTheme.body(size: 11, color: _green).copyWith(height: 1.2)),
-                ),
-              ]),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text('${_fmt(it.lineTotal)} TND', maxLines: 1,
+                      style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
+                  if (it.oldPrice > it.unitPrice) Padding(padding: const EdgeInsetsDirectional.only(start: 5, bottom: 1),
+                      child: Text(_fmt(it.oldPrice), maxLines: 1,
+                          style: AppTheme.body(size: 11, color: const Color(0xFFBBBBBB)).copyWith(decoration: TextDecoration.lineThrough))),
+                ]),
+              ),
             ),
             const SizedBox(width: 6),
             Container(
-              decoration: BoxDecoration(border: Border.all(color: _line), borderRadius: BorderRadius.circular(22)),
+              decoration: BoxDecoration(border: Border.all(color: _line), borderRadius: BorderRadius.circular(20)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 _stepBtn(Icons.remove, it.quantity > it.moq, () => ref.read(cartProvider.notifier).setQty(it.id, it.quantity - 1)),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 26, maxWidth: 48),
+                  constraints: const BoxConstraints(minWidth: 22, maxWidth: 40),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text('${it.quantity}', maxLines: 1, textAlign: TextAlign.center,
-                        style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _ink)),
+                        style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: _ink)),
                   ),
                 ),
                 _stepBtn(Icons.add, true, () => ref.read(cartProvider.notifier).setQty(it.id, it.quantity + 1)),
               ]),
             ),
-            const SizedBox(width: 2),
-            GestureDetector(onTap: () => ref.read(cartProvider.notifier).remove(it.id),
-                child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.delete_outline, size: 16, color: Color(0xFFC4C4C4)))),
+          ]),
+          Text('${_fmt(it.unitPrice)} / $unit${it.quantity <= it.moq ? ' · MOQ ${it.moq}' : ''}',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: AppTheme.body(size: 11, color: _faint)),
+          const SizedBox(height: 2),
+
+          // ── Livraison à gauche, corbeille à droite ──
+          Row(children: [
+            const Icon(Icons.local_shipping_outlined, size: 13, color: _green),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text('Livraison sous ${it.deliveryDays ?? '2–5'} jours',
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 11.5, color: _green)),
+            ),
+            GestureDetector(
+                onTap: () => ref.read(cartProvider.notifier).remove(it.id),
+                behavior: HitTestBehavior.opaque,
+                child: const Padding(padding: EdgeInsetsDirectional.fromSTEB(10, 2, 2, 2),
+                    child: Icon(Icons.delete_outline, size: 18, color: Color(0xFFB5B5B5)))),
           ]),
         ])),
       ]),
@@ -324,13 +391,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               if (savings > 0)
                 FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
+                  alignment: AlignmentDirectional.centerEnd,
                   child: Text('Économie ${_fmt(savings)} TND', maxLines: 1,
                       style: AppTheme.body(size: 10.5, weight: FontWeight.w600, color: _orange)),
                 ),
               FittedBox(
                 fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
+                alignment: AlignmentDirectional.centerEnd,
                 child: Text.rich(TextSpan(text: _fmt(total), style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink),
                     children: [TextSpan(text: ' TND', style: AppTheme.body(size: 12, color: _mute))]), maxLines: 1),
               ),
@@ -368,19 +435,61 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   Widget _stepBtn(IconData i, bool on, VoidCallback tap) => InkWell(
         onTap: on ? tap : null,
         customBorder: const CircleBorder(),
-        child: SizedBox(width: 30, height: 30, child: Icon(i, size: 14, color: on ? _ink : const Color(0xFFDDDDDD))),
+        child: SizedBox(width: 28, height: 28, child: Icon(i, size: 14, color: on ? _ink : const Color(0xFFDDDDDD))),
       );
 
-  void _confirmClear() => showDialog(context: context, builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('Vider le panier ?', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
-        content: Text('Tous les articles seront supprimés.', style: AppTheme.body(size: 13.5, color: _mute)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Annuler', style: AppTheme.body(color: _mute))),
-          TextButton(onPressed: () { ref.read(cartProvider.notifier).clear(); Navigator.pop(ctx); },
-              child: Text('Vider', style: AppTheme.body(weight: FontWeight.w600, color: _red))),
-        ],
-      ));
+  void _confirmClear() {
+    final n = ref.read(cartProvider).items.length;
+    showDialog(
+      context: context,
+      barrierColor: const Color(0x66000000),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 36),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 26, 22, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.delete_outline_rounded, size: 28, color: _ink),
+            const SizedBox(height: 14),
+            Text('Vider le panier ?', textAlign: TextAlign.center,
+                style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink)),
+            const SizedBox(height: 6),
+            Text(n > 1 ? 'Les $n articles seront retirés de votre panier.' : 'L\'article sera retiré de votre panier.',
+                textAlign: TextAlign.center,
+                style: AppTheme.body(size: 13.5, color: _mute).copyWith(height: 1.4)),
+            const SizedBox(height: 22),
+            Row(children: [
+              Expanded(child: _dialogBtn('Annuler', filled: false, onTap: () => Navigator.pop(ctx))),
+              const SizedBox(width: 10),
+              Expanded(child: _dialogBtn('Vider', filled: true, onTap: () {
+                ref.read(cartProvider.notifier).clear();
+                Navigator.pop(ctx);
+              })),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _dialogBtn(String label, {required bool filled, required VoidCallback onTap}) => GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: filled ? _red : Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: filled ? null : Border.all(color: const Color(0xFFE3E3E3)),
+          ),
+          child: Text(label,
+              style: AppTheme.body(size: 14, weight: FontWeight.w600, color: filled ? Colors.white : _ink)),
+        ),
+      );
 }
 
 // ═══════════════════════ Panier vide (comme le web) ═══════════════════════
@@ -422,7 +531,10 @@ class _EmptyCart extends ConsumerWidget {
             child: Text('Panier', style: AppTheme.body(size: 20, weight: FontWeight.w600, color: _ink)),
           ),
           Expanded(
-            child: CustomScrollView(
+            child: NeutralRefresh(
+              onRefresh: () => ref.read(cartProvider.notifier).refresh(),
+              child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(
                   child: Container(
@@ -509,6 +621,7 @@ class _EmptyCart extends ConsumerWidget {
                     ),
                   ),
               ],
+              ),
             ),
           ),
         ]),

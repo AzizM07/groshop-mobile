@@ -25,6 +25,7 @@ class Product {
   final int? reviewCount;
   final int? moq;
   final String unit;
+  final bool isTopSeller; // → badge « Top ventes » (calculé par le backend)
   final bool badgeChoice; // → bandeau bleu "Certifié Original"
   final bool badgeFlash; // → badge "Promo"
   final DateTime? badgeFlashEnd;
@@ -62,6 +63,7 @@ class Product {
     this.reviewCount,
     this.moq,
     this.unit = 'pcs',
+    this.isTopSeller = false,
     this.badgeChoice = false,
     this.badgeFlash = false,
     this.badgeFlashEnd,
@@ -136,6 +138,7 @@ class Product {
       reviewCount: _toI(j['rating_count'] ?? j['review_count']),
       moq: _toI(j['moq']),
       unit: _toS(j['unit'], 'pcs'),
+      isTopSeller: j['is_top_seller'] == true,
       badgeChoice: j['badge_choice'] == true,
       badgeFlash: j['badge_flash'] == true,
       badgeFlashEnd: _toDate(j['badge_flash_end']),
@@ -145,7 +148,8 @@ class Product {
       supplierSlug: j['supplier_slug'],
       categoryName: j['category_name'],
       // supplier_verified côté backend = verification_status (string), pas un bool brut
-      supplierVerified: j['supplier_verified'] == 'approved',
+      // 'verified' = sceau acheté ; 'approved' = compte validé (aucun badge), comme le web
+      supplierVerified: j['supplier_verified'] == 'verified',
       supplierMedals: _toI(j['supplier_medals']) ?? 0,
       yearsActive: _toI(j['years_active']),
       priceVisibility: _toS(j['price_visibility'], 'public'),

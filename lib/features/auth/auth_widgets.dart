@@ -7,7 +7,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
@@ -17,6 +18,7 @@ import '../../core/config.dart';
 import '../../core/theme.dart';
 import '../../data/api/google_auth_helper.dart';
 import '../../state/auth_provider.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 
 // ═══════════════ Palette (identique au web : const UI) ═══════════════
 
@@ -207,7 +209,7 @@ class _AuthTextFieldState extends State<AuthTextField> {
             children: [
               if (widget.prefixText != null)
                 Padding(
-                  padding: const EdgeInsets.only(left: 14),
+                  padding: const EdgeInsetsDirectional.only(start: 14),
                   child: Text(widget.prefixText!, style: authText(15)),
                 ),
               Expanded(
@@ -228,7 +230,7 @@ class _AuthTextFieldState extends State<AuthTextField> {
                   cursorColor: AppColors.primary,
                   style: authText(16),
                   decoration: InputDecoration(
-                    hintText: widget.hint,
+                    hintText: trn(widget.hint),
                     hintStyle: authText(15, color: AuthUI.muted),
                     isDense: true,
                     filled: false,
@@ -237,16 +239,16 @@ class _AuthTextFieldState extends State<AuthTextField> {
                     focusedBorder: InputBorder.none,
                     errorBorder: InputBorder.none,
                     disabledBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.only(
-                      left: widget.prefixText != null ? 8 : 14,
-                      right: widget.suffix != null ? 0 : 14,
+                    contentPadding: EdgeInsetsDirectional.only(
+                      start: widget.prefixText != null ? 8 : 14,
+                      end: widget.suffix != null ? 0 : 14,
                     ),
                   ),
                 ),
               ),
               if (widget.suffix != null)
                 Padding(
-                  padding: const EdgeInsets.only(right: 2),
+                  padding: const EdgeInsetsDirectional.only(end: 2),
                   child: widget.suffix,
                 ),
             ],
@@ -267,7 +269,7 @@ class AuthEyeToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       onPressed: onTap,
-      tooltip: shown ? 'Masquer le mot de passe' : 'Afficher le mot de passe',
+      tooltip: tr(shown ? 'Masquer le mot de passe' : 'Afficher le mot de passe'),
       icon: Icon(
         shown ? Icons.visibility_off_outlined : Icons.visibility_outlined,
         size: 20,
@@ -434,7 +436,7 @@ class AuthOutlineButton extends StatelessWidget {
             if (icon != null)
               SizedBox(
                   width: 22,
-                  child: Align(alignment: Alignment.centerLeft, child: icon)),
+                  child: Align(alignment: AlignmentDirectional.centerStart, child: icon)),
             Expanded(
               child: Text(label,
                   textAlign: TextAlign.center,

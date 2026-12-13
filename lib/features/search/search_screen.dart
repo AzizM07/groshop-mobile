@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/foundation.dart' hide Category;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
@@ -250,7 +251,7 @@ class CatalogPrefetch {
 
 // ─────────────────────────── Facettes (useFacetFilters du web) ───────────────────────────
 
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _line = Color(0xFFF1F0EE);
@@ -691,7 +692,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
             child: SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 8, 8),
                   child: Row(children: [
                     Expanded(child: Text('Filtres', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink))),
                     IconButton(icon: const Icon(Icons.close, color: _mute), onPressed: () => Navigator.pop(c)),
@@ -793,7 +794,7 @@ class _BannerFallback extends StatelessWidget {
           ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         child: Stack(children: [
           Positioned(
             right: -30,
@@ -805,7 +806,7 @@ class _BannerFallback extends StatelessWidget {
             ),
           ),
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: Text(
               title,
               maxLines: 2,
@@ -937,7 +938,7 @@ class _Chip extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(2, 2, 12, 2),
+        padding: const EdgeInsetsDirectional.fromSTEB(2, 2, 12, 2),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(999),
@@ -998,7 +999,7 @@ class _SortBar extends StatelessWidget {
       child: TextButton(
         onPressed: onTap,
         style: TextButton.styleFrom(
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
           shape: const RoundedRectangleBorder(),
         ),

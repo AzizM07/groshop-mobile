@@ -1,5 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
+import 'package:groshop/core/i18n/content_direction.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,7 +25,7 @@ import 'widgets/customization_sheet.dart';
 import 'widgets/questions_section.dart';
 
 // ── Palette lumineuse (orange GROSHOP + accents vifs) ──
-const _orange = Color(0xFFFF7A00);
+const _orange = Color(0xFFFF7F02);
 const _track = Color(0xFFF2F2EF);
 const _orangeTint = Color(0xFFFFF6EE);
 const _ink = Color(0xFF17171A);
@@ -32,7 +35,6 @@ const _faint = Color(0xFF8A8A90);
 const _line = Color(0xFFEFEFEC);
 const _border = Color(0xFFDEDEDA);
 const _chipBg = Color(0xFFF5F6F8);
-const _specsBg = Color(0xFFF7F7F5);
 const _green = Color(0xFF12B84F);
 const _greenDot = Color(0xFF22D05F);
 const _blue = Color(0xFF1E88FF);
@@ -44,17 +46,16 @@ const _purple = Color(0xFF6D3EF5);
 const _purpleTint = Color(0xFFF3EEFF);
 /// Espace gris entre deux sections blanches (bord à bord).
 const _gap = 8.0;
+/// Violet « Choix GROSHOP » et bleu du sceau vérifié (comme le web).
+const _violet = Color(0xFF7C5CFF);
 /// Animation affichée à côté du nombre de ventes (carte boutique).
 const _soldLottie = 'assets/lottie/sold.json';
-
-/// Nombre de suggestions visé dans « Vous aimerez aussi » avant de passer à la source suivante.
-const _moreTarget = 12;
-const _moreMax = 20;
+const _sealBlue = Color(0xFF1EA7FD);
 
 /// Rangées horizontales : largeur d'une carte produit.
 const _cardW = 150.0;
 /// Native ad insérée après chaque groupe de N produits dans les rangées.
-const _adEvery = 3;
+const _adEvery = 15;
 /// Ratio largeur / hauteur de la cellule pub (≈ hauteur d'une ProductCard).
 const _adAspect = 0.62;
 
@@ -76,14 +77,6 @@ String _soldLabel(int n) {
   return '$n';
 }
 
-class _InfoRow {
-  final IconData icon;
-  final String title;
-  final String detail;
-  final VoidCallback onTap;
-  const _InfoRow(this.icon, this.title, this.detail, this.onTap);
-}
-
 class ProductScreen extends ConsumerStatefulWidget {
   final String id;
   const ProductScreen({super.key, required this.id});
@@ -91,7 +84,37 @@ class ProductScreen extends ConsumerStatefulWidget {
   ConsumerState<ProductScreen> createState() => _ProductScreenState();
 }
 
-class _ProductScreenState extends ConsumerState<ProductScreen> {
+
+const _frDays = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+const _frMonths = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+/// « samedi 19 décembre » (même format que le web).
+String _frDate(DateTime d) => '${_frDays[d.weekday - 1]} ${d.day} ${_frMonths[d.month - 1]}';
+
+/// « 05/12/2026 »
+String _dmy(String? iso) {
+  final d = iso == null ? null : DateTime.tryParse(iso);
+  if (d == null) return '';
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(d.day)}/${two(d.month)}/${d.year}';
+}
+
+/// « Actif il y a 3 h » (même texte que le web).
+String? _lastActiveLabel(String? iso) {
+  final d = iso == null ? null : DateTime.tryParse(iso);
+  if (d == null) return null;
+  final mins = DateTime.now().difference(d).inMinutes.clamp(0, 1 << 30);
+  if (mins < 5) return "Actif à l'instant";
+  if (mins < 60) return 'Actif il y a $mins min';
+  final h = (mins / 60).round();
+  if (h < 24) return 'Actif il y a $h h';
+  return 'Actif il y a ${(h / 24).round()} j';
+}
+
+class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<ProductScreen> {
+  @override
+  void onLangChanged() => _load();
+
   ProductDetail? _p;
   List<Product> _reco = const [];
   List<Product> _similar = const [];
@@ -105,10 +128,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
   // Vidéo produit (champs video_url / video_poster_url du détail)
   String? _videoUrl;
   String? _videoPoster;
-
-  // « Vous aimerez aussi » : similaires → même boutique → tendances → recommandés
-  List<Product> _more = const [];
-  bool _moreLoading = true;
 
   int _qty = 1;
   final _page = PageController();
@@ -124,6 +143,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
   // Sections dépliables
   bool _descOpen = false;
   bool _allReviews = false;
+  String _revFilter = 'all'; // all · 5 · 4 · photo
   final GlobalKey _reviewsKey = GlobalKey();
 
   // Défilement : bascule status bar claire/sombre au scroll.
@@ -187,7 +207,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
         }
         _loading = false;
       });
-      _loadMore(p);
       _loadSupplierBanner(p);
     } catch (_) {
       if (mounted) setState(() { _error = 'Impossible de charger ce produit.'; _loading = false; });
@@ -203,44 +222,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
       final url = profile?.store.bannerUrl;
       if (mounted && url != null && url.isNotEmpty) setState(() => _supplierBanner = url);
     } catch (_) {}
-  }
-
-  /// Remplit « Vous aimerez aussi » source par source, sans doublons ni le produit courant.
-  Future<void> _loadMore(ProductDetail p) async {
-    final seen = <String>{p.id};
-    final out = <Product>[];
-    void addAll(List<Product> list) {
-      for (final x in list) {
-        if (out.length >= _moreMax) return;
-        if (seen.add('${x.id}')) out.add(x);
-      }
-    }
-
-    // 1) Produits similaires
-    addAll(_similar);
-
-    // 2) Même boutique
-    final slug = p.supplierSlug;
-    if (out.length < _moreTarget && slug != null && slug.isNotEmpty) {
-      try {
-        addAll(await ref.read(supplierApiProvider).publicProducts(slug, pageSize: 20));
-      } catch (_) {}
-    }
-
-    // 3) Tendances, puis 4) recommandés
-    final products = ref.read(productsApiProvider);
-    if (out.length < _moreTarget) {
-      try {
-        addAll(await products.trending());
-      } catch (_) {}
-    }
-    if (out.length < _moreTarget) {
-      try {
-        addAll(await products.recommended());
-      } catch (_) {}
-    }
-
-    if (mounted) setState(() { _more = out; _moreLoading = false; });
   }
 
   // ── Logique prix (portée du web) ──
@@ -368,6 +349,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
       context,
       product: p,
       variantId: _selected.values.isNotEmpty ? _selected.values.first.id : null,
+      variantIds: _selected.values.map((v) => v.id.toString()).toList(),
       unitBasePrice: _unitPrice,
       initialQty: _qty,
     );
@@ -414,7 +396,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     setState(() => _busy = true);
     try {
       final ok = await ref.read(cartProvider.notifier).add(_p!.id, _qty,
-          variantId: _selected.values.isNotEmpty ? _selected.values.first.id : null);
+          variantId: _selected.values.isNotEmpty ? _selected.values.first.id : null,
+          variantIds: _selected.values.map((v) => v.id.toString()).toList());
       if (ok && mounted) {
         _trackEvent('add_to_cart');
         setState(() => _added = true);
@@ -500,15 +483,16 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Column(children: [
                   _card(p),
-                  _reassurance(p),
+                  _services(p),
                   if (p.supplierName != null) _supplierCard(p),
-                  if (p.specs.isNotEmpty) _specsBlock(p),
-                  if (p.description.isNotEmpty) _descriptionBlock(p),
+                  if (p.specs.isNotEmpty) _highlights(p),
+                  _presentation(p),
+                  _caracBlock(p),
+                  _techFold(p),
+                  if (_similar.isNotEmpty) _row('Produits similaires', _similar, adKey: 'similar-ad'),
                   _reviewsSection(p),
-                  _Fold(title: 'Questions et réponses',
-                    child: QuestionsSection(productId: p.id)),
-                  _moreSection(),
-                  if (_reco.isNotEmpty) _row('Nos clients ont apprécié', _reco, adKey: 'reco-ad'),
+                  _qaSection(p),
+                  if (_reco.isNotEmpty) _row('Produits qui peuvent vous plaire', _reco, adKey: 'reco-ad'),
                 ]),
               ),
             ),
@@ -602,7 +586,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
               child: Row(children: [
                 Expanded(
                   child: Align(
-                    alignment: Alignment.centerLeft,
+                    alignment: AlignmentDirectional.centerStart,
                     child: (_imgOverride == null && _galleryCount > 0)
                         ? Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -698,7 +682,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
       );
 
   Widget _collapsedBar(BuildContext context, ProductDetail p) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 6, 12, 8),
+        padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 12, 8),
         child: Row(children: [
           IconButton(
             icon: const Icon(Icons.arrow_back, color: _ink),
@@ -710,7 +694,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
               behavior: HitTestBehavior.opaque,
               child: Container(
                 height: 40,
-                padding: const EdgeInsets.only(left: 12, right: 4),
+                padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
@@ -828,7 +812,18 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
   // ── Badges pleins et vifs (le stock est sur la ligne de note) ──
   List<Widget> _badges(ProductDetail p) {
     final b = <Widget>[];
-    if (p.badgeChoice) b.add(_badge('Choice', const Color(0xFFFFCE00), _ink));
+    if (p.badgeChoice) b.add(_badge('Choix GROSHOP', _violet, Colors.white));
+    if (p.supplierVerified) {
+      b.add(Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: const Color(0xFF9ED3F7)),
+        ),
+        child: Text('✓ Fournisseur vérifié',
+            style: AppTheme.body(size: 11.5, weight: FontWeight.w700, color: const Color(0xFF0A78C2))),
+      ));
+    }
     if (_hasVideo) b.add(_badge('▶ Vidéo', const Color(0xFF8B5CF6), Colors.white));
     if (p.priceLocked) b.add(_badge('Prix réservé', const Color(0xFF00B8D9), Colors.white));
     if (_canCustomize) b.add(_badge(_isQuote ? 'Sur devis' : 'Personnalisable', _purple, Colors.white));
@@ -852,7 +847,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         FittedBox(
           fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -1026,7 +1021,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Text('${_fmt(tier.price)} TND',
                   style: AppTheme.body(size: 14.5, weight: FontWeight.w800, color: on ? _ink : _mute)),
             ),
@@ -1069,10 +1064,10 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
       const SizedBox(width: 10),
       Expanded(
         child: Align(
-          alignment: Alignment.centerRight,
+          alignment: AlignmentDirectional.centerEnd,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerRight,
+            alignment: AlignmentDirectional.centerEnd,
             child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
               Text('Total', style: AppTheme.body(size: 12, color: _mute)),
               Text('${_fmt(total)} TND', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
@@ -1149,7 +1144,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
                 onTap: pick,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
-                  margin: const EdgeInsets.only(right: 8),
+                  margin: const EdgeInsetsDirectional.only(end: 8),
                   width: 54,
                   height: 54,
                   padding: const EdgeInsets.all(2),
@@ -1165,7 +1160,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
               onTap: pick,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
-                margin: const EdgeInsets.only(right: 8),
+                margin: const EdgeInsetsDirectional.only(end: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: BoxDecoration(
                   color: on ? _orangeTint : _chipBg,
@@ -1194,11 +1189,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
         color: Colors.white,
         child: child,
       );
-
-  Widget _sectionHeader(String title, {String? action, VoidCallback? onAction}) => Row(children: [
-        Expanded(child: Text(title, style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink))),
-        if (action != null && onAction != null) _link(action, onAction),
-      ]);
 
   Widget _link(String label, VoidCallback onTap, {Color color = _blue}) => GestureDetector(
         onTap: onTap,
@@ -1250,89 +1240,53 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     );
   }
 
-  // ── Réassurance : livraison, retours, paiement (lignes + chevron) ──
-  Widget _reassurance(ProductDetail p) {
-    var delivery = 'sous ${p.deliveryDays} jour(s)';
-    if (!p.priceLocked) {
-      delivery += p.shippingPrice > 0 ? ' · ${_fmt(p.shippingPrice)} TND' : ' · offerte';
-    }
+  // ── Services : livraison, retours, paiement (comme le web) ──
+  Widget _serviceRow(IconData icon, String title, String? sub, {Color color = _sub, bool border = false}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(vertical: 15),
+        decoration: BoxDecoration(
+          border: border ? const Border(bottom: BorderSide(color: Color(0xFFF2F4F7))) : null,
+        ),
+        child: Row(children: [
+          Icon(icon, size: 24, color: color),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title,
+                  style: AppTheme.body(size: 15, weight: FontWeight.w700, color: color == _sub ? _ink : color)),
+              if (sub != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(sub, style: AppTheme.body(size: 13.5, color: _mute)),
+                ),
+            ]),
+          ),
+        ]),
+      );
 
-    final rows = [
-      _InfoRow(Icons.local_shipping_outlined, 'Livraison', delivery, () => _infoSheet('Livraison', [
-            _iconRow(Icons.local_shipping_outlined, 'Livré par GROSHOP'),
-            _iconRow(Icons.event_outlined, 'Livraison estimée sous ${p.deliveryDays} jour(s)'),
-            if (!p.priceLocked)
-              _iconRow(p.shippingPrice > 0 ? Icons.payments_outlined : Icons.card_giftcard_outlined,
-                  p.shippingPrice > 0 ? 'Frais de livraison : ${_fmt(p.shippingPrice)} TND' : 'Livraison offerte'),
-            _iconRow(Icons.map_outlined, 'Livraison suivie partout en Tunisie'),
-          ])),
-      _InfoRow(Icons.autorenew_rounded, 'Retours', 'acceptés sous 7 jours', () => _infoSheet('Retours', [
-            _iconRow(Icons.replay_outlined, 'Retours acceptés sous 7 jours'),
-          ])),
-      _InfoRow(Icons.verified_user_outlined, 'Paiement sécurisé', '100% sécurisé', () => _infoSheet('Paiement', [
-            _iconRow(Icons.verified_user_outlined, 'Paiement 100% sécurisé'),
-          ])),
-    ];
+  Widget _services(ProductDetail p) {
+    final locked = p.priceLocked || _isQuote;
+    final free = p.shippingPrice <= 0;
+    final qty = _qty < _moq ? _moq : _qty;
+    final title = locked
+        ? 'Livraison'
+        : free
+            ? 'Livraison offerte'
+            : 'Frais de livraison pour $qty ${_u(p, qty)} : ${_fmt(p.shippingPrice)} TND';
+    final eta = DateTime.now().add(Duration(days: p.deliveryDays));
+    final city = (p.supplierCity != null && p.supplierCity!.trim().isNotEmpty) ? p.supplierCity!.trim() : 'Tunisie';
 
     return _section(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       child: Column(children: [
-        for (var i = 0; i < rows.length; i++)
-          InkWell(
-            onTap: rows[i].onTap,
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                border: i < rows.length - 1 ? const Border(bottom: BorderSide(color: _line)) : null,
-              ),
-              child: Row(children: [
-                Icon(rows[i].icon, size: 20, color: _green),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: rows[i].title,
-                          style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _ink)),
-                      TextSpan(text: ' · ${rows[i].detail}', style: AppTheme.body(size: 13.5, color: _mute)),
-                    ]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const Icon(Icons.chevron_right_rounded, size: 20, color: _faint),
-              ]),
-            ),
-          ),
+        _serviceRow(Icons.local_shipping_outlined, title, 'Chez vous dès ${_frDate(eta)} · $city',
+            color: (!locked && free) ? _green : _sub, border: true),
+        if (p.returnsAccepted)
+          _serviceRow(Icons.replay_rounded, 'Retours possibles', 'Selon les conditions du fournisseur', border: true),
+        _serviceRow(Icons.lock_outline_rounded, 'Paiement sécurisé', 'Paiement à la livraison ou en ligne'),
       ]),
     );
   }
-
-  void _infoSheet(String title, List<Widget> rows) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: AppTheme.body(size: 16, weight: FontWeight.w800, color: _ink)),
-            const SizedBox(height: 14),
-            ...rows,
-          ]),
-        ),
-      ),
-    );
-  }
-
-  Widget _iconRow(IconData i, String t, {Color color = _green}) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(i, size: 18, color: color),
-          const SizedBox(width: 10),
-          Expanded(child: Text(t, style: AppTheme.body(size: 13.5, color: _sub))),
-        ]),
-      );
 
   // ── Carte boutique ──
   // Avec bannière : bande pleine largeur (bord à bord, 0 marge gauche/droite)
@@ -1392,7 +1346,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
                     style: st(15.5, FontWeight.w800, fg))),
                 if (p.supplierVerified)
                   Padding(
-                    padding: const EdgeInsets.only(left: 5),
+                    padding: const EdgeInsetsDirectional.only(start: 5),
                     child: Icon(Icons.verified_rounded, size: 16, color: hasBanner ? const Color(0xFF5CB8FF) : _blue),
                   ),
                 Icon(Icons.chevron_right_rounded, size: 18, color: fg),
@@ -1480,124 +1434,152 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     );
   }
 
-  // ── Caractéristiques : « Clé : valeur », grille 2 colonnes (1 gauche, 2 droite, 3 gauche…) ──
-  Widget _specsBlock(ProductDetail p) {
+  // ── Titre de section (18 px gras, comme le web) ──
+  Widget _h(String t, {double bottom = 12}) => Padding(
+        padding: EdgeInsets.only(bottom: bottom),
+        child: Text(t, style: AppTheme.body(size: 18, weight: FontWeight.w800, color: _ink).copyWith(letterSpacing: -0.2)),
+      );
+
+  // ── Points forts : 4 premières caractéristiques en 2 colonnes ──
+  Widget _highlights(ProductDetail p) {
     final shown = p.specs.take(4).toList();
+    Widget cell(Spec sp) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF9FAFB),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFF2F4F7)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(sp.k, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 12, color: _mute)),
+            const SizedBox(height: 2),
+            Text(sp.v, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: _ink)),
+          ]),
+        );
     final rows = <Widget>[];
     for (var i = 0; i < shown.length; i += 2) {
-      if (rows.isNotEmpty) rows.add(const SizedBox(height: 12));
-      rows.add(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: _specCell(shown[i].k, shown[i].v)),
-        const SizedBox(width: 16),
-        Expanded(child: i + 1 < shown.length ? _specCell(shown[i + 1].k, shown[i + 1].v) : const SizedBox()),
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 8));
+      rows.add(Row(children: [
+        Expanded(child: cell(shown[i])),
+        const SizedBox(width: 8),
+        Expanded(child: i + 1 < shown.length ? cell(shown[i + 1]) : const SizedBox()),
       ]));
     }
-
     return _section(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _sectionHeader('Caractéristiques',
-            action: p.specs.length > 4 ? 'Tout voir ›' : null,
-            onAction: () {
-              _trackEvent('view_description');
-              _specsSheet(p);
-            }),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: _specsBg, borderRadius: BorderRadius.circular(10)),
-          child: Column(children: rows),
-        ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_h('Points forts'), ...rows]),
+    );
+  }
+
+  // ── Présentation du produit : 3 lignes + « Lire la suite » ──
+  Widget _presentation(ProductDetail p) {
+    final hasDesc = p.description.trim().isNotEmpty;
+    return _section(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _h('Présentation du produit', bottom: 8),
+        Text.raw(hasDesc ? p.description : tr('Aucune description fournie.'),
+            maxLines: _descOpen ? null : 3,
+            overflow: _descOpen ? TextOverflow.visible : TextOverflow.ellipsis,
+            style: AppTheme.body(size: 15, color: hasDesc ? _sub : _faint).copyWith(height: 1.65)),
+        if (p.description.length > 140)
+          GestureDetector(
+            onTap: () {
+              if (!_descOpen) _trackEvent('view_description');
+              setState(() => _descOpen = !_descOpen);
+            },
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(_descOpen ? 'Réduire' : 'Lire la suite',
+                    style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
+                const SizedBox(width: 4),
+                Icon(_descOpen ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                    size: 18, color: _ink),
+              ]),
+            ),
+          ),
       ]),
     );
   }
 
-  /// Une caractéristique sur une ligne : « Matière : Plastique ».
-  Widget _specCell(String label, String value) => Text.rich(
-        TextSpan(children: [
-          TextSpan(text: '$label : ', style: AppTheme.body(size: 13, color: _mute)),
-          TextSpan(text: value, style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink)),
-        ]),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(height: 1.35),
-      );
-
-  void _specsSheet(ProductDetail p) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (ctx) => ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.8),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Caractéristiques', style: AppTheme.body(size: 16, weight: FontWeight.w800, color: _ink)),
-              const SizedBox(height: 14),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Container(
-                    decoration: BoxDecoration(border: Border.all(color: _line), borderRadius: BorderRadius.circular(12)),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(children: List.generate(p.specs.length, (i) {
-                      final s = p.specs[i];
-                      return Container(
-                        color: i.isOdd ? _specsBg : Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Expanded(child: Text(s.k, style: AppTheme.body(size: 13, color: _mute))),
-                          const SizedBox(width: 10),
-                          Expanded(child: Text(s.v, textAlign: TextAlign.right,
-                              style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink))),
-                        ]),
-                      );
-                    })),
-                  ),
-                ),
+  // ── Caractéristiques : variantes, unité, commande minimale (comme la fiche du web) ──
+  Widget _caracBlock(ProductDetail p) {
+    final rows = <MapEntry<String, String>>[
+      for (final g in p.choiceGroups.where((g) => g.variants.isNotEmpty))
+        MapEntry(g.name, g.variants.map((v) => v.name).join(', ')),
+      MapEntry('Unité', _unit(p)),
+      MapEntry('Commande min.', '$_moq ${_unit(p)}'),
+    ];
+    return _section(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _h('Caractéristiques', bottom: 4),
+        for (var i = 0; i < rows.length; i++)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              border: i < rows.length - 1 ? const Border(bottom: BorderSide(color: Color(0xFFF2F4F7))) : null,
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(
+                width: MediaQuery.sizeOf(context).width * 0.42 - 16,
+                child: Text(rows[i].key, style: AppTheme.body(size: 14.5, color: _mute)),
+              ),
+              Expanded(
+                child: Text(rows[i].value, style: AppTheme.body(size: 14.5, weight: FontWeight.w600, color: _ink)),
               ),
             ]),
           ),
-        ),
-      ),
+      ]),
     );
   }
 
-  // ── Description : 3 lignes + « Lire la suite » ──
-  Widget _descriptionBlock(ProductDetail p) {
-    final style = AppTheme.body(size: 13.5, color: _sub).copyWith(height: 1.55);
-    return _section(
-      child: LayoutBuilder(builder: (context, c) {
-        final tp = TextPainter(
-          text: TextSpan(text: p.description, style: style),
-          maxLines: 3,
-          textDirection: TextDirection.ltr,
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout(maxWidth: c.maxWidth);
-        final overflows = tp.didExceedMaxLines;
-        tp.dispose();
+  // ── Descriptif technique : tableau des caractéristiques (ouvert par défaut) ──
+  Widget _techFold(ProductDetail p) => _Fold(
+        title: 'Descriptif technique',
+        defaultOpen: true,
+        onOpen: () => _trackEvent('view_description'),
+        child: p.specs.isEmpty
+            ? Text('Aucune caractéristique renseignée.', style: AppTheme.body(size: 14.5, color: _faint))
+            : Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: _line),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(children: [
+                  for (var i = 0; i < p.specs.length; i++)
+                    Container(
+                      decoration: BoxDecoration(
+                        border: i > 0 ? const Border(top: BorderSide(color: Color(0xFFF2F4F7))) : null,
+                      ),
+                      child: IntrinsicHeight(
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Expanded(
+                            flex: 44,
+                            child: Container(
+                              color: const Color(0xFFF9FAFB),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                              child: Text(p.specs[i].k, style: AppTheme.body(size: 14, color: _mute)),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 56,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                              child: Text(p.specs[i].v,
+                                  style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink)),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ),
+                ]),
+              ),
+      );
 
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Description', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
-          const SizedBox(height: 8),
-          Text(p.description,
-              maxLines: _descOpen ? null : 3,
-              overflow: _descOpen ? TextOverflow.visible : TextOverflow.ellipsis,
-              style: style),
-          if (overflows) ...[
-            const SizedBox(height: 4),
-            _link(_descOpen ? 'Réduire' : 'Lire la suite ›', () {
-              if (!_descOpen) _trackEvent('view_description');
-              setState(() => _descOpen = !_descOpen);
-            }),
-          ],
-        ]);
-      }),
-    );
-  }
-
-  // ── Avis : note globale + 3 avis, « Voir tous » déplie la liste ──
+  // ── Avis : note globale, filtres, liste (comme le web) ──
   Widget _stars(int n, double size) => Row(
         mainAxisSize: MainAxisSize.min,
         children: List.generate(5, (i) => Icon(
@@ -1609,45 +1591,109 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
 
   Widget _reviewsSection(ProductDetail p) {
     final count = p.ratingCount > 0 ? p.ratingCount : _reviews.length;
-    final shown = _allReviews ? _reviews : _reviews.take(3).toList();
+    final filtered = _reviews.where((r) {
+      switch (_revFilter) {
+        case 'all': return true;
+        case 'photo': return r.photos.isNotEmpty;
+        default: return r.rating.round() == int.parse(_revFilter);
+      }
+    }).toList();
+    final shown = _allReviews ? filtered : filtered.take(3).toList();
+    final hasVerified = _reviews.any((r) => r.verified);
+    const chips = [['all', 'Tous'], ['5', '★ 5'], ['4', '★ 4'], ['photo', 'Avec photo']];
 
     return _section(
       key: _reviewsKey,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Avis', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
-        const SizedBox(height: 12),
-        if (_reviews.isEmpty && p.ratingAvg <= 0)
-          Text('Aucun avis pour le moment.', style: AppTheme.body(size: 13.5, color: _mute))
-        else ...[
-          if (p.ratingAvg > 0)
-            Row(children: [
-              Text(p.ratingAvg.toStringAsFixed(1),
-                  style: AppTheme.body(size: 28, weight: FontWeight.w800, color: _ink)),
-              const SizedBox(width: 10),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _stars(p.ratingAvg.round(), 15),
-                Text('$count avis', style: AppTheme.body(size: 12, color: _mute)),
-              ]),
+        _h('Avis ($count)', bottom: 0),
+        const SizedBox(height: 10),
+        Row(children: [
+          Text(p.ratingAvg.toStringAsFixed(1).replaceAll('.', ','),
+              style: AppTheme.body(size: 30, weight: FontWeight.w900, color: _ink)),
+          const SizedBox(width: 10),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _stars(p.ratingAvg.round(), 15),
+            if (hasVerified)
+              Text('✓ Achats vérifiés', style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _green)),
+          ]),
+        ]),
+        if (_reviews.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final c in chips)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: GestureDetector(
+                    onTap: () => setState(() {
+                      _revFilter = c[0];
+                      _allReviews = false;
+                    }),
+                    child: Container(
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _revFilter == c[0] ? _ink : Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: _revFilter == c[0] ? _ink : const Color(0xFFD0D5DD), width: 1.5),
+                      ),
+                      child: Text(c[1],
+                          style: AppTheme.body(
+                              size: 13.5,
+                              weight: FontWeight.w600,
+                              color: _revFilter == c[0] ? Colors.white : const Color(0xFF344054))),
+                    ),
+                  ),
+                ),
             ]),
+          ),
+        ],
+        if (_reviews.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text('Aucun avis pour le moment.', style: AppTheme.body(size: 14.5, color: _faint)),
+          )
+        else if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text('Aucun avis pour ce filtre.', style: AppTheme.body(size: 14, color: _faint)),
+          )
+        else
           for (final r in shown)
             Container(
               width: double.infinity,
-              margin: const EdgeInsets.only(top: 10),
-              padding: const EdgeInsets.only(top: 10),
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: _line))),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFF2F4F7)))),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
+                  Container(
+                    width: 34, height: 34,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFEAF4FF)),
+                    child: Text(r.reviewerName.isEmpty ? '?' : r.reviewerName[0].toUpperCase(),
+                        style: AppTheme.body(size: 15, weight: FontWeight.w800, color: const Color(0xFF1E7BD8))),
+                  ),
+                  const SizedBox(width: 8),
                   Flexible(
                     child: Text(r.reviewerName, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _ink)),
+                        style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
                   ),
-                  const SizedBox(width: 6),
-                  _stars(r.rating.round(), 13),
+                  const SizedBox(width: 8),
+                  _stars(r.rating.round(), 12),
+                  const Spacer(),
+                  Text(_dmy(r.createdAt), style: AppTheme.body(size: 12.5, color: _faint)),
                 ]),
+                if (r.label != null && r.label!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(r.label!, style: AppTheme.body(size: 12.5, color: _mute)),
+                  ),
                 if (r.comment.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(r.comment, style: AppTheme.body(size: 13.5, color: _ink).copyWith(height: 1.45)),
+                    child: Text.raw(r.comment, style: AppTheme.body(size: 14.5, color: _ink).copyWith(height: 1.45)),
                   ),
                 if (r.photos.isNotEmpty)
                   Padding(
@@ -1661,6 +1707,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(color: _line),
+                              color: const Color(0xFFF7F8FA),
                             ),
                             clipBehavior: Clip.antiAlias,
                             child: _img(r.photos[i]),
@@ -1670,43 +1717,32 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
                   ),
               ]),
             ),
-          if (_reviews.length > 3) ...[
-            const SizedBox(height: 8),
-            _link(_allReviews ? 'Voir moins' : 'Voir tous les avis (${_reviews.length}) ›',
-                () => setState(() => _allReviews = !_allReviews)),
-          ],
-        ],
+        if (!_allReviews && filtered.length > 3)
+          GestureDetector(
+            onTap: () => setState(() => _allReviews = true),
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('Voir les ${filtered.length} avis',
+                    style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
+                const SizedBox(width: 4),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: _ink),
+              ]),
+            ),
+          ),
       ]),
     );
   }
 
-  // ── « Vous aimerez aussi » : similaires puis même boutique, puis le reste ──
-  Widget _moreSection() {
-    if (!_moreLoading && _more.isEmpty) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(top: _gap),
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      color: Colors.white,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Vous aimerez aussi', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
-            const SizedBox(height: 2),
-            Text('Produits similaires et de la même boutique',
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 12, color: _mute)),
-          ]),
-        ),
-        const SizedBox(height: 12),
-        if (_moreLoading)
-          const SizedBox(height: 160, child: Center(child: CircularProgressIndicator(color: _orange)))
-        else
-          _hScroll(_more, adKey: 'more-ad'),
-      ]),
-    );
-  }
+  // ── Questions et réponses ──
+  Widget _qaSection(ProductDetail p) => _section(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _h('Questions et réponses'),
+          QuestionsSection(productId: p.id),
+        ]),
+      );
 
   /// Rangée horizontale sans hauteur imposée → plus d'overflow selon la taille des cartes.
   /// Une native ad est insérée après chaque groupe de [_adEvery] produits
@@ -1715,7 +1751,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     final children = <Widget>[];
     for (var i = 0; i < items.length; i++) {
       children.add(Padding(
-        padding: EdgeInsets.only(left: i == 0 ? 0 : 12),
+        padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 12),
         child: SizedBox(width: _cardW, child: ProductCard(product: items[i])),
       ));
       final endOfGroup = (i + 1) % _adEvery == 0;
@@ -1987,7 +2023,8 @@ class _Fold extends StatefulWidget {
   final Widget child;
   final Widget? trailing;
   final bool defaultOpen;
-  const _Fold({required this.title, required this.child, this.trailing, this.defaultOpen = false});
+  final VoidCallback? onOpen;
+  const _Fold({required this.title, required this.child, this.trailing, this.defaultOpen = false, this.onOpen});
 
   @override
   State<_Fold> createState() => _FoldState();
@@ -2006,19 +2043,22 @@ class _FoldState extends State<_Fold> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () => setState(() => _open = !_open),
+            onTap: () {
+              if (!_open) widget.onOpen?.call();
+              setState(() => _open = !_open);
+            },
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 15, 12, 15),
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 15, 12, 15),
               child: Row(children: [
                 Expanded(
                   child: Text(widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
+                      style: AppTheme.body(size: 18, weight: FontWeight.w800, color: _ink).copyWith(letterSpacing: -0.2)),
                 ),
                 if (widget.trailing != null) ...[
                   const SizedBox(width: 8),
-                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: widget.trailing!)),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerEnd, child: widget.trailing!)),
                 ],
                 const SizedBox(width: 6),
                 AnimatedRotation(

@@ -1,15 +1,20 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/links.dart';
 import '../../core/theme.dart';
+import 'plan_payment_sheet.dart';
+import '../settings/settings_screen.dart' show showChangePasswordDialog, showChangeEmailDialog, pickAppLanguage, appLanguageLabel;
 import '../../data/api/network_error.dart';
 import '../../data/api/subscriptions_api.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/no_connection_view.dart';
+import '../../widgets/neutral_refresh.dart';
 
 // ═══════ Palette (identique au dashboard) ═══════
 const _orange = Color(0xFFFF8A00);
@@ -66,8 +71,6 @@ class SupplierSettingsScreen extends ConsumerWidget {
   void _snack(BuildContext c, String m) =>
       ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
 
-  void _soon(BuildContext c, String w) => _snack(c, '$w — bientôt disponible.');
-
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(supplierProfileProvider);
     ref.invalidate(mySubscriptionProvider);
@@ -111,8 +114,7 @@ class SupplierSettingsScreen extends ConsumerWidget {
 
     return ColoredBox(
       color: _bg,
-      child: RefreshIndicator(
-        color: _orange,
+      child: NeutralRefresh(
         onRefresh: () => _refresh(ref),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -125,7 +127,10 @@ class SupplierSettingsScreen extends ConsumerWidget {
                 Clipboard.setData(ClipboardData(text: p.id));
                 _snack(context, 'Identifiant copié.');
               },
-              onStorefront: () => _soon(context, 'Vitrine'),
+              // La vitrine se modifie sur le site ; ici on l'affiche telle que les acheteurs la voient.
+              onStorefront: () => p.slug.isNotEmpty
+                  ? context.push('/fournisseur/${p.slug}')
+                  : openExternal(context, '/supplier/shop'),
             ),
             const SizedBox(height: 24),
 
@@ -141,6 +146,20 @@ class SupplierSettingsScreen extends ConsumerWidget {
                     onTap: () => context.push('/supplier/reviews')),
                 _RowData(Icons.lock_open_rounded, _violet, _violetSoft, 'Accès accordés', 'Prix masqués',
                     onTap: () => context.push('/supplier/access')),
+                _RowData(Icons.insights_rounded, _blue, _blueSoft, 'Statistiques', '',
+                    onTap: () => context.push('/supplier/stats')),
+                _RowData(Icons.campaign_outlined, _pink, _pinkSoft, 'Publicités', '',
+                    onTap: () => context.push('/supplier/ads')),
+                _RowData(
+                  p.verificationStatus == 'approved' ? Icons.verified_rounded : Icons.fact_check_outlined,
+                  p.verificationStatus == 'approved' ? _green : _orange,
+                  p.verificationStatus == 'approved' ? _greenSoft : _orangeSoft,
+                  'Vérification',
+                  p.verificationStatus == 'approved'
+                      ? 'Vérifié'
+                      : (p.verificationStatus == 'rejected' ? 'À corriger' : 'À compléter'),
+                  onTap: () => context.push('/supplier/verification'),
+                ),
               ],
             ),
 
@@ -153,7 +172,8 @@ class SupplierSettingsScreen extends ConsumerWidget {
                 _RowData(Icons.home_work_outlined, _violet, _violetSoft, 'Adresse',
                     p.address?.isNotEmpty == true ? p.address! : '—'),
                 _RowData(Icons.description_outlined, _green, _greenSoft, 'Registre de commerce',
-                    p.rcNumber?.isNotEmpty == true ? p.rcNumber! : '—'),
+                    p.rcNumber?.isNotEmpty == true ? p.rcNumber! : (p.rneProvided ? 'Extrait RNE fourni' : '—'),
+                    onTap: p.rneProvided ? null : () => context.push('/supplier/verification')),
                 _RowData(Icons.receipt_long_outlined, _pink, _pinkSoft, 'Matricule fiscal',
                     p.taxNumber?.isNotEmpty == true ? p.taxNumber! : '—'),
                 _RowData(Icons.shopping_bag_outlined, _orange, _orangeSoft, 'Commande minimum',
@@ -165,12 +185,28 @@ class SupplierSettingsScreen extends ConsumerWidget {
               title: 'Sécurité du compte',
               rows: [
                 _RowData(Icons.lock_outline_rounded, _violet, _violetSoft, 'Mot de passe', '',
-                    onTap: () => _soon(context, 'Mot de passe')),
+                    onTap: () => showChangePasswordDialog(context)),
                 _RowData(Icons.mail_outline_rounded, _blue, _blueSoft, 'Adresse e-mail', _maskEmail(p.email),
-                    onTap: () => _soon(context, 'E-mail')),
+                    onTap: () => showChangeEmailDialog(context)),
                 _RowData(Icons.phone_outlined, _green, _greenSoft, 'Téléphone',
-                    p.phone?.isNotEmpty == true ? p.phone! : '—',
-                    onTap: () => _soon(context, 'Téléphone')),
+                    p.phone?.isNotEmpty == true ? p.phone! : '—'),
+              ],
+            ),
+
+            _SettingsGroup(
+              title: 'Préférences',
+              rows: [
+                _RowData(Icons.translate_rounded, _orange, _orangeSoft, 'Langue', appLanguageLabel(),
+                    onTap: () async {
+                      await pickAppLanguage(context, ref);
+                      ref.invalidate(supplierProfileProvider);
+                    }),
+                _RowData(Icons.notifications_none_rounded, _violet, _violetSoft, 'Notifications', '',
+                    onTap: () => context.push('/parametres/notifications')),
+                _RowData(Icons.history_rounded, _orange, _orangeSoft, 'Historique des notifications', '',
+                    onTap: () => context.push('/notifications')),
+                _RowData(Icons.headset_mic_outlined, _blue, _blueSoft, 'Aide et assistance', '',
+                    onTap: () => context.push('/assistance')),
               ],
             ),
 
@@ -378,7 +414,7 @@ class _Hero extends StatelessWidget {
                           children: [
                             const Icon(Icons.storefront_outlined, size: 18, color: Colors.white),
                             const SizedBox(width: 8),
-                            Text('Gérer ma vitrine',
+                            Text('Voir ma boutique',
                                 style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: Colors.white)),
                           ],
                         ),
@@ -489,31 +525,49 @@ class _SubscriptionSectionState extends ConsumerState<_SubscriptionSection> {
   String? _msg;
   bool _msgErr = false;
 
-  Future<void> _pick(String planId, String? currentId) async {
-    if (planId == currentId) return;
+  Future<void> _pick(SubPlan plan, SubPlan? current) async {
+    if (plan.id == current?.id) return;
+    // Formule plus chère : paiement (D17, virement, espèces), comme sur le site.
+    if (plan.priceTnd > 0 && (current == null || plan.priceTnd > current.priceTnd)) {
+      final paid = await showPlanPaymentSheet(context, plan);
+      if (!mounted || !paid) return;
+      ref.invalidate(latestPaymentProvider);
+      ref.invalidate(mySubscriptionProvider);
+      setState(() {
+        _msg = 'Paiement envoyé. Votre formule est activée dès sa vérification.';
+        _msgErr = false;
+      });
+      return;
+    }
     setState(() {
-      _changing = planId;
+      _changing = plan.id;
       _msg = null;
     });
     try {
-      final res = await ref.read(subscriptionsApiProvider).changePlan(planId);
+      await ref.read(subscriptionsApiProvider).changePlan(plan.id);
       if (!mounted) return;
-      if (res == null) {
+      ref.invalidate(mySubscriptionProvider);
+      setState(() {
+        _msg = 'Plan mis à jour.';
+        _msgErr = false;
+      });
+    } on PlanNeedsPayment {
+      if (mounted) setState(() => _changing = null);
+      if (!mounted) return;
+      final paid = await showPlanPaymentSheet(context, plan);
+      if (paid && mounted) {
+        ref.invalidate(latestPaymentProvider);
         setState(() {
-          _msg = 'Changement impossible.';
-          _msgErr = true;
-        });
-      } else {
-        ref.invalidate(mySubscriptionProvider);
-        setState(() {
-          _msg = 'Plan mis à jour.';
+          _msg = 'Paiement envoyé. Votre formule est activée dès sa vérification.';
           _msgErr = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _msg = isNetworkError(e) ? 'Pas de connexion Internet. Plan non modifié.' : 'Changement impossible.';
+          _msg = isNetworkError(e)
+              ? 'Pas de connexion Internet. Plan non modifié.'
+              : (e is SubscriptionError ? e.message : 'Changement impossible.');
           _msgErr = true;
         });
       }
@@ -631,7 +685,7 @@ class _SubscriptionSectionState extends ConsumerState<_SubscriptionSection> {
               clipBehavior: Clip.none,
               itemCount: plans.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => _planTile(plans[i], _tints[i % _tints.length], currentId),
+              itemBuilder: (_, i) => _planTile(plans[i], _tints[i % _tints.length], currentId, current),
             ),
           ),
       ],
@@ -670,7 +724,7 @@ class _SubscriptionSectionState extends ConsumerState<_SubscriptionSection> {
     );
   }
 
-  Widget _planTile(SubPlan pl, (Color, Color) tint, String? currentId) {
+  Widget _planTile(SubPlan pl, (Color, Color) tint, String? currentId, SubPlan? current) {
     final isCurrent = pl.id == currentId;
     final busy = _changing == pl.id;
 
@@ -708,7 +762,7 @@ class _SubscriptionSectionState extends ConsumerState<_SubscriptionSection> {
           const SizedBox(height: 6),
           FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: Text.rich(TextSpan(
               text: _fmtTnd(pl.priceTnd),
               style: AppTheme.body(size: 22, weight: FontWeight.w800, color: _ink),
@@ -726,7 +780,7 @@ class _SubscriptionSectionState extends ConsumerState<_SubscriptionSection> {
             width: double.infinity,
             height: 38,
             child: GestureDetector(
-              onTap: (isCurrent || busy || _changing != null) ? null : () => _pick(pl.id, currentId),
+              onTap: (isCurrent || busy || _changing != null) ? null : () => _pick(pl, current),
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
@@ -834,12 +888,12 @@ class _SettingsGroup extends StatelessWidget {
                   child: Text(r.value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
+                      textAlign: TextAlign.end,
                       style: AppTheme.body(size: 12.5, color: _faint)),
                 ),
               if (r.onTap != null)
                 const Padding(
-                  padding: EdgeInsets.only(left: 4),
+                  padding: EdgeInsetsDirectional.only(start: 4),
                   child: Icon(Icons.chevron_right_rounded, size: 20, color: _faint),
                 ),
             ],
