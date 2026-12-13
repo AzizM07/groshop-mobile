@@ -230,7 +230,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _notes = TextEditingController();
   String? _error;
   bool _submitting = false;
-  String? _phoneOkFor; // id de l'adresse dont le client a coché « numéro correct et joignable »
   bool _showAllItems = false;
   int _step = 0; // 0 = Checkout · 1 = Livraison (2 = Paiement, écran suivant)
 
@@ -369,18 +368,32 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     setState(() { _error = null; _step = 0; });
   }
 
+  /// Erreur toujours visible : bannière + SnackBar (le bouton est en bas, la bannière peut être hors écran).
+  void _showError(String msg) {
+    setState(() => _error = msg);
+    if (!mounted) return;
+    final m = ScaffoldMessenger.of(context);
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: const Color(0xFFDC2626),
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 4),
+    ));
+  }
+
   Future<void> _goToPayment() async {
     if (_submitting) return;
     if (widget.lines.isEmpty) return setState(() => _error = 'Votre panier est vide');
     final a = _selected;
-    if (a == null) return setState(() => _error = 'Veuillez choisir une adresse de livraison');
+    if (a == null) {
+      // Aucune adresse : on ouvre directement le formulaire (nom, téléphone, adresse) au lieu de bloquer.
+      _showError('Ajoutez votre adresse de livraison pour valider la commande.');
+      return _openAddressSheet();
+    }
     // Téléphone obligatoire et valide (pas encore de SMS de vérification)
     if (!isValidTnPhone(a.phone)) {
-      return setState(() => _error =
-          'Le numéro de cette adresse est invalide. Ajoutez une adresse avec un numéro tunisien valide.');
-    }
-    if (_phoneOkFor != a.id) {
-      return setState(() => _error = 'Cochez la case pour confirmer que votre numéro est correct et joignable.');
+      return _showError('Le numéro de cette adresse est invalide. Ajoutez une adresse avec un numéro tunisien valide.');
     }
 
     setState(() { _error = null; _submitting = true; });
@@ -491,9 +504,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           title: 'Adresse de livraison',
                           child: _addressContent(),
                         ),
-                        if (_selected != null) ...[
+                        if (_selected != null && !isValidTnPhone(_selected!.phone)) ...[
                           const SizedBox(height: 12),
-                          _phoneConfirm(_selected!),
+                          _phoneWarning(_selected!),
                         ],
                         const SizedBox(height: 12),
                         _SectionCard(
@@ -540,7 +553,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 )
               : _BottomBar(
                   loading: _submitting,
-                  label: 'Continuer vers le paiement',
+                  label: 'Valider la commande',
                   info: '${_shipping?.title ?? 'Livraison'} · Total ${_fmtMoney(grandTotal)} TND',
                   onTap: _goToPayment,
                 ),
@@ -549,36 +562,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
   }
 
-  /// Case obligatoire : le client confirme que son numéro est correct (pas encore de SMS de vérification).
-  Widget _phoneConfirm(Address a) {
-    final ok = isValidTnPhone(a.phone);
-    final checked = ok && _phoneOkFor == a.id;
+  /// Avertissement (sans case à cocher) : numéro de l'adresse invalide.
+  Widget _phoneWarning(Address a) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 12, 10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: ok ? Colors.white : const Color(0xFFFEF2F2),
+        color: const Color(0xFFFEF2F2),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ok ? const Color(0xFFEEF0F3) : const Color(0xFFFECACA)),
+        border: Border.all(color: const Color(0xFFFECACA)),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Checkbox(
-          value: checked,
-          activeColor: const Color(0xFFFF5E00),
-          onChanged: ok ? (v) => setState(() => _phoneOkFor = v == true ? a.id : null) : null,
-        ),
+        const Icon(Icons.error_outline_rounded, size: 18, color: Color(0xFFB91C1C)),
+        const SizedBox(width: 8),
         Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (a.phone.isNotEmpty)
-                Text.raw(a.phone, style: AppTheme.body(size: 13.5, weight: FontWeight.w800, color: _ink)),
-              Text(
-                ok
-                    ? "Je confirme que ce numéro est correct et joignable : le fournisseur m'appellera pour la livraison."
-                    : 'Le numéro de cette adresse est invalide. Ajoutez une adresse avec un numéro tunisien valide (8 chiffres).',
-                style: AppTheme.body(size: 12.5, color: ok ? _mute : const Color(0xFFB91C1C)),
-              ),
-            ]),
+          child: Text(
+            'Le numéro de cette adresse est invalide. Ajoutez une adresse avec un numéro tunisien valide (8 chiffres).',
+            style: AppTheme.body(size: 12.5, color: const Color(0xFFB91C1C)),
           ),
         ),
       ]),

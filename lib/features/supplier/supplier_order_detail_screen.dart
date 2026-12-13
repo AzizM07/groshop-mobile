@@ -202,16 +202,23 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
         title: Text.raw(o?.displayRef ?? '',
             maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
         actions: [
-          if (o != null && (o.status == 'confirmed' || o.status == 'in_production'))
+          if (o != null && (o.status == 'pending' || o.status == 'confirmed' || o.status == 'in_production'))
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert_rounded, color: _ink),
               onSelected: (v) {
                 if (v == 'cancel') _do(o, 'cancelled');
+                if (v == 'ship') _do(o, 'shipped');
               },
               itemBuilder: (_) => [
+                if (o.status == 'confirmed')
+                  PopupMenuItem<String>(
+                    value: 'ship',
+                    child: Text('Expédier directement', style: AppTheme.body(size: 14, color: _ink)),
+                  ),
                 PopupMenuItem<String>(
                   value: 'cancel',
-                  child: Text('Annuler la commande', style: AppTheme.body(size: 14, color: _red)),
+                  child: Text(o.status == 'pending' ? 'Refuser la commande' : 'Annuler la commande',
+                      style: AppTheme.body(size: 14, color: _red)),
                 ),
               ],
             ),
@@ -563,18 +570,10 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
     List<Widget> btns;
     switch (o.status) {
       case 'pending':
-        btns = [
-          Expanded(child: _barBtn('Refuser', _red, filled: false, onTap: () => _do(o, 'cancelled'))),
-          const SizedBox(width: 10),
-          Expanded(flex: 2, child: _barBtn('Accepter la commande', _green, filled: true, onTap: () => _do(o, 'confirmed'))),
-        ];
+        btns = [Expanded(child: _barBtn('Accepter la commande', _green, filled: true, onTap: () => _do(o, 'confirmed')))];
         break;
       case 'confirmed':
-        btns = [
-          Expanded(child: _barBtn('En production', _blue, filled: false, onTap: () => _do(o, 'in_production'))),
-          const SizedBox(width: 10),
-          Expanded(child: _barBtn('Expédier', _orange, filled: true, onTap: () => _do(o, 'shipped'))),
-        ];
+        btns = [Expanded(child: _barBtn('En production', _blue, filled: true, onTap: () => _do(o, 'in_production')))];
         break;
       case 'in_production':
         btns = [Expanded(child: _barBtn('Expédier', _orange, filled: true, onTap: () => _do(o, 'shipped')))];
