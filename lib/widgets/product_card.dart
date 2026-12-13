@@ -75,16 +75,10 @@ class ProductCard extends StatelessWidget {
                       : BorderRadius.circular(8),
                   child: Stack(fit: StackFit.expand, children: [
                     Opacity(
-                      opacity: p.inStock ? 1 : 0.45,
+                      // Rupture : la photo reste normale (seule l'étiquette « Rupture » le signale)
+                      opacity: 1,
                       child: ColorFiltered(
-                        colorFilter: p.inStock
-                            ? const ColorFilter.mode(Colors.transparent, BlendMode.dst)
-                            : const ColorFilter.matrix(<double>[
-                                0.6064, 0.3576, 0.036, 0, 0,
-                                0.1788, 0.7852, 0.036, 0, 0,
-                                0.1788, 0.3576, 0.4636, 0, 0,
-                                0, 0, 0, 1, 0,
-                              ]),
+                        colorFilter: const ColorFilter.mode(Colors.transparent, BlendMode.dst),
                         child: Container(
                           color: const Color(0xFFF7F8FA),
                           child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
