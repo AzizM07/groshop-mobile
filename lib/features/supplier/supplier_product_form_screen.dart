@@ -1840,8 +1840,8 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
         _info(Icons.auto_awesome_outlined,
             'Optionnel. Crée un choix (ex : Couleur) avec ses variantes (Rouge, Bleu…) si l’acheteur doit sélectionner une option. Tu pourras ensuite fixer un prix pour une combinaison précise.'),
         for (var gi = 0; gi < _groups.length; gi++) _groupCard(gi),
-        _addBtn('Ajouter un choix (${_groups.length}/5)',
-            _groups.length >= 5 ? null : () => setState(() => _groups.add(_Group()))),
+        _addBtn('Ajouter un choix (${_groups.length}/20)',
+            _groups.length >= 20 ? null : () => setState(() => _groups.add(_Group()))),
         if (named.isEmpty)
           _helper('Ajoute au moins un choix avec ses variantes pour fixer un prix spécifique à une combinaison.')
         else ...[
