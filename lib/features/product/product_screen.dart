@@ -1515,8 +1515,9 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         imageUrl: url, fit: BoxFit.cover, width: double.infinity, height: double.infinity,
         fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
         placeholder: (_, __) => const ColoredBox(color: Color(0xFFF4F4F2)),
-        errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF4F4F2),
-            child: Icon(Icons.image_outlined, color: _faint)),
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF4F4F2)),
       );
 
   Widget _thumbs(ProductDetail p) {

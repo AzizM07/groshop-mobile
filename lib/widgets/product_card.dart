@@ -87,13 +87,13 @@ class ProductCard extends StatelessWidget {
                               ? CachedNetworkImage(
                                   imageUrl: p.primaryImage!,
                                   memCacheWidth: w.isFinite ? (w * MediaQuery.devicePixelRatioOf(ctx)).round().clamp(200, 900).toInt() : null,
-                                  fadeInDuration: const Duration(milliseconds: 120),
-                                  fadeOutDuration: const Duration(milliseconds: 80),
+                                  fadeInDuration: Duration.zero,
+                                  fadeOutDuration: Duration.zero,
                                   fit: BoxFit.cover,
                                   placeholder: (_, __) => const ColoredBox(color: Color(0xFFF7F8FA)),
-                                  errorWidget: (_, __, ___) => const Icon(Icons.image_outlined, color: Color(0xFFC0C6CC), size: 30),
+                                  errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF7F8FA)),
                                 )
-                              : const Icon(Icons.inventory_2_outlined, color: Color(0xFFC0C6CC), size: 30),
+                              : const ColoredBox(color: Color(0xFFF7F8FA)),
                         ),
                       ),
                     ),

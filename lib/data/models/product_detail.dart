@@ -27,7 +27,7 @@ class Variant {
   final String? imageUrl;
   const Variant({required this.id, required this.name, this.imageUrl});
   factory Variant.fromJson(Map j) =>
-      Variant(id: '${j['id']}', name: j['name'] ?? '', imageUrl: j['image_url']);
+      Variant(id: '${j['id']}', name: j['name'] ?? '', imageUrl: ('${j['image_url'] ?? ''}'.trim().startsWith('http')) ? '${j['image_url']}'.trim() : null);
 }
 
 class ChoiceGroup {

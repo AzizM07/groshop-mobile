@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/product.dart';
 import '../models/product_detail.dart';
 import '../models/category.dart';
+import '../../core/image_warmup.dart';
 import 'api_client.dart';
 
 final productsApiProvider = Provider<ProductsApi>((ref) => ProductsApi(ref.read(dioProvider)));
@@ -54,7 +55,7 @@ class ProductsApi {
 
   /// Lance en avance le chargement d'une fiche (au contact du doigt sur la carte produit).
   void prefetch(String id) {
-    detail(id).then((_) {}, onError: (_) {});
+    detail(id).then((d) => warmImages(d.images.take(6)), onError: (_) {});
     similar(id).then((_) {}, onError: (_) {});
     recommendations(id).then((_) {}, onError: (_) {});
     reviews(id).then((_) {}, onError: (_) {});
@@ -63,7 +64,9 @@ class ProductsApi {
   List<Product> _parseList(dynamic data) {
     final list = (data is Map) ? (data['results'] ?? []) : (data ?? []);
     if (list is! List) return const [];
-    return list.whereType<Map>().map((e) => Product.fromJson(e.cast<String, dynamic>())).toList();
+    final out = list.whereType<Map>().map((e) => Product.fromJson(e.cast<String, dynamic>())).toList();
+    warmImages(out.map((p) => p.primaryImage)); // photos prêtes avant l'affichage des cartes
+    return out;
   }
 
   /// Une page du fil « Pour vous » (même API paginée que le web : page, page_size, has_more).
