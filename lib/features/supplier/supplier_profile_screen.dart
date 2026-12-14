@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/links.dart';
 import '../../core/theme.dart';
 import '../../data/api/supplier_api.dart';
+import '../../data/api/account_api.dart' show accountApiProvider;
+import '../../state/auth_provider.dart';
 import '../../data/models/product.dart';
 import '../../data/models/supplier_profile_models.dart';
 import '../../widgets/product_card.dart';
@@ -60,6 +62,8 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
   bool _notFound = false;
 
   bool _following = false;
+  bool _followBusy = false;
+  int _followers = 0;
   bool _contacting = false;
   bool _copied = false;
   int _tab = 0; // 0 Accueil · 1 Produits · 2 Profil · 3 Avis
@@ -92,7 +96,13 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
       final products =
           await api.publicProducts(widget.slug, pageSize: 200).catchError((_) => <Product>[]);
       if (!mounted) return;
-      setState(() { _sp = profile; _products = products; _loading = false; });
+      setState(() {
+        _sp = profile;
+        _products = products;
+        _following = profile.isFollowing;
+        _followers = profile.followersCount;
+        _loading = false;
+      });
     } catch (_) {
       if (mounted) setState(() { _notFound = true; _loading = false; });
     }
@@ -160,9 +170,48 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     }
   }
 
-  void _toggleFollow() {
+  Future<void> _toggleFollow() async {
+    if (_followBusy || _sp == null) return;
     HapticFeedback.selectionClick();
-    setState(() => _following = !_following);
+    // Suivre une boutique : réservé aux utilisateurs connectés.
+    if (!(ref.read(authProvider).valueOrNull?.isAuthenticated ?? false)) {
+      context.push('/login');
+      return;
+    }
+    final was = _following;
+    setState(() {
+      _followBusy = true;
+      _following = !was;
+      _followers = (_followers + (was ? -1 : 1)).clamp(0, 1 << 30).toInt();
+    });
+    try {
+      final api = ref.read(accountApiProvider);
+      if (was) {
+        await api.unfollowShop(_sp!.id);
+      } else {
+        await api.followShop(_sp!.id);
+      }
+    } on DioException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _following = was;
+        _followers = (_followers + (was ? 1 : -1)).clamp(0, 1 << 30).toInt();
+      });
+      if (e.response?.statusCode == 401) {
+        context.push('/login');
+      } else {
+        _snack("Impossible de modifier l'abonnement pour le moment.");
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _following = was;
+        _followers = (_followers + (was ? 1 : -1)).clamp(0, 1 << 30).toInt();
+      });
+      _snack("Impossible de modifier l'abonnement pour le moment.");
+    } finally {
+      if (mounted) setState(() => _followBusy = false);
+    }
   }
 
   @override
@@ -438,7 +487,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
       child: Row(children: [
         cell('${sp.totalProducts > 0 ? sp.totalProducts : _products.length}', 'Produits', _orange),
         divider,
-        cell(_fmtCount(sp.followersCount), 'Abonnés', _blue),
+        cell(_fmtCount(_followers), 'Abonnés', _blue),
         divider,
         cell(years != null ? '$years ${years > 1 ? 'ans' : 'an'}' : '—', 'Ancienneté', _green),
       ]),

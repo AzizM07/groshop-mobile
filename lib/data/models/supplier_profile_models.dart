@@ -43,6 +43,7 @@ List<String> _strList(dynamic v) {
 class SupplierProfile {
   final String id, companyName, slug, city, wilaya, createdAt;
   final bool verified;
+  final bool isFollowing; // l'utilisateur connecté suit déjà cette boutique
   final double ratingAvg;
   final int ratingCount, followersCount, totalProducts;
   final SupplierStore store;
@@ -60,6 +61,7 @@ class SupplierProfile {
     required this.ratingCount,
     required this.followersCount,
     this.totalProducts = 0,
+    this.isFollowing = false,
     required this.store,
     required this.reviews,
   });
@@ -79,6 +81,7 @@ class SupplierProfile {
       ratingCount: _toI(j['rating_count']),
       followersCount: _toI(j['followers_count']),
       totalProducts: _toI(j['total_products']),
+      isFollowing: j['is_following'] == true,
       store: SupplierStore.fromJson(
           (rawStore is Map) ? rawStore.cast<String, dynamic>() : const {}),
       reviews: ((j['reviews'] as List?) ?? const [])
