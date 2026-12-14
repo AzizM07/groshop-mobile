@@ -361,12 +361,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           activeCategoryId: hasQuery ? null : widget.categoryId,
         ),
         Expanded(
-          child: SearchResultsView(
-            categoryId: widget.categoryId,
-            query: widget.query,
-            onScrolled: (s) {
-              if (s != _scrolled && mounted) setState(() => _scrolled = s);
-            },
+          // La liste s'arrête au-dessus de la barre de navigation du téléphone (comme le reste de l'app).
+          child: SafeArea(
+            top: false,
+            left: false,
+            right: false,
+            child: SearchResultsView(
+              categoryId: widget.categoryId,
+              query: widget.query,
+              onScrolled: (s) {
+                if (s != _scrolled && mounted) setState(() => _scrolled = s);
+              },
+            ),
           ),
         ),
       ]),
