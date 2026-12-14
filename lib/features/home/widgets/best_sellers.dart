@@ -1,3 +1,4 @@
+import 'package:groshop/core/prefetch.dart';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -146,6 +147,7 @@ class BestSellerCard extends StatelessWidget {
     return ContentDirection(child: SizedBox(
       width: width,
       child: InkWell(
+        onTapDown: (_) => prefetchProduct(context, p.id.toString()),
         onTap: () => context.push('/produit/${p.id}'),
         borderRadius: BorderRadius.circular(_radius),
         child: Column(

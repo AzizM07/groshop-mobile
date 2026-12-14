@@ -1,3 +1,4 @@
+import '../../core/supplier_mode.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart' hide Text;
@@ -103,6 +104,8 @@ class SupplierDashboardScreen extends ConsumerWidget {
                 ),
               ),
             _Header(profile: profile),
+            const SizedBox(height: 12),
+            const BackToBuyerButton(),
             const SizedBox(height: 20),
             if (profile != null && profile.verificationStatus != 'approved') ...[
               _VerifyCard(profile: profile),

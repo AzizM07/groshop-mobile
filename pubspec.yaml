@@ -22,7 +22,7 @@ dependencies:
   url_launcher: ^6.3.2
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9
-  google_mobile_ads: ^7.0.0
+  unity_levelplay_mediation: ^9.5.0
   palette_generator: ^0.3.3+3
   shared_preferences: ^2.5.5
   http: ^1.6.0
@@ -70,6 +70,7 @@ flutter:
     - assets/lottie/sell.json
     - assets/lottie/logo_intro.json
     - assets/lottie/add_to_basket.json
+    - assets/lottie/orderconfirmed.json
 
 flutter_launcher_icons:
   android: true

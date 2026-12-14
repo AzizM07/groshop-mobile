@@ -69,6 +69,9 @@ android {
 // ⭐ Bibliothèque de « desugaring » (va avec isCoreLibraryDesugaringEnabled ci-dessus)
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    implementation("com.google.android.gms:play-services-appset:16.1.0")
+    implementation("com.google.android.gms:play-services-ads-identifier:18.2.0")
+    implementation("com.unity3d.ads-mediation:facebook-adapter:5.8.0")
 }
 
 flutter {

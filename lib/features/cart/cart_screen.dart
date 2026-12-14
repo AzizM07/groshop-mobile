@@ -96,6 +96,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             ))
         .toList();
     if (lines.isEmpty) return;
+    // Invité : il se connecte d'abord ; son panier est fusionné au login.
+    if (!(ref.read(authProvider).valueOrNull?.isAuthenticated ?? false)) {
+      context.push('/login');
+      return;
+    }
     context.push('/checkout', extra: lines);
   }
 
@@ -105,7 +110,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cart = ref.watch(cartProvider);
 
     // Invité → même écran que le web (animation + Se connecter / Créer un compte).
-    if (auth == null || !auth.isAuthenticated) {
+    final isGuestUser = auth == null || !auth.isAuthenticated;
+    if (isGuestUser && cart.items.isEmpty && !cart.loading) {
       return _EmptyCart(
         isGuest: true,
         onLogin: () => context.push('/login'),

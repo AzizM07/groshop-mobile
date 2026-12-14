@@ -3,6 +3,7 @@ import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../core/supplier_mode.dart';
 import '../../core/theme.dart';
 import '../../state/cart_provider.dart';
 import '../../state/unread_provider.dart';
@@ -34,7 +35,9 @@ class BuyerShell extends ConsumerWidget {
       },
       child: Scaffold(
       body: LiveMessagesRefresh(child: shell),
-      bottomNavigationBar: Container(
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        const SupplierBackBanner(),
+        Container(
         decoration: const BoxDecoration(
           color: Colors.white,
           border: Border(top: BorderSide(color: Color(0xFFE8EAED), width: 0.5)),
@@ -55,6 +58,7 @@ class BuyerShell extends ConsumerWidget {
           ),
         ),
       ),
+      ]),
     ));
   }
 }
@@ -83,7 +87,11 @@ class _Tab extends ConsumerWidget {
 
     return Expanded(
       child: InkWell(
-        onTap: () => shell.goBranch(index, initialLocation: index == shell.currentIndex),
+        onTap: () {
+          // « Accueil » : toujours l'onglet « Pour vous » (même si on avait ouvert une catégorie).
+          if (index == 0) ref.read(homeCategoryProvider.notifier).state = null;
+          shell.goBranch(index, initialLocation: index == shell.currentIndex);
+        },
         child: Column(
           children: [
             // Ligne d'accent en haut (style C)

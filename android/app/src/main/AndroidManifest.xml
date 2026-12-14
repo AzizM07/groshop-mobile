@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- ⭐ Notifications push : obligatoire depuis Android 13 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -11,6 +12,7 @@
 
     <application
         android:label="Groshop"
+        tools:replace="android:label"
         android:name="${applicationName}"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -52,11 +54,6 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="groshop_default" />
-
-        <!-- AdMob : ID d'application (ID de TEST — remplace par ton vrai app ID avant la prod) -->
-        <meta-data
-            android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713" />
 
         <meta-data
             android:name="flutterEmbedding"

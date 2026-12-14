@@ -1,3 +1,4 @@
+import '../../core/supplier_mode.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
@@ -196,6 +197,11 @@ class SupplierSettingsScreen extends ConsumerWidget {
             _SettingsGroup(
               title: 'Préférences',
               rows: [
+                _RowData(Icons.storefront_outlined, _blue, _blueSoft, 'Retour à GROSHOP', 'Boutique acheteur',
+                    onTap: () {
+                      supplierBrowsing.value = true;
+                      context.go('/');
+                    }),
                 _RowData(Icons.translate_rounded, _orange, _orangeSoft, 'Langue', appLanguageLabel(),
                     onTap: () async {
                       await pickAppLanguage(context, ref);

@@ -15,13 +15,20 @@ class CartState {
 class CartNotifier extends Notifier<CartState> {
   @override
   CartState build() {
-    // recharge à chaque changement d'auth (login/logout)
-    ref.listen(authProvider, (_, next) {
+    // Connexion : on fusionne le panier invité dans celui du compte, puis on recharge.
+    // Déconnexion : on repart d'un panier vide (panier invité).
+    ref.listen(authProvider, (prev, next) async {
+      if (next.isLoading) return;
+      final was = prev?.valueOrNull?.isAuthenticated ?? false;
       final logged = next.valueOrNull?.isAuthenticated ?? false;
-      if (logged) {
-        refresh();
-      } else {
+      if (logged && !was) {
+        try { await _api.merge(); } catch (_) {}
+        await refresh();
+      } else if (!logged && was) {
         state = const CartState();
+        await refresh();
+      } else if (logged) {
+        await refresh();
       }
     });
     Future.microtask(refresh);
@@ -30,9 +37,9 @@ class CartNotifier extends Notifier<CartState> {
 
   CartApi get _api => ref.read(cartApiProvider);
 
+  /// Marche pour un invité (cookie gs_guest_id) ET pour un connecté, comme le site.
   Future<void> refresh() async {
-    final logged = ref.read(authProvider).valueOrNull?.isAuthenticated ?? false;
-    if (!logged) { state = const CartState(); return; }
+    if (ref.read(authProvider).valueOrNull?.isSupplier ?? false) { state = const CartState(); return; }
     state = CartState(items: state.items, loading: true);
     try {
       state = CartState(items: await _api.list());

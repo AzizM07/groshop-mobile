@@ -113,7 +113,7 @@ String? _lastActiveLabel(String? iso) {
 
 class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<ProductScreen> {
   @override
-  void onLangChanged() => _load();
+  void onLangChanged() { ProductsApi.clearCache(); _load(); }
 
   ProductDetail? _p;
   List<Product> _reco = const [];
@@ -182,35 +182,64 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     if (c != _collapsed && mounted) setState(() => _collapsed = c);
   }
 
+  /// Pose la fiche à l'écran. `keepChoices` : lors du rafraîchissement en arrière-plan,
+  /// on ne touche pas à la quantité / aux variantes déjà choisies par l'acheteur.
+  void _applyDetail(ProductDetail p, {required bool keepChoices}) {
+    _p = p;
+    _videoUrl = p.videoUrl;
+    _videoPoster = p.videoPoster;
+    _wishlisted = p.isFavorited;
+    if (!keepChoices) {
+      _qty = _moqOf(p);
+      _selected.clear();
+      for (final g in p.choiceGroups) {
+        if (g.variants.isNotEmpty) _selected[g.id] = g.variants.first;
+      }
+    }
+    _loading = false;
+    _error = null;
+  }
+
   Future<void> _load() async {
     final api = ref.read(productsApiProvider);
-    try {
-      final p = await api.detail(widget.id);
-      final results = await Future.wait<Object>([
-        api.similar(widget.id).catchError((_) => <Product>[]),
-        api.recommendations(widget.id).catchError((_) => <Product>[]),
-        api.reviews(widget.id).catchError((_) => <Review>[]),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _p = p;
-        _similar = results[0] as List<Product>;
-        _reco = results[1] as List<Product>;
-        _reviews = results[2] as List<Review>;
-        _videoUrl = p.videoUrl;
-        _videoPoster = p.videoPoster;
-        _wishlisted = p.isFavorited;
-        _qty = _moqOf(p);
-        _selected.clear();
-        for (final g in p.choiceGroups) {
-          if (g.variants.isNotEmpty) _selected[g.id] = g.variants.first;
-        }
-        _loading = false;
-      });
-      _loadSupplierBanner(p);
-    } catch (_) {
-      if (mounted) setState(() { _error = 'Impossible de charger ce produit.'; _loading = false; });
+    // 1) Instantané : fiche préchargée (doigt posé sur la carte) ou vue récemment.
+    final hit = api.cachedDetail(widget.id);
+    if (hit != null && _p == null) {
+      _applyDetail(hit, keepChoices: false);
+      _similar = api.cachedSimilar(widget.id) ?? _similar;
+      _reco = api.cachedReco(widget.id) ?? _reco;
+      _reviews = api.cachedReviews(widget.id) ?? _reviews;
+      if (mounted) setState(() {});
+      _loadSupplierBanner(hit);
+      _precacheGallery(hit);
     }
+    // 2) Réseau (ou préchargement en cours) : on rafraîchit sans bloquer l'écran.
+    try {
+      final p = await api.detail(widget.id, force: hit != null);
+      if (!mounted) return;
+      final first = _p == null;
+      setState(() => _applyDetail(p, keepChoices: !first));
+      if (first) _loadSupplierBanner(p);
+      _precacheGallery(p);
+    } catch (_) {
+      if (mounted && _p == null) setState(() { _error = 'Impossible de charger ce produit.'; _loading = false; });
+      return;
+    }
+    // 3) Similaires / recommandations / avis arrivent chacun à leur tour, sans retarder la fiche.
+    api.similar(widget.id, force: hit != null).then((v) { if (mounted) setState(() => _similar = v); }, onError: (_) {});
+    api.recommendations(widget.id, force: hit != null).then((v) { if (mounted) setState(() => _reco = v); }, onError: (_) {});
+    api.reviews(widget.id, force: hit != null).then((v) { if (mounted) setState(() => _reviews = v); }, onError: (_) {});
+  }
+
+  /// Charge en mémoire toutes les photos de la galerie : le glissé et les miniatures sont instantanés.
+  void _precacheGallery(ProductDetail p) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final u in p.images.take(8)) {
+        if (u.isEmpty) continue;
+        precacheImage(CachedNetworkImageProvider(u), context, onError: (_, __) {});
+      }
+    });
   }
 
   /// Récupère la bannière de vitrine du fournisseur (même source que sa page boutique).
@@ -1201,6 +1230,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
 
   Widget _img(String url) => CachedNetworkImage(
         imageUrl: url, fit: BoxFit.cover, width: double.infinity, height: double.infinity,
+        fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
         placeholder: (_, __) => const ColoredBox(color: Color(0xFFF4F4F2)),
         errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF4F4F2),
             child: Icon(Icons.image_outlined, color: _faint)),

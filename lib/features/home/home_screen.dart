@@ -360,14 +360,20 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     );
   }
 
-  Widget _feed(List<Product> items, double top) {
+  /// Se reconstruit quand la disponibilité des pubs change (plus de case vide si « no fill »).
+  Widget _feed(List<Product> items, double top) => ValueListenableBuilder<bool>(
+        valueListenable: AdsService.noFill,
+        builder: (context, noFill, child) => _feedInner(items, top),
+      );
+
+  Widget _feedInner(List<Product> items, double top) {
     // Feed mixte : 1 annonce tous les 15 produits (jamais en dernière position).
     final all = [...items, ..._extra];
     final feed = <Product?>[];
     for (var i = 0; i < all.length; i++) {
       feed.add(all[i]);
       final adSlot = (i + 1) % 15 == 0;
-      if (adSlot && i != all.length - 1) feed.add(null);
+      if (adSlot && i != all.length - 1 && AdsConfig.enabled && !AdsService.noFill.value) feed.add(null);
     }
     // Page 1 affichée : on prépare tout de suite la suivante.
     if (_extra.isEmpty && _hasMore && !_loadingMore && !_moreFailed) {
@@ -382,6 +388,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       child: CustomScrollView(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
+        cacheExtent: 1200,
         slivers: [
           const HeaderInsetSliver(),
           const SliverToBoxAdapter(child: MobileHeroGrid()),

@@ -59,6 +59,16 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     });
   }
 
+  /// Après un login réussi : on pose l'utilisateur tout de suite (pas de 2e appel réseau,
+  /// pas d'écran de chargement) ; le router redirige aussitôt.
+  Future<void> applyUser(User user) async {
+    Supplier? sup;
+    if (user.isSupplier) {
+      try { sup = await ref.read(authApiProvider).supplierMe(); } catch (_) {}
+    }
+    state = AsyncData(AuthState(user: user, supplier: sup));
+  }
+
   Future<void> logout() async {
     await ref.read(authApiProvider).logout();
     state = const AsyncData(AuthState());

@@ -191,9 +191,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _error = null;
     });
     try {
-      await ref.read(authApiProvider).login(_email.text.trim(), _pass.text);
+      final user = await ref.read(authApiProvider).login(_email.text.trim(), _pass.text);
       TextInput.finishAutofillContext(); // propose d'enregistrer le mot de passe
-      ref.invalidate(authProvider); // le router redirige tout seul
+      await ref.read(authProvider.notifier).applyUser(user); // instantané : le router redirige tout seul
     } catch (e) {
       if (mounted) setState(() => _error = _mapError(e));
     } finally {
@@ -333,7 +333,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             child: Align(
               alignment: AlignmentDirectional.centerStart,
               child: Image.asset(
-                'assets/images/groshop_logo.png',
+                'assets/images/groshop_logo1.png',
                 height: 34,
                 fit: BoxFit.contain,
                 errorBuilder: (_, __, ___) => Text('GROSHOP',

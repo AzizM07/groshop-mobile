@@ -1,7 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'widgets/native_ad_pool.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/app_ping.dart';
@@ -19,6 +19,9 @@ import 'routing/app_router.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Cache d'images plus grand : les photos déjà vues se réaffichent sans retélécharger.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024;
+  PaintingBinding.instance.imageCache.maximumSize = 1500;
 
   // Firebase (notifications push). Une erreur ici ne doit jamais bloquer l'app.
   var firebaseReady = false;
@@ -31,14 +34,17 @@ Future<void> main() async {
 
   // Ads (nécessite google_mobile_ads dans pubspec.yaml).
   // Sans attendre : une pub lente ou en erreur ne doit jamais retarder (ni empêcher) le démarrage.
-  MobileAds.instance.initialize().then((_) {}, onError: (_) {});
+  AdsService.init();
 
   // Init des dépendances, puis on lance la vraie racine.
   final store = CookieStore();
-  final dio = await buildDio(store);
-  final prefs = await SharedPreferences.getInstance();
+  final dioF = buildDio(store);
+  final prefsF = SharedPreferences.getInstance();
+  final updateF = AppUpdate.init(); // n° de build installé : démarre tout de suite, en parallèle
+  final dio = await dioF;
+  final prefs = await prefsF;
   await I18n.init(prefs); // langue choisie (fr / en / ar) + dictionnaires
-  await AppUpdate.init(); // n° de build installé (mise à jour forcée / conseillée)
+  await updateF;
 
   // Conteneur créé ici (au lieu de ProviderScope) pour pouvoir donner le
   // routeur au service de notifications AVANT le premier écran : un tap sur

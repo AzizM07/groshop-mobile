@@ -18,6 +18,48 @@ class ProductsApi {
   final Dio _dio;
   ProductsApi(this._dio);
 
+  // ── Cache mémoire + préchargement : la fiche produit s'affiche instantanément ──
+  static const _ttl = Duration(minutes: 3);
+  static final Map<String, ({DateTime at, Object value})> _memo = {};
+  static final Map<String, Future<Object>> _inflight = {};
+
+  /// À appeler quand la langue change (les textes du cache ne seraient plus les bons).
+  static void clearCache() => _memo.clear();
+
+  T? _peek<T extends Object>(String key) {
+    final hit = _memo[key];
+    if (hit == null || DateTime.now().difference(hit.at) >= _ttl) return null;
+    return hit.value as T;
+  }
+
+  ProductDetail? cachedDetail(String id) => _peek<ProductDetail>('d:$id');
+  List<Product>? cachedSimilar(String id) => _peek<List<Product>>('s:$id');
+  List<Product>? cachedReco(String id) => _peek<List<Product>>('c:$id');
+  List<Review>? cachedReviews(String id) => _peek<List<Review>>('r:$id');
+
+  Future<T> _cached<T extends Object>(String key, Future<T> Function() load, {bool force = false}) {
+    final hit = force ? null : _peek<T>(key);
+    if (hit != null) return Future.value(hit);
+    final running = _inflight[key];
+    if (running != null) return running.then((v) => v as T);
+    final f = load().then<Object>((v) {
+      _memo[key] = (at: DateTime.now(), value: v);
+      return v;
+    }).whenComplete(() {
+      _inflight.remove(key); // ⚠️ bloc {} : ne JAMAIS renvoyer la future (whenComplete l'attendrait)
+    });
+    _inflight[key] = f;
+    return f.then((v) => v as T);
+  }
+
+  /// Lance en avance le chargement d'une fiche (au contact du doigt sur la carte produit).
+  void prefetch(String id) {
+    detail(id).then((_) {}, onError: (_) {});
+    similar(id).then((_) {}, onError: (_) {});
+    recommendations(id).then((_) {}, onError: (_) {});
+    reviews(id).then((_) {}, onError: (_) {});
+  }
+
   List<Product> _parseList(dynamic data) {
     final list = (data is Map) ? (data['results'] ?? []) : (data ?? []);
     if (list is! List) return const [];
@@ -96,15 +138,23 @@ class ProductsApi {
     return list.whereType<Map>().map((e) => Category.fromJson(e.cast<String, dynamic>())).toList();
   }
 
-  Future<ProductDetail> detail(String id) async {
+  Future<ProductDetail> detail(String id, {bool force = false}) =>
+      _cached('d:$id', () => _detailRaw(id), force: force);
+
+  Future<ProductDetail> _detailRaw(String id) async {
     final r = await _dio.get('/products/$id/');
     return ProductDetail.fromJson((r.data as Map).cast<String, dynamic>());
   }
 
-  Future<List<Product>> similar(String id) async => _parseList((await _dio.get('/products/$id/similar/')).data);
-  Future<List<Product>> recommendations(String id) async => _parseList((await _dio.get('/products/$id/recommendations/')).data);
+  Future<List<Product>> similar(String id, {bool force = false}) => _cached('s:$id',
+      () async => _parseList((await _dio.get('/products/$id/similar/')).data), force: force);
+  Future<List<Product>> recommendations(String id, {bool force = false}) => _cached('c:$id',
+      () async => _parseList((await _dio.get('/products/$id/recommendations/')).data), force: force);
 
-  Future<List<Review>> reviews(String id) async {
+  Future<List<Review>> reviews(String id, {bool force = false}) =>
+      _cached('r:$id', () => _reviewsRaw(id), force: force);
+
+  Future<List<Review>> _reviewsRaw(String id) async {
     final data = (await _dio.get('/products/$id/reviews/')).data;
     final list = (data is Map) ? (data['results'] ?? []) : (data ?? []);
     if (list is! List) return const [];

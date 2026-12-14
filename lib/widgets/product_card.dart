@@ -1,3 +1,4 @@
+import 'package:groshop/core/prefetch.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -55,6 +56,7 @@ class ProductCard extends StatelessWidget {
     final showTab = promoTab && p.isPromo;
 
     return ContentDirection(child: GestureDetector(
+      onTapDown: (_) => prefetchProduct(context, p.id.toString()),
       onTap: () => context.push('/produit/${p.id}'),
       behavior: HitTestBehavior.opaque,
       child: Column(
@@ -84,6 +86,9 @@ class ProductCard extends StatelessWidget {
                           child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
                               ? CachedNetworkImage(
                                   imageUrl: p.primaryImage!,
+                                  memCacheWidth: w.isFinite ? (w * MediaQuery.devicePixelRatioOf(ctx)).round().clamp(200, 900).toInt() : null,
+                                  fadeInDuration: const Duration(milliseconds: 120),
+                                  fadeOutDuration: const Duration(milliseconds: 80),
                                   fit: BoxFit.cover,
                                   placeholder: (_, __) => const ColoredBox(color: Color(0xFFF7F8FA)),
                                   errorWidget: (_, __, ___) => const Icon(Icons.image_outlined, color: Color(0xFFC0C6CC), size: 30),

@@ -33,4 +33,7 @@ class CartApi {
       _dio.patch('/cart/$itemId/', data: {'quantity': quantity});
   Future<void> remove(String itemId) => _dio.delete('/cart/$itemId/');
   Future<void> clear() => _dio.delete('/cart/clear/');
+
+  /// Au login : le panier invité (cookie) est fusionné dans celui du compte.
+  Future<void> merge() => _dio.post('/cart/merge/');
 }

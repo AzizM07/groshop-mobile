@@ -1,3 +1,4 @@
+import 'package:groshop/core/prefetch.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -27,6 +28,7 @@ class ProductCard extends StatelessWidget {
     final (mn, _) = p.priceRange;
 
     return ContentDirection(child: GestureDetector(
+      onTapDown: (_) => prefetchProduct(context, p.id.toString()),
       onTap: () => context.push('/produit/${p.id}'),
       behavior: HitTestBehavior.opaque,
       child: Column(

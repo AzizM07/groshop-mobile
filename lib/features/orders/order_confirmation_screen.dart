@@ -13,22 +13,20 @@ import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lottie/lottie.dart';
 
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart' show dioProvider;
+import '../../state/auth_provider.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
 const _orange = Color(0xFFFF7F02);
 const _orangeSoft = Color(0xFFFFF1E3);
-const _orangeText = Color(0xFFC25200);
 const _ink = Color(0xFF14171A);
 const _mute = Color(0xFF6B7280);
 const _faint = Color(0xFF9CA3AF);
-const _line = Color(0xFFE5E7EB);
-const _bg = Color(0xFFF3F4F6);
-const _green = Color(0xFF059669);
+const _bg = Color(0xFFF5F5F7);
 
-const _bannerAsset = 'assets/images/order-confirmation-banner.jpg';
 
 const _paymentLabels = {
   'cod': 'Paiement à la livraison',
@@ -70,14 +68,15 @@ String _shortRef(Map<String, dynamic> o) {
   return (id.length > 8 ? id.substring(0, 8) : id).toUpperCase();
 }
 
-/// Statuts backend : pending, call_confirmed, in_production, shipped, delivered, cancelled
+/// Statuts backend : pending, confirmed, call_confirmed, in_production, shipped, delivered, cancelled
 int _stepIndex(String? status) => switch (status) {
-      'shipped' => 1,
-      'delivered' => 2,
+      'delivered' => 3,
+      'shipped' => 2,
+      'in_production' => 1,
       _ => 0,
     };
 
-const _steps = ['Confirmée', 'En transit', 'Livrée'];
+const _steps = ['Confirmée', 'Préparation', 'En transit', 'Livrée'];
 
 // ═════════════════════════════════════════════════════════════════
 class OrderConfirmationScreen extends ConsumerStatefulWidget {
@@ -116,6 +115,11 @@ class _OrderConfirmationScreenState extends ConsumerState<OrderConfirmationScree
     }
   }
 
+  String _firstName() {
+    final n = (ref.watch(authProvider).valueOrNull?.user?.fullName ?? '').trim();
+    return n.isEmpty ? '' : n.split(RegExp(r'\s+')).first;
+  }
+
   @override
   Widget build(BuildContext context) {
     // Pas de retour vers le checkout (la commande est déjà créée) : retour = accueil.
@@ -125,14 +129,18 @@ class _OrderConfirmationScreenState extends ConsumerState<OrderConfirmationScree
         if (!didPop) context.go('/');
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light,
+        value: SystemUiOverlayStyle.dark,
         child: Scaffold(
           backgroundColor: _bg,
           body: _loading
               ? const Center(child: CircularProgressIndicator(color: _orange))
               : _order == null
                   ? _NotFound(onHome: () => context.go('/'))
-                  : _Content(order: _order!),
+                  : _Content(
+                      order: _order!,
+                      firstName: _firstName(),
+                      email: ref.watch(authProvider).valueOrNull?.user?.email ?? '',
+                    ),
         ),
       ),
     );
@@ -140,136 +148,156 @@ class _OrderConfirmationScreenState extends ConsumerState<OrderConfirmationScree
 }
 
 // ─── Contenu ─────────────────────────────────────────────────────
+const _tint = Color(0xFFFFF4EA);
+
+BoxDecoration _cardDeco() => BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFEEEEF0)),
+    );
+
+String _fmtDay(DateTime d) => '${d.day} ${_months[d.month - 1]}';
+
+/// Date estimée : champ backend s'il existe, sinon commande + 3 à 5 jours (comme le site).
+String _estimated(Map<String, dynamic> o) {
+  final est = DateTime.tryParse('${o['estimated_delivery'] ?? ''}')?.toLocal();
+  if (est != null) return 'le ${_fmtDay(est)}';
+  final base = DateTime.tryParse('${o['created_at'] ?? ''}')?.toLocal() ?? DateTime.now();
+  return 'entre le ${_fmtDay(base.add(const Duration(days: 3)))} et le ${_fmtDay(base.add(const Duration(days: 5)))}';
+}
+
 class _Content extends StatelessWidget {
   final Map<String, dynamic> order;
-  const _Content({required this.order});
+  final String firstName;
+  final String email;
+  const _Content({required this.order, required this.firstName, required this.email});
 
   @override
   Widget build(BuildContext context) {
     final status = '${order['status'] ?? 'pending'}';
     final cancelled = status == 'cancelled';
 
-    final items = <(Map<String, dynamic>, String)>[];
+    final subOrders = <Map<String, dynamic>>[];
     for (final so in (order['sub_orders'] as List? ?? const [])) {
       final m = Map<String, dynamic>.from(so as Map);
-      for (final it in (m['items'] as List? ?? const [])) {
-        items.add((Map<String, dynamic>.from(it as Map), '${m['supplier_name'] ?? 'le fournisseur'}'));
-      }
+      if ((m['items'] as List? ?? const []).isNotEmpty) subOrders.add(m);
     }
 
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(child: _Banner(onClose: () => context.go('/'))),
-        SliverToBoxAdapter(
-          child: Transform.translate(
-            offset: const Offset(0, -22),
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: const [BoxShadow(color: Color(0x12000000), blurRadius: 24, offset: Offset(0, 8))],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  cancelled ? const _CancelledPill() : _Stepper(index: _stepIndex(status)),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 8, 18, 22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _FadeUp(delay: 50, child: _Header(cancelled: cancelled)),
-                        const SizedBox(height: 18),
-                        _FadeUp(delay: 120, child: _InfoBox(order: order)),
-                        const SizedBox(height: 10),
-                        _FadeUp(
-                          delay: 200,
-                          child: Column(children: [
-                            for (var i = 0; i < items.length; i++)
-                              _ItemRow(item: items[i].$1, supplier: items[i].$2, isLast: i == items.length - 1),
-                          ]),
-                        ),
-                        _Totals(order: order),
-                        const SizedBox(height: 18),
-                        Container(height: 1, color: _line),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Merci d’avoir choisi GROSHOP pour vos besoins professionnels. '
-                          'Pour toute question, notre équipe reste à un clic.',
-                          textAlign: TextAlign.center,
-                          style: AppTheme.body(size: 12.5, color: _mute).copyWith(height: 1.55),
-                        ),
-                        const SizedBox(height: 6),
-                        Text('L’équipe GROSHOP',
-                            textAlign: TextAlign.center,
-                            style: AppTheme.body(size: 13, weight: FontWeight.w800, color: _ink)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(child: SizedBox(height: 12 + MediaQuery.paddingOf(context).bottom)),
-      ],
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        children: [
+          _FadeUp(delay: 0, child: _Hero(order: order, firstName: firstName, cancelled: cancelled)),
+          if (!cancelled) ...[
+            const SizedBox(height: 12),
+            _FadeUp(delay: 60, child: _Tracking(order: order, status: status)),
+          ],
+          const SizedBox(height: 12),
+          _FadeUp(delay: 120, child: _Items(subOrders: subOrders)),
+          const SizedBox(height: 12),
+          _FadeUp(delay: 160, child: _Summary(order: order)),
+          const SizedBox(height: 12),
+          _FadeUp(delay: 200, child: _Details(order: order, email: email)),
+        ],
+      ),
     );
   }
 }
 
-class _Banner extends StatelessWidget {
-  final VoidCallback onClose;
-  const _Banner({required this.onClose});
+// ─── Bandeau « merci » ───────────────────────────────────────────
+class _Hero extends StatelessWidget {
+  final Map<String, dynamic> order;
+  final String firstName;
+  final bool cancelled;
+  const _Hero({required this.order, required this.firstName, required this.cancelled});
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
-    final h = (MediaQuery.sizeOf(context).height * 0.28).clamp(170.0, 280.0);
-    return SizedBox(
-      height: h,
-      child: Stack(fit: StackFit.expand, children: [
-        Image.asset(
-          _bannerAsset,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFFF9A3D), Color(0xFFFF5E00)],
-              ),
+    final placed = _fmtDate(order['created_at']);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+      decoration: _cardDeco(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Center(
+          child: cancelled
+              ? Container(
+                  width: 64,
+                  height: 64,
+                  margin: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFFF0EF)),
+                  child: const Icon(Icons.close_rounded, size: 30, color: Color(0xFFFF3B30)),
+                )
+              : SizedBox(
+                  width: 200,
+                  height: 100,
+                  child: Lottie.asset(
+                    'assets/lottie/orderconfirmed.json',
+                    repeat: false,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => Center(
+                      child: Container(
+                        width: 64,
+                        height: 64,
+                        decoration: const BoxDecoration(shape: BoxShape.circle, color: _orange),
+                        child: const Icon(Icons.check_rounded, size: 34, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+        Container(height: 1, color: const Color(0xFFEEEEF0), margin: const EdgeInsets.fromLTRB(0, 8, 0, 16)),
+        Text(
+          cancelled
+              ? 'Cette commande a été annulée'
+              : 'Merci${firstName.isEmpty ? '' : ' $firstName'}, votre commande est confirmée',
+          textAlign: TextAlign.center,
+          style: AppTheme.body(size: 21, weight: FontWeight.w600, color: _ink).copyWith(height: 1.3),
+        ),
+        const SizedBox(height: 6),
+        Text.rich(
+          TextSpan(
+            text: 'Commande ',
+            style: AppTheme.body(size: 14, color: _mute),
+            children: [
+              TextSpan(
+                  text: '#${_shortRef(order)}',
+                  style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _orange)),
+              if (placed.isNotEmpty) TextSpan(text: ' · passée le $placed'),
+            ],
+          ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: 48,
+          child: FilledButton(
+            onPressed: () => context.go('/commandes'),
+            style: FilledButton.styleFrom(
+              backgroundColor: _orange,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            alignment: Alignment.center,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.inventory_2_rounded, size: 46, color: Colors.white),
-              const SizedBox(height: 8),
-              Text('Merci pour votre commande',
-                  style: AppTheme.body(size: 17, weight: FontWeight.w800, color: Colors.white)),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Flexible(
+                child: Text('Voir ma commande', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: AppTheme.body(size: 14.5, weight: FontWeight.w600, color: Colors.white)),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.arrow_forward_rounded, size: 18, color: Colors.white),
             ]),
           ),
         ),
-        // Voile léger en haut pour lisibilité de la barre d'état + bouton fermer
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment(0, -0.2),
-              colors: [Color(0x55000000), Color(0x00000000)],
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 48,
+          child: OutlinedButton(
+            onPressed: () => context.go('/'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _orange,
+              side: const BorderSide(color: _orange, width: 1.5),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-          ),
-        ),
-        Positioned(
-          top: top + 6,
-          right: 8,
-          child: Material(
-            color: Colors.white.withOpacity(.9),
-            shape: const CircleBorder(),
-            child: IconButton(
-              onPressed: onClose,
-              icon: const Icon(Icons.close_rounded, size: 20, color: _ink),
-              tooltip: tr('Retour à l’accueil'),
-            ),
+            child: Text('Continuer mes achats', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(size: 14.5, weight: FontWeight.w500, color: _orange)),
           ),
         ),
       ]),
@@ -277,266 +305,163 @@ class _Banner extends StatelessWidget {
   }
 }
 
-// ─── Stepper animé ───────────────────────────────────────────────
-class _Stepper extends StatefulWidget {
-  final int index;
-  const _Stepper({required this.index});
-  @override
-  State<_Stepper> createState() => _StepperState();
-}
-
-class _StepperState extends State<_Stepper> with TickerProviderStateMixin {
-  late final AnimationController _pulse =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 2000))..repeat();
-  late final AnimationController _fill =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 800));
-
-  @override
-  void initState() {
-    super.initState();
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (mounted) _fill.forward();
-    });
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    _fill.dispose();
-    super.dispose();
-  }
+// ─── Suivi en 4 étapes ───────────────────────────────────────────
+class _Tracking extends StatelessWidget {
+  final Map<String, dynamic> order;
+  final String status;
+  const _Tracking({required this.order, required this.status});
 
   @override
   Widget build(BuildContext context) {
-    final idx = widget.index;
-    final children = <Widget>[];
+    final idx = _stepIndex(status);
+    const lineOff = Color(0xFFEEEEF0);
+    final cols = <Widget>[];
     for (var i = 0; i < _steps.length; i++) {
-      final done = i < idx, active = i == idx;
-      children.add(SizedBox(
-        width: 70,
+      final done = i < idx, active = i == idx, on = done || active;
+      cols.add(Expanded(
         child: Column(children: [
-          AnimatedBuilder(
-            animation: _pulse,
-            builder: (_, child) {
-              final t = _pulse.value;
-              final wave = t < .5 ? t * 2 : (1 - t) * 2; // 0→1→0
-              return Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: active
-                      ? [BoxShadow(color: _orange.withOpacity(.35 * (1 - wave)), spreadRadius: 8 * wave)]
-                      : null,
-                ),
-                child: child,
-              );
-            },
-            child: Container(
+          Row(children: [
+            Expanded(
+              child: i == 0
+                  ? const SizedBox(height: 3)
+                  : Container(height: 3, color: i <= idx ? _orange : lineOff),
+            ),
+            Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: done || active ? _orange : Colors.white,
-                border: Border.all(color: done || active ? _orange : _line, width: 2),
+                color: on ? _orange : Colors.white,
+                border: on ? null : Border.all(color: lineOff, width: 2),
+                boxShadow: active ? [BoxShadow(color: _orange.withOpacity(.28), spreadRadius: 5)] : null,
               ),
-              alignment: Alignment.center,
               child: done
-                  ? const Icon(Icons.check_rounded, size: 17, color: Colors.white)
+                  ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
                   : Container(
-                      width: 9,
-                      height: 9,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: active ? Colors.white : _line),
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: active ? Colors.white : lineOff),
                     ),
             ),
+            Expanded(
+              child: i == _steps.length - 1
+                  ? const SizedBox(height: 3)
+                  : Container(height: 3, color: i < idx ? _orange : lineOff),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(_steps[i],
+                maxLines: 1,
+                style: AppTheme.body(size: 12, weight: on ? FontWeight.w600 : FontWeight.w500, color: on ? _orange : _faint)),
           ),
-          const SizedBox(height: 7),
-          Text(_steps[i],
-              maxLines: 1,
-              style: AppTheme.body(
-                size: 11.5,
-                weight: FontWeight.w700,
-                color: done || active ? _orange : _faint,
-              )),
         ]),
       ));
-      if (i < _steps.length - 1) {
-        children.add(Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 15),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: Stack(children: [
-                Container(height: 2, color: _line),
-                if (i < idx)
-                  AnimatedBuilder(
-                    animation: _fill,
-                    builder: (_, __) => FractionallySizedBox(
-                      widthFactor: Curves.easeOut.transform(_fill.value),
-                      child: Container(height: 2, color: _orange),
-                    ),
-                  ),
-              ]),
-            ),
-          ),
-        ));
-      }
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 24, 12, 8),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: children),
-    );
-  }
-}
-
-class _CancelledPill extends StatelessWidget {
-  const _CancelledPill();
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(0, 24, 0, 6),
-        child: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(999)),
-            child: Text('Commande annulée',
-                style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: const Color(0xFF991B1B))),
-          ),
-        ),
-      );
-}
-
-// ─── Titre + actions ─────────────────────────────────────────────
-class _Header extends StatelessWidget {
-  final bool cancelled;
-  const _Header({required this.cancelled});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(
-        cancelled ? 'Commande annulée' : 'Votre commande est confirmée !',
-        textAlign: TextAlign.center,
-        style: AppTheme.body(size: 20, weight: FontWeight.w800, color: _ink).copyWith(letterSpacing: -0.3),
-      ),
-      const SizedBox(height: 8),
-      Text(
-        cancelled
-            ? 'Cette commande a été annulée. Contactez-nous si vous avez besoin d’aide.'
-            : 'Nous vous tiendrons informé dès qu’elle sera prête à prendre la route.',
-        textAlign: TextAlign.center,
-        style: AppTheme.body(size: 13.5, color: _mute).copyWith(height: 1.5),
-      ),
-      const SizedBox(height: 18),
-      Row(children: [
-        Expanded(
-          child: SizedBox(
-            height: 46,
-            child: OutlinedButton(
-              onPressed: () => context.go('/commandes'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _orange,
-                side: const BorderSide(color: _orange, width: 1.6),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: Text('Voir ma commande', style: AppTheme.body(size: 13.5, weight: FontWeight.w800, color: _orange)),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: SizedBox(
-            height: 46,
-            child: FilledButton(
-              onPressed: () => context.go('/'),
-              style: FilledButton.styleFrom(
-                backgroundColor: _orange,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: Text('Continuer', style: AppTheme.body(size: 13.5, weight: FontWeight.w800, color: Colors.white)),
-            ),
-          ),
-        ),
-      ]),
-      const SizedBox(height: 12),
-      Text('Vos articles peuvent arriver en plusieurs colis selon le fournisseur.',
-          textAlign: TextAlign.center, style: AppTheme.body(size: 11.5, color: _faint)),
-    ]);
-  }
-}
-
-// ─── Encart infos ────────────────────────────────────────────────
-class _InfoBox extends StatelessWidget {
-  final Map<String, dynamic> order;
-  const _InfoBox({required this.order});
-
-  @override
-  Widget build(BuildContext context) {
-    final pm = '${order['payment_method'] ?? ''}';
-    Widget cell(String title, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title.toUpperCase(),
-              style: AppTheme.body(size: 11, weight: FontWeight.w700, color: _ink).copyWith(letterSpacing: .3)),
-          const SizedBox(height: 4),
-          Text(value, style: AppTheme.body(size: 12.5, color: _mute).copyWith(height: 1.45)),
-        ]);
-
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFB),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _line),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Numéro de commande', style: AppTheme.body(size: 11.5, weight: FontWeight.w500, color: _mute)),
-        const SizedBox(height: 3),
-        Row(children: [
-          Text('#${_shortRef(order)}',
-              style: AppTheme.body(size: 16, weight: FontWeight.w800, color: _ink).copyWith(letterSpacing: .4)),
-          const SizedBox(width: 6),
-          InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: _shortRef(order)));
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Numéro copié')));
-            },
-            child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.copy_rounded, size: 15, color: _faint)),
+      padding: const EdgeInsets.fromLTRB(8, 18, 8, 16),
+      decoration: _cardDeco(),
+      child: Column(children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: cols),
+        if (status != 'delivered') ...[
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.local_shipping_outlined, size: 17, color: _orange),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text.rich(
+                  TextSpan(
+                    text: 'Livraison estimée ',
+                    style: AppTheme.body(size: 13.5, color: _mute),
+                    children: [
+                      TextSpan(
+                          text: _estimated(order),
+                          style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: _ink)),
+                    ],
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ]),
           ),
-        ]),
-        const SizedBox(height: 14),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: cell('Date', _fmtDate(order['created_at']))),
-          const SizedBox(width: 12),
-          Expanded(child: cell('Paiement', _paymentLabels[pm] ?? pm)),
-        ]),
-        const SizedBox(height: 12),
-        cell('Livraison', '${order['shipping_address'] ?? ''}'),
+        ],
       ]),
     );
   }
 }
 
-// ─── Article ─────────────────────────────────────────────────────
+// ─── Articles groupés par fournisseur ────────────────────────────
+class _Items extends StatelessWidget {
+  final List<Map<String, dynamic>> subOrders;
+  const _Items({required this.subOrders});
+
+  @override
+  Widget build(BuildContext context) {
+    var count = 0;
+    for (final so in subOrders) {
+      count += (so['items'] as List).length;
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      decoration: _cardDeco(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Articles ($count)', style: AppTheme.body(size: 17, weight: FontWeight.w600, color: _ink)),
+        const SizedBox(height: 6),
+        for (var k = 0; k < subOrders.length; k++) ...[
+          if (k > 0) Container(height: 1, color: const Color(0xFFEEEEF0), margin: const EdgeInsets.only(top: 6, bottom: 4)),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(color: _tint, borderRadius: BorderRadius.circular(7)),
+                child: const Icon(Icons.storefront_outlined, size: 14, color: _orange),
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  '${subOrders[k]['supplier_name'] ?? 'Fournisseur'} · colis ${k + 1}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 12.5, weight: FontWeight.w500, color: _orange),
+                ),
+              ),
+            ]),
+          ),
+          for (final it in (subOrders[k]['items'] as List)) _ItemRow(item: Map<String, dynamic>.from(it as Map)),
+        ],
+      ]),
+    );
+  }
+}
+
 class _ItemRow extends StatelessWidget {
   final Map<String, dynamic> item;
-  final String supplier;
-  final bool isLast;
-  const _ItemRow({required this.item, required this.supplier, required this.isLast});
+  const _ItemRow({required this.item});
 
   @override
   Widget build(BuildContext context) {
     final img = '${item['product_image'] ?? ''}';
     final cat = '${item['product_category'] ?? ''}';
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      decoration: BoxDecoration(border: isLast ? null : const Border(bottom: BorderSide(color: _line))),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final variant = '${item['variant_label'] ?? ''}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: SizedBox(
-            width: 68,
-            height: 68,
+            width: 60,
+            height: 60,
             child: img.isNotEmpty
                 ? CachedNetworkImage(
                     imageUrl: img,
                     fit: BoxFit.cover,
+                    memCacheWidth: 180,
                     errorWidget: (_, __, ___) => const _ImgFallback(),
                   )
                 : const _ImgFallback(),
@@ -548,44 +473,23 @@ class _ItemRow extends StatelessWidget {
             Text('${item['product_name'] ?? ''}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _ink).copyWith(height: 1.3)),
-            if (cat.isNotEmpty) ...[
+                style: AppTheme.body(size: 14, weight: FontWeight.w500, color: _ink).copyWith(height: 1.35)),
+            if (variant.isNotEmpty) ...[
               const SizedBox(height: 2),
-              Text(cat, style: AppTheme.body(size: 11.5, color: _mute)),
-            ],
-            if ('${item['variant_label'] ?? ''}'.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text('${item['variant_label']}',
+              Text(variant,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTheme.body(size: 12, weight: FontWeight.w600, color: _ink)),
+                  style: AppTheme.body(size: 12.5, weight: FontWeight.w500, color: _ink)),
             ],
-            const SizedBox(height: 4),
-            Text.rich(
-              TextSpan(
-                text: 'Qté : ',
-                style: AppTheme.body(size: 12, color: _mute),
-                children: [
-                  TextSpan(
-                      text: '${item['quantity'] ?? ''}',
-                      style: AppTheme.body(size: 12, weight: FontWeight.w700, color: _ink)),
-                  TextSpan(text: '  ·  ${_fmt(item['unit_price_tnd'])} / unité'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(999)),
-              child: Text('Expédié par $supplier',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.body(size: 11, weight: FontWeight.w700, color: _orangeText)),
-            ),
+            const SizedBox(height: 3),
+            Text('${item['quantity'] ?? ''} × ${_fmt(item['unit_price_tnd'])}${cat.isEmpty ? '' : ' · $cat'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(size: 12.5, color: _mute)),
           ]),
         ),
-        const SizedBox(width: 8),
-        Text(_fmt(item['total_tnd']), style: AppTheme.body(size: 13.5, weight: FontWeight.w800, color: _ink)),
+        const SizedBox(width: 10),
+        Text(_fmt(item['total_tnd']), style: AppTheme.body(size: 14.5, weight: FontWeight.w600, color: _ink)),
       ]),
     );
   }
@@ -595,43 +499,124 @@ class _ImgFallback extends StatelessWidget {
   const _ImgFallback();
   @override
   Widget build(BuildContext context) => const ColoredBox(
-        color: Color(0xFFF4F5F7),
+        color: Color(0xFFF6F6F8),
         child: Center(child: Icon(Icons.inventory_2_outlined, color: _faint)),
       );
 }
 
-// ─── Totaux ──────────────────────────────────────────────────────
-class _Totals extends StatelessWidget {
+// ─── Récapitulatif ───────────────────────────────────────────────
+class _Summary extends StatelessWidget {
   final Map<String, dynamic> order;
-  const _Totals({required this.order});
+  const _Summary({required this.order});
 
   @override
   Widget build(BuildContext context) {
     final total = _num(order['total_tnd']);
     final discount = _num(order['discount_tnd']);
-    Widget row(String l, String v, {Color? color}) => Padding(
+    final pm = '${order['payment_method'] ?? ''}';
+    final isCod = pm == 'cod';
+    Widget row(String l, String v, {Color color = _ink, bool bold = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(children: [
-            Expanded(child: Text(l, style: AppTheme.body(size: 13, color: _mute))),
-            Text(v,
-                style: AppTheme.body(
-                    size: 13, weight: color == null ? FontWeight.w500 : FontWeight.w700, color: color ?? _mute)),
+            Expanded(child: Text(l, style: AppTheme.body(size: 14, color: _mute))),
+            const SizedBox(width: 8),
+            Text(v, style: AppTheme.body(size: 14, weight: bold ? FontWeight.w600 : FontWeight.w400, color: color)),
           ]),
         );
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Column(children: [
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDeco(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Récapitulatif', style: AppTheme.body(size: 17, weight: FontWeight.w600, color: _ink)),
+        const SizedBox(height: 8),
         row('Sous-total', _fmt(total + discount)),
-        if (discount > 0) row('Remise', '− ${_fmt(discount)}', color: _orange),
-        row('Livraison', 'Gratuite', color: _green),
+        if (discount > 0) row('Remise', '− ${_fmt(discount)}', color: _orange, bold: true),
+        row('Livraison', 'Gratuite', color: const Color(0xFF12B84F), bold: true),
         Container(
           margin: const EdgeInsets.only(top: 10),
           padding: const EdgeInsets.only(top: 12),
-          decoration: const BoxDecoration(border: Border(top: BorderSide(color: _ink, width: 2))),
+          decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFFEEEEF0)))),
           child: Row(children: [
-            Expanded(child: Text('Total', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink))),
-            Text(_fmt(total), style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
+            Expanded(child: Text('Total', style: AppTheme.body(size: 16, weight: FontWeight.w600, color: _ink))),
+            const SizedBox(width: 8),
+            Text(_fmt(total), style: AppTheme.body(size: 20, weight: FontWeight.w600, color: _ink)),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: _tint, borderRadius: BorderRadius.circular(10)),
+          child: Row(children: [
+            Icon(isCod ? Icons.payments_outlined : Icons.credit_card_outlined, size: 18, color: _orange),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isCod ? 'À payer à la livraison' : 'Payé via ${_paymentLabels[pm] ?? pm}',
+                style: AppTheme.body(size: 13.5, weight: FontWeight.w500, color: _orange),
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+// ─── Adresse + support ───────────────────────────────────────────
+class _Details extends StatelessWidget {
+  final Map<String, dynamic> order;
+  final String email;
+  const _Details({required this.order, required this.email});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget dot(IconData i) => Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(color: _tint, borderRadius: BorderRadius.circular(10)),
+          child: Icon(i, size: 17, color: _orange),
+        );
+    final addr = '${order['shipping_address'] ?? ''}'.trim();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: _cardDeco(),
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            dot(Icons.location_on_outlined),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Adresse de livraison', style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink)),
+                const SizedBox(height: 2),
+                Text(addr.isEmpty ? '—' : addr, style: AppTheme.body(size: 13, color: _mute).copyWith(height: 1.5)),
+                if (email.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(email, style: AppTheme.body(size: 13, color: _mute)),
+                ],
+              ]),
+            ),
+          ]),
+        ),
+        Container(height: 1, color: const Color(0xFFEEEEF0)),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            dot(Icons.headset_mic_outlined),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Une question ?', style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink)),
+                const SizedBox(height: 2),
+                GestureDetector(
+                  onTap: () => context.push('/assistance'),
+                  child: Text('Contacter le support →',
+                      style: AppTheme.body(size: 13.5, weight: FontWeight.w500, color: _orange)),
+                ),
+              ]),
+            ),
           ]),
         ),
       ]),

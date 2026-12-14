@@ -1,9 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:unity_levelplay_mediation/unity_levelplay_mediation.dart';
 import 'native_ad_pool.dart';
 
-/// Cellule native ad.
+/// Cellule native ad (Unity LevelPlay, modèle prédéfini « MEDIUM »).
 ///
 /// Deux usages :
 /// - Sans [width] / [height] / [autoHeight] : la cellule remplit la taille
@@ -36,9 +37,6 @@ class NativeAdTile extends ConsumerStatefulWidget {
   bool get _selfSized => width != null || height != null || autoHeight;
 
   /// Hauteur d'une carte pub pour une largeur donnée : image carrée + texte.
-  /// Doit rester alignée sur res/layout/groshop_native_ad.xml :
-  ///   fixe  = en-tête 18 + 6 · marge titre 6 · marge étoiles 2 · bouton 7 + 28 · bas 4 (+ marge 6)
-  ///   texte = titre 2 lignes (~36) + étoiles (~14), multiplié par la taille de police système.
   static double heightFor(BuildContext context, double width) {
     const fixed = 77.0;
     const text = 50.0;
@@ -52,8 +50,10 @@ class NativeAdTile extends ConsumerStatefulWidget {
 
 class _NativeAdTileState extends ConsumerState<NativeAdTile>
     with AutomaticKeepAliveClientMixin {
-  NativeAd? _ad;
-  bool _givenUp = false; // vrai = aucune ad dispo → on masque la cellule
+  LevelPlayNativeAd? _ad;
+  bool _loaded = false;
+  bool _givenUp = false; // vrai = aucune pub dispo → on masque la cellule
+  Timer? _timeout;
 
   @override
   bool get wantKeepAlive => true;
@@ -61,32 +61,52 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
   @override
   void initState() {
     super.initState();
-    _tryTake();
+    if (!AdsConfig.enabled) {
+      _givenUp = true; // pas de clé / pas Android : aucune pub
+      return;
+    }
+    AdsService.init();
+    AdsService.ready.addListener(_onReady);
+    _createAd();
+    // Rien après 8 s (pas de réseau, no-fill…) → la cellule se referme.
+    _timeout = Timer(const Duration(seconds: 8), () {
+      if (!_loaded) AdsService.noFill.value = true;
+      if (mounted && !_loaded) setState(() => _givenUp = true);
+    });
   }
 
-  // Essaie de piocher une ad prête ; si le pool n'a encore rien, réessaie toutes
-  // les 2 s (jusqu'à ~12 s) avant de masquer la cellule. Le pool est préchargé
-  // dès l'ouverture de l'accueil, donc la pub est en général prête immédiatement.
-  static const _retryEvery = Duration(seconds: 2);
-  static const _maxRetries = 6;
+  void _onReady() {
+    if (!mounted) return;
+    if (_createAd()) setState(() {});
+  }
 
-  void _tryTake([int attempt = 0]) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _ad != null) return;
-      final ad = ref.read(nativeAdPoolProvider.notifier).take();
-      if (ad != null) {
-        setState(() => _ad = ad);
-      } else if (attempt >= _maxRetries) {
-        setState(() => _givenUp = true); // vraiment rien → on masque
-      } else {
-        Future.delayed(_retryEvery, () => _tryTake(attempt + 1));
-      }
-    });
+  /// Crée la pub dès que le SDK est prêt. Renvoie true si elle vient d'être créée.
+  bool _createAd() {
+    if (!AdsService.ready.value || _ad != null) return false;
+    _ad = LevelPlayNativeAd.builder()
+        .withPlacementName(AdsConfig.nativePlacement)
+        .withListener(_NativeListener(
+          onLoaded: () {
+            AdsService.noFill.value = false;
+            if (mounted) setState(() => _loaded = true);
+          },
+          onFailed: (msg) {
+            debugPrint('NATIVE AD FAIL >>> $msg');
+            AdsService.noFill.value = true;
+            if (mounted) setState(() => _givenUp = true);
+          },
+        ))
+        .build();
+    return true;
   }
 
   @override
   void dispose() {
-    _ad?.dispose(); // l'ad appartient à la cellule une fois piochée
+    _timeout?.cancel();
+    AdsService.ready.removeListener(_onReady);
+    try {
+      _ad?.destroyAd();
+    } catch (_) {}
     super.dispose();
   }
 
@@ -94,19 +114,36 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
   Widget build(BuildContext context) {
     super.build(context);
 
-    // Aucune ad : cellule refermée. En mode auto, rien ne reste ;
-    // en mode historique, le parent garde la place qu'il a réservée.
+    // Aucune pub : cellule refermée.
     if (_givenUp) return const SizedBox.shrink();
 
-    // En attente → skeleton ; sinon l'AdWidget remplit la taille disponible.
-    final Widget body = _ad == null
-        ? const _AdSkeleton()
-        : SizedBox.expand(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: AdWidget(ad: _ad!),
-            ),
-          );
+    final Widget body = LayoutBuilder(builder: (context, c) {
+      final w = c.maxWidth.isFinite ? c.maxWidth : 150.0;
+      final h = c.maxHeight.isFinite ? c.maxHeight : NativeAdTile.heightFor(context, w);
+      final ad = _ad;
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: w,
+          height: h,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (ad != null)
+                LevelPlayNativeAdView(
+                  nativeAd: ad,
+                  templateType: LevelPlayTemplateType.MEDIUM,
+                  width: w,
+                  height: h,
+                  onPlatformViewCreated: () => ad.loadAd(),
+                ),
+              // Skeleton tant que la pub n'est pas chargée.
+              if (!_loaded) const _AdSkeleton(),
+            ],
+          ),
+        ),
+      );
+    });
 
     if (!widget._selfSized) return body;
 
@@ -120,7 +157,26 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
   }
 }
 
-/// Skeleton animé (shimmer maison, sans package) affiché le temps qu'une ad
+class _NativeListener extends LevelPlayNativeAdListener {
+  _NativeListener({required this.onLoaded, required this.onFailed});
+  final VoidCallback onLoaded;
+  final void Function(String message) onFailed;
+
+  @override
+  void onAdLoaded(LevelPlayNativeAd nativeAd, AdInfo adInfo) => onLoaded();
+
+  @override
+  void onAdLoadFailed(LevelPlayNativeAd nativeAd, IronSourceError error) =>
+      onFailed(error.toString());
+
+  @override
+  void onAdClicked(LevelPlayNativeAd nativeAd, AdInfo adInfo) {}
+
+  @override
+  void onAdImpression(LevelPlayNativeAd nativeAd, AdInfo adInfo) {}
+}
+
+/// Skeleton animé (shimmer maison, sans package) affiché le temps qu'une pub
 /// soit prête. Remplit la taille disponible → aucun saut de layout.
 class _AdSkeleton extends StatefulWidget {
   const _AdSkeleton();

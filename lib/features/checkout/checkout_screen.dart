@@ -231,7 +231,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   String? _error;
   bool _submitting = false;
   bool _showAllItems = false;
-  int _step = 0; // 0 = Checkout · 1 = Livraison (2 = Paiement, écran suivant)
 
   Dio get _api => ref.read(dioProvider);
 
@@ -357,17 +356,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
   }
 
-  void _goToDelivery(List<CartItem> items) {
-    if (items.isEmpty) return setState(() => _error = 'Votre panier est vide');
-    HapticFeedback.selectionClick();
-    setState(() { _error = null; _step = 1; });
-  }
-
-  void _backToCheckout() {
-    HapticFeedback.selectionClick();
-    setState(() { _error = null; _step = 0; });
-  }
-
   /// Erreur toujours visible : bannière + SnackBar (le bouton est en bas, la bannière peut être hors écran).
   void _showError(String msg) {
     setState(() => _error = msg);
@@ -446,117 +434,96 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       subtotal += it.lineTotal;
     }
     final grandTotal = subtotal + (_shipping?.price ?? 0);
+    final addr = _selected;
+    final addrOk = addr != null && isValidTnPhone(addr.phone);
 
-    final onCheckout = _step == 0;
-
-    return PopScope(
-      canPop: onCheckout,
-      onPopInvoked: (didPop) {
-        if (!didPop) _backToCheckout(); // retour Android : Livraison → Checkout
-      },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark,
-        child: Scaffold(
-          backgroundColor: _bg,
-          appBar: AppBar(
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.white,
-            elevation: 0,
-            centerTitle: true,
-            leading: IconButton(
-              icon: const Icon(Icons.chevron_left_rounded, size: 30, color: _ink),
-              onPressed: onCheckout ? () => context.pop() : _backToCheckout,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: _bg,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          elevation: 0,
+          centerTitle: true,
+          leading: IconButton(
+            icon: const Icon(Icons.chevron_left_rounded, size: 30, color: _ink),
+            onPressed: () => context.pop(),
+          ),
+          title: Text('Finaliser', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
+          actions: const [
+            Padding(
+              padding: EdgeInsetsDirectional.only(end: 14),
+              child: Icon(Icons.lock_outline_rounded, size: 19, color: _mute),
             ),
-            title: Text(onCheckout ? 'Checkout' : 'Livraison',
-                style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
-            actions: const [
-              Padding(
-                padding: EdgeInsetsDirectional.only(end: 14),
-                child: Icon(Icons.lock_outline_rounded, size: 19, color: _mute),
-              ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+          children: [
+            // ── 1 · Adresse ──
+            _NumCard(
+              step: 1,
+              title: 'Adresse de livraison',
+              icon: Icons.location_on_outlined,
+              done: addrOk,
+              child: _addressContent(),
+            ),
+            if (addr != null && !isValidTnPhone(addr.phone)) ...[
+              const SizedBox(height: 12),
+              _phoneWarning(addr),
             ],
-          ),
-          body: Column(
-            children: [
-              _Stepper(current: _step),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: ListView(
-                    key: ValueKey(_step),
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-                    children: [
-                      if (onCheckout)
-                        // ── Étape 1 : Checkout ──
-                        _SectionCard(
-                          icon: Icons.receipt_long_outlined,
-                          title: 'Checkout',
-                          trailing: items.isEmpty
-                              ? null
-                              : Text('${items.length} ${items.length > 1 ? 'articles' : 'article'}',
-                                  style: AppTheme.body(size: 12, color: _mute)),
-                          child: _checkoutContent(items),
-                        )
-                      else ...[
-                        // ── Étape 2 : Livraison ──
-                        _SectionCard(
-                          icon: Icons.location_on_outlined,
-                          title: 'Adresse de livraison',
-                          child: _addressContent(),
-                        ),
-                        if (_selected != null && !isValidTnPhone(_selected!.phone)) ...[
-                          const SizedBox(height: 12),
-                          _phoneWarning(_selected!),
-                        ],
-                        const SizedBox(height: 12),
-                        _SectionCard(
-                          icon: Icons.local_shipping_outlined,
-                          title: 'Mode de livraison',
-                          child: _shippingContent(),
-                        ),
-                        const SizedBox(height: 12),
-                        _SectionCard(
-                          icon: Icons.sticky_note_2_outlined,
-                          title: 'Note pour le livreur',
-                          trailing: Text('Optionnel', style: AppTheme.body(size: 11.5, color: _faint)),
-                          child: _Input(
-                            controller: _notes,
-                            hint: 'Instructions de livraison, horaires…',
-                            maxLines: 3,
-                          ),
-                        ),
-                      ],
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        child: _error == null
-                            ? const SizedBox.shrink()
-                            : Padding(
-                                key: ValueKey(_error),
-                                padding: const EdgeInsets.only(top: 12),
-                                child: _ErrorBanner(message: _error!),
-                              ),
-                      ),
-                    ],
-                  ),
-                ),
+            const SizedBox(height: 12),
+            // ── 2 · Options de livraison ──
+            _NumCard(
+              step: 2,
+              title: 'Options de livraison',
+              icon: Icons.local_shipping_outlined,
+              done: true,
+              child: _shippingContent(),
+            ),
+            const SizedBox(height: 12),
+            // ── 3 · Note ──
+            _NumCard(
+              step: 3,
+              title: 'Note (optionnel)',
+              icon: Icons.sticky_note_2_outlined,
+              done: false,
+              child: _Input(
+                controller: _notes,
+                hint: 'Instructions de livraison, horaires…',
+                maxLines: 3,
               ),
-            ],
-          ),
-          bottomNavigationBar: onCheckout
-              ? _BottomBar(
-                  loading: false,
-                  label: 'Continuer vers la livraison',
-                  info: items.isEmpty
-                      ? null
-                      : '${items.length} ${items.length > 1 ? 'articles' : 'article'} · ${_fmtMoney(subtotal)} TND',
-                  onTap: () => _goToDelivery(items),
-                )
-              : _BottomBar(
-                  loading: _submitting,
-                  label: 'Valider la commande',
-                  info: '${_shipping?.title ?? 'Livraison'} · Total ${_fmtMoney(grandTotal)} TND',
-                  onTap: _goToPayment,
-                ),
+            ),
+            const SizedBox(height: 12),
+            // ── Récapitulatif ──
+            _SectionCard(
+              icon: Icons.receipt_long_outlined,
+              title: 'Récapitulatif',
+              trailing: items.isEmpty
+                  ? null
+                  : Text('${items.length} ${items.length > 1 ? 'articles' : 'article'}',
+                      style: AppTheme.body(size: 12, color: _mute)),
+              child: _summaryContent(items),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: _error == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      key: ValueKey(_error),
+                      padding: const EdgeInsets.only(top: 12),
+                      child: _ErrorBanner(message: _error!),
+                    ),
+            ),
+          ],
+        ),
+        // UN SEUL bouton, toujours visible en bas.
+        bottomNavigationBar: _BottomBar(
+          loading: _submitting,
+          label: 'Valider la commande · ${_fmtMoney(grandTotal)} TND',
+          info: 'Vous payez à la livraison. Aucun prélèvement maintenant.',
+          onTap: _goToPayment,
         ),
       ),
     );
@@ -584,8 +551,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
   }
 
-  // ── Étape 1 · Checkout : articles + totaux ──
-  Widget _checkoutContent(List<CartItem> items) {
+  // ── Récapitulatif : articles + totaux (livraison incluse) ──
+  Widget _summaryContent(List<CartItem> items) {
     if (items.isEmpty) {
       return Text('Les articles sélectionnés ne sont plus dans votre panier.',
           style: AppTheme.body(size: 13, color: _mute));
@@ -598,7 +565,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       savings += it.lineSavings;
       units += it.quantity;
     }
-    final total = subtotal; // la livraison s'ajoute à l'étape 2
+    final double? sp = _shippingLoading ? null : _shipping?.price;
+    final shipValue = sp == null ? 'Calculée à la commande' : (sp <= 0 ? 'Offerte' : '${_fmtMoney(sp)} TND');
+    final shipColor = (sp != null && sp <= 0) ? _green : _ink;
+    final total = subtotal + (sp ?? 0);
 
     final shown = (_showAllItems || items.length <= _recapPreview) ? items : items.take(_recapPreview).toList();
     final hidden = items.length - _recapPreview;
@@ -630,19 +600,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         Container(height: 1, color: _line, margin: const EdgeInsets.only(top: 14, bottom: 12)),
         _sumLine('Sous-total ($units ${units > 1 ? 'unités' : 'unité'})', '${_fmtMoney(subtotal)} TND'),
         if (savings > 0) _sumLine('Économies', '− ${_fmtMoney(savings)} TND', color: _orange),
-        _sumLine('Livraison', 'Choisie à l’étape suivante', color: _faint),
+        _sumLine('Livraison', shipValue, color: shipColor),
         Container(height: 1, color: _line, margin: const EdgeInsets.symmetric(vertical: 10)),
         Row(children: [
-          Flexible(
-            child: Text.rich(
-              TextSpan(text: 'Total ', style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink),
-                  children: [TextSpan(text: 'TVA incluse, hors livraison', style: AppTheme.body(size: 12, color: _faint))]),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+          Expanded(
+            child: Text('Total à payer', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(size: 16, weight: FontWeight.w800, color: _ink)),
           ),
           const SizedBox(width: 10),
-          Expanded(
+          Flexible(
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: AlignmentDirectional.centerEnd,
@@ -651,6 +617,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             ),
           ),
         ]),
+        const SizedBox(height: 4),
+        Text('Paiement à la livraison', style: AppTheme.body(size: 12, color: _faint)),
       ],
     );
   }
@@ -742,63 +710,50 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 // COMPOSANTS
 // ═════════════════════════════════════════════════════════════════
 
-/// Étapes Checkout → Livraison → Paiement.
-class _Stepper extends StatelessWidget {
-  final int current;
-  const _Stepper({required this.current});
+/// Carte numérotée (comme le site) : pastille 1 / 2 / 3 (✓ vert quand l'étape est prête).
+class _NumCard extends StatelessWidget {
+  final int step;
+  final String title;
+  final IconData icon;
+  final bool done;
+  final Widget child;
+  const _NumCard({required this.step, required this.title, required this.icon, required this.done, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    const labels = ['Checkout', 'Livraison', 'Paiement'];
-    final children = <Widget>[];
-    for (var i = 0; i < labels.length; i++) {
-      if (i > 0) {
-        children.add(Expanded(
-          child: Container(
-            height: 2,
-            margin: const EdgeInsets.only(bottom: 18),
-            decoration: BoxDecoration(
-              color: i <= current ? _orange : _line,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-        ));
-      }
-      final done = i < current, active = i == current;
-      children.add(Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 26,
-            height: 26,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: done || active ? _orange : Colors.white,
-              border: Border.all(color: done || active ? _orange : _line, width: 1.5),
-              boxShadow: active
-                  ? [BoxShadow(color: _orange.withOpacity(.30), blurRadius: 10, offset: const Offset(0, 3))]
-                  : null,
-            ),
-            child: done
-                ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
-                : Text('${i + 1}',
-                    style: AppTheme.body(size: 12, weight: FontWeight.w800, color: active ? Colors.white : _faint)),
-          ),
-          const SizedBox(height: 5),
-          Text(labels[i],
-              style: AppTheme.body(
-                size: 11,
-                weight: active ? FontWeight.w800 : FontWeight.w500,
-                color: active ? _ink : (done ? _orange : _faint),
-              )),
-        ],
-      ));
-    }
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(28, 6, 28, 14),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: children),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _line),
+        boxShadow: const [BoxShadow(color: Color(0x0A101828), blurRadius: 4, offset: Offset(0, 1))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: done ? _green : _ink),
+              child: done
+                  ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                  : Text('$step', style: AppTheme.body(size: 13, weight: FontWeight.w800, color: Colors.white)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 16, weight: FontWeight.w800, color: _ink)),
+            ),
+            const SizedBox(width: 8),
+            Icon(icon, size: 18, color: _faint),
+          ]),
+          const SizedBox(height: 14),
+          child,
+        ],
+      ),
     );
   }
 }
@@ -1286,7 +1241,7 @@ class _BottomBar extends StatelessWidget {
                             style: AppTheme.body(size: 15.5, weight: FontWeight.w800, color: Colors.white)),
                       ),
                       const SizedBox(width: 8),
-                      const Icon(Icons.arrow_forward_rounded, size: 19, color: Colors.white),
+                      const Icon(Icons.check_rounded, size: 21, color: Colors.white),
                     ]),
             ),
           ),

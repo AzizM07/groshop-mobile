@@ -13,6 +13,7 @@ import '../features/search/search_screen.dart';
 import '../features/search/search_entry_screen.dart';
 import '../features/search/visual_search_screen.dart';
 import '../features/supplier/supplier_shell.dart';
+import '../core/supplier_mode.dart';
 import '../features/supplier/supplier_dashboard_screen.dart';
 import '../features/supplier/supplier_orders_screen.dart';
 import '../features/supplier/supplier_order_detail_screen.dart';
@@ -84,9 +85,12 @@ class _RouterNotifier extends ChangeNotifier {
         loc == '/assistance' ||
         loc.startsWith('/parametres');
 
-    if (!loggedIn) return protected ? '/login' : null;
+    if (!loggedIn) {
+      if (supplierBrowsing.value) Future.microtask(() => supplierBrowsing.value = false);
+      return protected ? '/login' : null;
+    }
 
-    if (isSupplier && (loc == '/' || loc.startsWith('/dashboard'))) return '/supplier';
+    if (isSupplier && !supplierBrowsing.value && (loc == '/' || loc.startsWith('/dashboard'))) return '/supplier';
 
     if (loc.startsWith('/supplier')) {
       if (!isSupplier) return '/';
