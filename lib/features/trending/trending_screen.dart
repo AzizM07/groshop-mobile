@@ -47,7 +47,7 @@ class TrendingScreen extends ConsumerWidget {
                 )
               : MasonryGridView.count(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
                   crossAxisCount: 2,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 12,

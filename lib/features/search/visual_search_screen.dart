@@ -102,7 +102,7 @@ class VisualSearchScreen extends ConsumerWidget {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(8, 10, 8, 80),
+              padding: const EdgeInsets.fromLTRB(8, 10, 8, 80) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
               sliver: SliverToBoxAdapter(child: _MasonryGrid(items: items, columns: 2, gap: 8)),
             ),
         ]),

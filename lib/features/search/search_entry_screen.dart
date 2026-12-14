@@ -224,7 +224,7 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
       return const SizedBox.shrink();
     }
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
       children: [
         Row(
           children: [
@@ -295,7 +295,7 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
     }
 
     return ListView(
-      padding: const EdgeInsets.only(top: 4, bottom: 24),
+      padding: const EdgeInsets.only(top: 4, bottom: 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
       children: rows,
     );
   }

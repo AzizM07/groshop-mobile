@@ -587,7 +587,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
   }
 
   Widget _done(AdCampaign c) => ListView(
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 32) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
         children: [
           const Icon(Icons.check_circle_rounded, color: _green, size: 56),
           const SizedBox(height: 12),
@@ -705,7 +705,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
             children: [
               switch (_step) {
                 1 => _stepFormat(),

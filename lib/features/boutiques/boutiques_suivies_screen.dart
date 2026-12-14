@@ -95,7 +95,7 @@ class _BoutiquesSuiviesScreenState extends ConsumerState<BoutiquesSuiviesScreen>
                     : NeutralRefresh(
                         onRefresh: _load,
                         child: ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
                           children: [
                             for (final s in list)
                               _ShopRow(

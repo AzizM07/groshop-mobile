@@ -140,7 +140,7 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
                           },
                           child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
                           children: [
                             for (final p in list)
                               _FavRow(

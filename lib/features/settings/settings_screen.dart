@@ -133,7 +133,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       backgroundColor: SavedColors.bg,
       body: SafeArea(
         bottom: false,
-        child: ListView(padding: EdgeInsets.zero, children: [
+        child: ListView(padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom), children: [
           Container(
             color: Colors.white,
             padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 14, 8),

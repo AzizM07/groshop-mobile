@@ -171,7 +171,7 @@ class _HistoriqueScreenState extends ConsumerState<HistoriqueScreen> with LangRe
                         },
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
                           children: [
                             ..._rows(list),
                             if (reco.isNotEmpty && !_editing) RecoSection(items: reco),

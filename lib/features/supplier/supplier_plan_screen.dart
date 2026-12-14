@@ -95,7 +95,7 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
           ]),
         ),
         data: (list) => ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(16) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
           children: [
             Consumer(builder: (context, ref, _) {
               final pay = ref.watch(latestPaymentProvider).valueOrNull;

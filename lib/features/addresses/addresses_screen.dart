@@ -175,7 +175,7 @@ class _AddressesScreenState extends ConsumerState<AddressesScreen> {
                   : NeutralRefresh(
                       onRefresh: _load,
                       child: ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
                         itemCount: _items.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 10),
                         itemBuilder: (_, i) => _card(_items[i]),

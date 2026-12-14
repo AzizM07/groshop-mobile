@@ -91,7 +91,7 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
           children: [
             if (netErr && async.hasValue)
               Padding(

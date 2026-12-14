@@ -176,7 +176,7 @@ class _SupplierAdsScreenState extends ConsumerState<SupplierAdsScreen> {
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 100) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
           children: [
             Text('Mettez vos produits en avant dans la recherche, les fiches et l’accueil.',
                 style: AppTheme.body(size: 13, color: _mute)),

@@ -173,7 +173,11 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
         },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          // Sans barre d'actions (commande livrée / annulée), le bas du contenu ne doit pas passer sous la barre Android.
+          padding: EdgeInsets.fromLTRB(
+            16, 4, 16,
+            24 + (['pending', 'confirmed', 'in_production', 'shipped'].contains(o.status) ? 0 : MediaQuery.viewPaddingOf(context).bottom),
+          ),
           children: [
             _headerCard(o),
             if (o.status == 'pending') ...[const SizedBox(height: 12), _respondCard(o)],
@@ -437,6 +441,22 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
           _detailField('Adresse', det['street'], icon: Icons.place_outlined, copy: true),
           _detailField('Complément (apt, étage…)', det['additional']),
           _detailField('Code postal', det['postal_code']),
+          if ((det['map_url'] ?? '').isNotEmpty) ...[
+            _detailField('Position choisie sur la carte', '${double.tryParse(det['latitude'] ?? '')?.toStringAsFixed(5) ?? ''}, ${double.tryParse(det['longitude'] ?? '')?.toStringAsFixed(5) ?? ''}', icon: Icons.my_location_outlined, copy: true),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ActionChip(
+                  avatar: const Icon(Icons.map_outlined, size: 16, color: _orange),
+                  label: Text('Voir sur la carte', style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _orange)),
+                  backgroundColor: _orange.withValues(alpha: 0.10),
+                  side: BorderSide.none,
+                  onPressed: () => launchUrl(Uri.parse(det['map_url']!), mode: LaunchMode.externalApplication),
+                ),
+              ),
+            ),
+          ],
         ] else ...[
           Text('Adresse', style: AppTheme.body(size: 11.5, color: _mute)),
           const SizedBox(height: 2),

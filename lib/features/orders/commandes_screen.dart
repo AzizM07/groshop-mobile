@@ -230,7 +230,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> with LangRelo
                           message: _q.isNotEmpty ? 'Aucune commande ne correspond à « $_q ».' : 'Aucune commande dans cet onglet.',
                         )
                       : ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 24),
+                          padding: const EdgeInsets.only(bottom: 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
                           itemCount: list.length,
                           itemBuilder: (_, i) => _orderCard(list[i]),
                         ),

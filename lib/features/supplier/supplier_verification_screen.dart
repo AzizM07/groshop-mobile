@@ -416,7 +416,7 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
           : SafeArea(
               top: false,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 32) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
                 children: [
                   Text('Vérification de votre boutique',
                       style: AppTheme.body(size: 22, weight: FontWeight.w800, color: _ink)),
