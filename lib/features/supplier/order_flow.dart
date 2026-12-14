@@ -77,8 +77,16 @@ Future<bool> changeOrderStatus(BuildContext context, WidgetRef ref, SubOrder o, 
   var ok = false;
 
   if (status == 'shipped') {
-    ok = await showShipOrderSheet(context, o);
-    if (ok) say('Commande expédiée.');
+    // Pas de choix de transporteur : la livraison est toujours faite par le fournisseur lui-même.
+    try {
+      await ref.read(supplierApiProvider).setOrderStatus(o.id, 'shipped', extra: const {'delivery_type': 'supplier'});
+      ok = true;
+      say('Commande expédiée.');
+    } catch (e) {
+      say(isNetworkError(e)
+          ? 'Pas de connexion Internet. Statut non modifié.'
+          : (e is SupplierApiError ? e.message : 'Échec du changement de statut.'));
+    }
   } else if (status == 'cancelled') {
     ok = await showCancelOrderSheet(context, o, refuse: wasPending);
     if (ok) say(wasPending ? 'Commande refusée. Le client est prévenu.' : 'Commande annulée.');
