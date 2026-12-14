@@ -354,7 +354,14 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
   Widget _promoBanner() {
     return Container(
       width: double.infinity,
-      color: _orange,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Color(0xFFFF9A3C), Color(0xFFFF6B5E), Color(0xFFFF5E7E), Color(0xFFD946EF)],
+          stops: [0.0, 0.38, 0.62, 1.0],
+        ),
+      ),
       // Hauteur de la bande = 2 × padding vertical + hauteur d'une ligne de texte.
       // Baisse `vertical` (ou `height`) pour l'affiner encore.
       padding: const EdgeInsets.symmetric(vertical: 7),

@@ -159,7 +159,36 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   bool get _isQuote => _canCustomize && _p!.customizationMode == 'quote';
   bool get _mustCustomize =>
       _canCustomize && (_isQuote || (_p!.customizationMode == 'fixed' && _p!.customizationRequired));
-  int get _galleryCount => (_hasVideo ? 1 : 0) + (_p?.images.length ?? 0);
+  /// Photos du produit + photos des variantes (sans doublon), dans cet ordre.
+  List<String> get _imgs {
+    final out = <String>[...(_p?.images ?? const <String>[])];
+    for (final g in (_p?.choiceGroups ?? const <ChoiceGroup>[])) {
+      for (final v in g.variants) {
+        final u = v.imageUrl;
+        if (u != null && u.startsWith('http') && !out.contains(u)) out.add(u);
+      }
+    }
+    return out;
+  }
+
+  int get _galleryCount => (_hasVideo ? 1 : 0) + _imgs.length;
+
+  /// Variante choisie : la galerie du haut défile jusqu'à sa photo et la page remonte.
+  void _showVariantPhoto(String url) {
+    final i = _imgs.indexOf(url);
+    if (i < 0) return;
+    final slide = i + (_hasVideo ? 1 : 0);
+    _imgIndex = slide;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_page.hasClients) {
+        _page.animateToPage(slide, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+      }
+      if (_scroll.hasClients && _scroll.offset > 0) {
+        _scroll.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOut);
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -514,7 +543,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                           _trackEvent('select_variant');
                           both(() {
                             _selected[g.id] = v;
-                            if (v.imageUrl != null) _imgOverride = v.imageUrl;
+                            if (v.imageUrl != null) _showVariantPhoto(v.imageUrl!);
                           });
                         },
                         child: AnimatedContainer(
@@ -881,7 +910,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             active: _imgIndex == 0 && !_collapsed,
           );
         }
-        return _img(p.images[i - offset]);
+        return _img(_imgs[i - offset]);
       },
     );
   }
@@ -1449,7 +1478,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                   HapticFeedback.selectionClick();
                   _trackEvent('select_variant');
                   _selected[g.id] = v;
-                  if (v.imageUrl != null) _imgOverride = v.imageUrl;
+                  if (v.imageUrl != null) _showVariantPhoto(v.imageUrl!);
                 });
             if (v.imageUrl != null) {
               return GestureDetector(
@@ -1515,8 +1544,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         imageUrl: url, fit: BoxFit.cover, width: double.infinity, height: double.infinity,
         fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
         placeholder: (_, __) => const ColoredBox(color: Color(0xFFF4F4F2)),
-        fadeInDuration: Duration.zero,
-        fadeOutDuration: Duration.zero,
         errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF4F4F2)),
       );
 
@@ -1546,7 +1573,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                       const ColoredBox(color: Color(0x59000000)),
                       const Center(child: Icon(Icons.play_arrow_rounded, size: 26, color: Colors.white)),
                     ])
-                  : _img(p.images[i - offset]),
+                  : _img(_imgs[i - offset]),
             ),
           );
         },
