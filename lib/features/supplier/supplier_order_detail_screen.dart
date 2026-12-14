@@ -398,9 +398,26 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
     );
   }
 
+  /// Un champ de l'adresse (masqué s'il est vide) — le fournisseur voit tout ce que le client a rempli.
+  Widget _detailField(String label, String? value, {IconData? icon, bool copy = false}) {
+    final v = (value ?? '').trim();
+    if (v.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: AppTheme.body(size: 11.5, color: _mute)),
+        const SizedBox(height: 2),
+        icon != null || copy
+            ? _infoRow(icon ?? Icons.place_outlined, v, onCopy: () => _copy(v), maxLines: 4)
+            : Text.raw(v, style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink)),
+      ]),
+    );
+  }
+
   // ═══════ Livraison ═══════
   Widget _deliveryCard(SubOrder o) {
     final addr = o.shippingAddress;
+    final det = o.shippingDetails;
     final rec = o.recipientName;
     final differs = rec != null && rec.toLowerCase() != (o.buyerName ?? '').trim().toLowerCase();
     return _card(
@@ -413,12 +430,21 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
           Text.raw(rec, style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink)),
           const SizedBox(height: 10),
         ],
-        Text('Adresse', style: AppTheme.body(size: 11.5, color: _mute)),
-        const SizedBox(height: 2),
-        if (addr != null)
-          _infoRow(Icons.place_outlined, addr, onCopy: () => _copy(addr), maxLines: 6)
-        else
-          Text('Adresse non renseignée', style: AppTheme.body(size: 13, color: _faint)),
+        if (det != null) ...[
+          _detailField('Téléphone du destinataire', det['phone'], icon: Icons.phone_outlined),
+          _detailField('Gouvernorat', det['region']),
+          _detailField('Ville', det['city']),
+          _detailField('Adresse', det['street'], icon: Icons.place_outlined, copy: true),
+          _detailField('Complément (apt, étage…)', det['additional']),
+          _detailField('Code postal', det['postal_code']),
+        ] else ...[
+          Text('Adresse', style: AppTheme.body(size: 11.5, color: _mute)),
+          const SizedBox(height: 2),
+          if (addr != null)
+            _infoRow(Icons.place_outlined, addr, onCopy: () => _copy(addr), maxLines: 6)
+          else
+            Text('Adresse non renseignée', style: AppTheme.body(size: 13, color: _faint)),
+        ],
         if (o.deliveryType != null) ...[
           const SizedBox(height: 10),
           Text('Mode de livraison', style: AppTheme.body(size: 11.5, color: _mute)),

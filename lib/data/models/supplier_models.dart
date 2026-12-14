@@ -83,6 +83,7 @@ class SubOrder {
   final String? buyerCompany;
   final String? recipientName;
   final String? shippingAddress;
+  final Map<String, String>? shippingDetails;
   final String? notes;
   final String? deliveryType;
   final String? cancellationReason;
@@ -109,6 +110,7 @@ class SubOrder {
     this.buyerCompany,
     this.recipientName,
     this.shippingAddress,
+    this.shippingDetails,
     this.notes,
     this.deliveryType,
     this.cancellationReason,
@@ -148,6 +150,9 @@ class SubOrder {
         buyerCompany: _nz(m['buyer_company']),
         recipientName: _nz(m['recipient_name']),
         shippingAddress: _nz(m['shipping_address']),
+        shippingDetails: m['shipping_details'] is Map
+            ? (m['shipping_details'] as Map).map((k, v) => MapEntry(k.toString(), (v ?? '').toString()))
+            : null,
         notes: _nz(m['notes']),
         deliveryType: _nz(m['delivery_type']),
         cancellationReason: _nz(m['cancellation_reason']),
