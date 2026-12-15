@@ -11,7 +11,7 @@ import 'package:groshop/core/i18n/i18n.dart';
 // Palette unifiée (identique au dashboard et au web)
 const _orange = Color(0xFFFF8A00);
 const _orangeSoft = Color(0xFFFFEEDB);
-const _orangeDeep = Color(0xFFB35400);
+const _orangeDeep = Color(0xFFFF8A00);
 const _bubbleMine = Color(0xFFFFD9A8);
 const _seenBlue = Color(0xFF34B7F1);
 const _ink = Color(0xFF1E1E2D);
@@ -24,7 +24,7 @@ const _shadow = <BoxShadow>[
   BoxShadow(color: Color(0x121B1B3A), blurRadius: 24, offset: Offset(0, 8)),
 ];
 const _tints = <List<Color>>[
-  [Color(0xFFFFEEDB), Color(0xFFB35400)],
+  [Color(0xFFFFEEDB), Color(0xFFFF8A00)],
   [Color(0xFFE8EEFF), Color(0xFF2F55D4)],
   [Color(0xFFE2F8EE), Color(0xFF0B7A4F)],
   [Color(0xFFF0EAFF), Color(0xFF6D3FD0)],
