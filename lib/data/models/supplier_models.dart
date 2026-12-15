@@ -344,6 +344,7 @@ class SupplierProfileInfo {
   final double? minOrderTnd;
   final String? phone;
   final String verificationStatus;
+  final bool badgeActive; // BADGE_ROUTE_V115
   final String? logoUrl;
   final String slug;
   final String legalName;
@@ -372,6 +373,7 @@ class SupplierProfileInfo {
     this.minOrderTnd,
     this.phone,
     this.verificationStatus = 'pending',
+    this.badgeActive = false,
     this.logoUrl,
   });
 
@@ -393,6 +395,7 @@ class SupplierProfileInfo {
       minOrderTnd: minOrder,
       phone: m['phone']?.toString(),
       verificationStatus: m['verification_status']?.toString() ?? 'pending',
+      badgeActive: m['badge_active'] == true,
       logoUrl: store['logo_url']?.toString(),
       slug: m['slug']?.toString() ?? '',
       legalName: m['legal_name']?.toString() ?? '',

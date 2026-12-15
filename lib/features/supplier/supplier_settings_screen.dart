@@ -316,7 +316,7 @@ void _showVerifiedSheet(BuildContext context, bool owned) {
             GestureDetector(
               onTap: () {
                 Navigator.pop(ctx);
-                if (!owned) context.push('/assistance');
+                if (!owned) context.push('/supplier/badge');
               },
               child: Container(
                 width: double.infinity,
@@ -326,7 +326,7 @@ void _showVerifiedSheet(BuildContext context, bool owned) {
                   color: owned ? _tile : _orange,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Text(owned ? "Fermer" : "Demander le badge",
+                child: Text(owned ? "Fermer" : "Acheter le badge · 99 TND / an",
                     style: AppTheme.body(size: 15, weight: FontWeight.w700, color: owned ? _ink : Colors.white)),
               ),
             ),
@@ -356,7 +356,7 @@ class _Hero extends StatelessWidget {
     final company = p.companyName.isNotEmpty ? p.companyName : (p.fullName ?? p.email.split('@').first);
     final initial = company.isNotEmpty ? company[0].toUpperCase() : '?';
     final shortId = p.id.length > 8 ? p.id.substring(0, 8).toUpperCase() : p.id.toUpperCase();
-    final owned = p.verificationStatus == 'verified';
+    final owned = p.verificationStatus == 'verified' || p.badgeActive;
 
     final fallback = Center(
       child: Text(initial, style: AppTheme.body(size: 30, weight: FontWeight.w800, color: _orange)),
