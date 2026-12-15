@@ -33,26 +33,6 @@ const _palette = <(Color, Color)>[
   (Color(0xFFF0FDF4), Color(0xFF15803D)),
 ];
 
-/// Icône devinée à partir du nom de la catégorie (si pas d'image).
-IconData _iconFor(String name) {
-  final n = name.toLowerCase();
-  bool has(List<String> words) => words.any(n.contains);
-  if (has(['téléphone', 'telephone', 'smartphone', 'mobile'])) return Icons.smartphone_rounded;
-  if (has(['montre', 'watch'])) return Icons.watch_outlined;
-  if (has(['électroménager', 'electromenager'])) return Icons.kitchen_outlined;
-  if (has(['cuisine', 'kitchen'])) return Icons.restaurant_outlined;
-  if (has(['audio', 'vidéo', 'video', 'son', 'casque'])) return Icons.headphones_outlined;
-  if (has(['informatique', 'ordinateur', 'pc', 'laptop'])) return Icons.laptop_mac_outlined;
-  if (has(['électronique', 'electronique', 'tech'])) return Icons.devices_other_outlined;
-  if (has(['maison', 'bureau', 'déco', 'deco', 'meuble'])) return Icons.chair_outlined;
-  if (has(['beauté', 'beaute', 'cosmétique', 'cosmetique', 'santé', 'sante'])) return Icons.spa_outlined;
-  if (has(['sport', 'fitness'])) return Icons.sports_soccer_outlined;
-  if (has(['mode', 'vêtement', 'vetement', 'habit', 'chaussure'])) return Icons.checkroom_outlined;
-  if (has(['enfant', 'bébé', 'bebe', 'jouet'])) return Icons.toys_outlined;
-  if (has(['auto', 'voiture', 'moto'])) return Icons.directions_car_outlined;
-  if (has(['jardin', 'bricolage', 'outil'])) return Icons.handyman_outlined;
-  return Icons.category_outlined;
-}
 
 /// Catégories de l'accueil sur UNE seule ligne qui défile horizontalement.
 /// Toucher une catégorie l'ouvre dans l'accueil (même effet que l'onglet
@@ -78,7 +58,6 @@ class HomeCategoryRow extends ConsumerWidget {
             _Item(
               label: shown[i].name,
               imageUrl: shown[i].imageUrl,
-              icon: _iconFor(shown[i].name),
               colors: _palette[i % _palette.length],
               onTap: () {
                 HapticFeedback.selectionClick();
@@ -100,12 +79,12 @@ class HomeCategoryRow extends ConsumerWidget {
 class _Item extends StatelessWidget {
   final String label;
   final String? imageUrl;
-  final IconData icon;
+  final IconData? icon; // seulement « Tout voir » (une action, jamais un remplacement d'image)
   final (Color, Color) colors;
   final VoidCallback onTap;
   const _Item({
     required this.label,
-    required this.icon,
+    this.icon,
     required this.colors,
     required this.onTap,
     this.imageUrl,
@@ -114,7 +93,13 @@ class _Item extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (bg, fg) = colors;
-    final fallback = Icon(icon, size: 24, color: fg);
+    // Jamais d'icône à la place d'une image : la 1re lettre du nom (ou rien pendant le chargement).
+    final fallback = icon != null
+        ? Icon(icon, size: 24, color: fg)
+        : Text(
+            label.isNotEmpty ? String.fromCharCode(label.runes.first).toUpperCase() : '?',
+            style: AppTheme.body(size: 20, weight: FontWeight.w600, color: fg),
+          );
     final hasImage = (imageUrl ?? '').isNotEmpty;
     final dpr = MediaQuery.devicePixelRatioOf(context);
 
@@ -142,7 +127,7 @@ class _Item extends StatelessWidget {
                         height: _circle,
                         fit: BoxFit.cover,
                         memCacheWidth: (_circle * dpr).round(),
-                        placeholder: (_, __) => fallback,
+                        placeholder: (_, __) => const SizedBox.shrink(),
                         errorWidget: (_, __, ___) => fallback,
                       )
                     : fallback,

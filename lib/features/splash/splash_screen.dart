@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/push_service.dart';
 import '../../core/theme.dart';
 import '../../state/auth_provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import '../../data/api/products_api.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -26,6 +28,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     await Future.wait([
       Future.delayed(const Duration(milliseconds: 800)),
       _waitAuthReady(),
+      _preloadHome(),
     ]);
     if (!mounted) return;
     setState(() => _fadeOut = true);
@@ -35,6 +38,46 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final dest = (auth?.isSupplier ?? false) ? '/supplier' : '/';
     context.go(dest);
     PushService.instance.openPendingLink(); // notification qui a lancé l'app → ouvre la bonne page
+  }
+
+  /// Charge l'accueil pendant le splash (catégories, produits, tendances) et met en cache les images
+  /// du premier écran : à l'ouverture, tout est déjà là. Jamais bloquant : 3 s maximum, erreurs ignorées.
+  Future<void> _preloadHome() async {
+    try {
+      await _preloadHomeInner().timeout(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
+  Future<void> _preloadHomeInner() async {
+    final catsF = ref.read(categoriesProvider.future);
+    final recsF = ref.read(recommendedProvider.future);
+    recsF.ignore();
+    unawaited(ref.read(trendingProvider.future).then((_) {}, onError: (_) {}));
+    final cats = await catsF;
+    if (!mounted) return;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final jobs = <Future<void>>[];
+    for (final c in cats.take(12)) {
+      final u = c.imageUrl;
+      if (u == null || u.isEmpty) continue;
+      // même taille que les pastilles de l'accueil (52 px) → même entrée de cache
+      jobs.add(precacheImage(
+        ResizeImage.resizeIfNeeded((52 * dpr).round(), null, CachedNetworkImageProvider(u)),
+        context,
+      ).catchError((_) {}));
+    }
+    try {
+      final recs = await recsF;
+      if (mounted) {
+        for (final p in recs.take(4)) {
+          final u = p.primaryImage;
+          if (u != null && u.isNotEmpty) {
+            jobs.add(precacheImage(CachedNetworkImageProvider(u), context).catchError((_) {}));
+          }
+        }
+      }
+    } catch (_) {}
+    await Future.wait(jobs);
   }
 
   Future<void> _waitAuthReady() async {

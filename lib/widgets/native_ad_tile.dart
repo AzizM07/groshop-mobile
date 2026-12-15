@@ -70,7 +70,7 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
     _createAd();
     // Rien après 8 s (pas de réseau, no-fill…) → la cellule se referme.
     _timeout = Timer(const Duration(seconds: 8), () {
-      if (!_loaded) AdsService.noFill.value = true;
+      if (!_loaded) AdsService.markNoFill();
       if (mounted && !_loaded) setState(() => _givenUp = true);
     });
   }
@@ -87,12 +87,12 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
         .withPlacementName(AdsConfig.nativePlacement)
         .withListener(_NativeListener(
           onLoaded: () {
-            AdsService.noFill.value = false;
+            AdsService.markFilled();
             if (mounted) setState(() => _loaded = true);
           },
           onFailed: (msg) {
             debugPrint('NATIVE AD FAIL >>> $msg');
-            AdsService.noFill.value = true;
+            AdsService.markNoFill();
             if (mounted) setState(() => _givenUp = true);
           },
         ))

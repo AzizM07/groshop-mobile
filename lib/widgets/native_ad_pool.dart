@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +34,32 @@ class AdsService {
   /// Repasse à faux si une pub se charge. Remis à zéro à chaque lancement de l'app.
   static final ValueNotifier<bool> noFill = ValueNotifier<bool>(false);
   static bool _started = false;
+
+  // Réessais automatiques après un échec (secondes) : 30 s, 1 min, 2 min, puis toutes les 5 min.
+  static const _retryDelays = <int>[30, 60, 120, 300];
+  static int _retryStep = 0;
+  static Timer? _retryTimer;
+
+  /// Une demande de pub a échoué : plus d'emplacement pub pour l'instant (aucun trou), puis l'app
+  /// réessaie toute seule. La session n'est JAMAIS bloquée pour de bon.
+  static void markNoFill() {
+    noFill.value = true;
+    if (_retryTimer?.isActive ?? false) return;
+    final s = _retryDelays[_retryStep < _retryDelays.length ? _retryStep : _retryDelays.length - 1];
+    _retryStep++;
+    _retryTimer = Timer(Duration(seconds: s), () {
+      _retryTimer = null;
+      noFill.value = false; // les emplacements reviennent → une nouvelle demande de pub part
+    });
+  }
+
+  /// Une pub s'est chargée : on repart à zéro.
+  static void markFilled() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryStep = 0;
+    noFill.value = false;
+  }
 
   static Future<void> init() async {
     if (!AdsConfig.enabled || _started) return;
