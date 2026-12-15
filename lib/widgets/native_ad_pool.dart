@@ -17,6 +17,10 @@ class AdsConfig {
   /// Nom du placement « Native » créé dans LevelPlay (Setup > Placements).
   static const nativePlacement = 'Home_Screen';
 
+  /// Diagnostic (jamais actif dans la version publiée) :
+  ///   flutter run --release --dart-define=LEVELPLAY_APP_KEY=xxxx --dart-define=ADS_DEBUG=true
+  static const adsDebug = bool.fromEnvironment('ADS_DEBUG');
+
   static bool get enabled => !kIsWeb && Platform.isAndroid && appKey.isNotEmpty;
 }
 
@@ -34,6 +38,11 @@ class AdsService {
     if (!AdsConfig.enabled || _started) return;
     _started = true;
     try {
+      if (AdsConfig.adsDebug) {
+        // journaux détaillés des réseaux (Meta, ironSource...) + Test Suite : seulement en diagnostic
+        LevelPlay.setAdaptersDebug(true);
+        LevelPlay.setMetaData({'is_test_suite': ['enable']});
+      }
       final request = LevelPlayInitRequest.builder(AdsConfig.appKey).build();
       await LevelPlay.init(initRequest: request, initListener: _InitListener());
     } catch (e) {
@@ -48,6 +57,7 @@ class _InitListener implements LevelPlayInitListener {
   void onInitSuccess(LevelPlayConfiguration configuration) {
     debugPrint('ADS INIT OK');
     AdsService.ready.value = true;
+    if (AdsConfig.adsDebug) LevelPlay.launchTestSuite();
   }
 
   @override
