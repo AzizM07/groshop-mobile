@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:url_launcher/url_launcher.dart';
+import 'package:dio/dio.dart' show Dio, Options;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/config.dart';
 import '../../core/theme.dart';
@@ -97,8 +100,22 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
     setState(() => _exporting = true);
     try {
       final path = await ref.read(supplierApiProvider).exportLink();
-      final ok = await launchUrl(Uri.parse('${AppConfig.apiBaseUrl}$path'), mode: LaunchMode.externalApplication);
-      if (!ok) _snack('Export impossible. Réessayez.');
+      // EXPORT_V108 : on télécharge le fichier dans l'app puis on ouvre la feuille de partage.
+      final url = '${AppConfig.apiBaseUrl}$path';
+      try {
+        final dir = await getTemporaryDirectory();
+        final day = DateTime.now().toIso8601String().substring(0, 10);
+        final file = '${dir.path}/produits-groshop-$day.xlsx';
+        await Dio().download(url, file, options: Options(receiveTimeout: const Duration(seconds: 120)));
+        await Share.shareXFiles(
+          [XFile(file, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
+          text: 'Catalogue GROSHOP',
+        );
+      } catch (_) {
+        // secours : l'ancien comportement (navigateur du téléphone)
+        final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+        if (!ok) _snack('Export impossible. Réessayez.');
+      }
     } catch (e) {
       _snack(e is SupplierApiError ? e.message : 'Export impossible. Réessayez.');
     } finally {
