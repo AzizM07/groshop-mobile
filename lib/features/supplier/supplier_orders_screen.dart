@@ -76,7 +76,8 @@ const _tabs = [
 ];
 
 class SupplierOrdersScreen extends ConsumerStatefulWidget {
-  const SupplierOrdersScreen({super.key});
+  final String? initialTab;
+  const SupplierOrdersScreen({super.key, this.initialTab});
 
   @override
   ConsumerState<SupplierOrdersScreen> createState() => _SupplierOrdersScreenState();
@@ -89,6 +90,8 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
   @override
   void initState() {
     super.initState();
+    final it = widget.initialTab;
+    if (it != null && _tabs.any((t) => t.$1 == it)) _tab = it;
     // Les comptes à rebours des commandes en attente avancent chaque minute.
     _tick = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted) setState(() {});

@@ -10,32 +10,36 @@ final ValueNotifier<bool> supplierBrowsing = ValueNotifier<bool>(false);
 class BackToBuyerButton extends StatelessWidget {
   const BackToBuyerButton({super.key});
   @override
-  Widget build(BuildContext context) => Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () {
-            supplierBrowsing.value = true;
-            context.go('/');
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFFFD9B0)),
-            ),
-            child: Row(children: [
-              const Icon(Icons.storefront_outlined, size: 20, color: Color(0xFFFF8A00)),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text('Retour à GROSHOP',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF16161D))),
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          boxShadow: const [BoxShadow(color: Color(0x59FF8A00), blurRadius: 18, offset: Offset(0, 8))],
+        ),
+        child: Material(
+          color: const Color(0xFFFF8A00),
+          borderRadius: BorderRadius.circular(999),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () {
+              supplierBrowsing.value = true;
+              context.go('/');
+            },
+            child: const SizedBox(
+              height: 46,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.arrow_back_rounded, size: 19, color: Colors.white), // RETOUR_BLANC_V107
+                  SizedBox(width: 8),
+                  Flexible(
+                    child: Text('Retour à GROSHOP',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white, shadows: [Shadow(color: Color(0x2E000000), blurRadius: 2, offset: Offset(0, 1))])),
+                  ),
+                ],
               ),
-              const Icon(Icons.chevron_right_rounded, size: 20, color: Color(0xFF9CA3AF)),
-            ]),
+            ),
           ),
         ),
       );

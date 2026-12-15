@@ -236,7 +236,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       // ── Espace fournisseur (coque avec barre du bas) ──
       GoRoute(path: '/supplier', builder: (_, __) => const SupplierShell(index: 0, child: SupplierDashboardScreen())),
-      GoRoute(path: '/supplier/orders', builder: (_, __) => const SupplierShell(index: 1, child: SupplierOrdersScreen())),
+      GoRoute(path: '/supplier/orders', builder: (_, s) => SupplierShell(index: 1, child: SupplierOrdersScreen(initialTab: s.uri.queryParameters['tab']))),
       // Détail d'une commande (client, livraison, articles) + Accepter / Refuser
       GoRoute(
         path: '/supplier/orders/:id',

@@ -947,11 +947,12 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
           if (_errors.isNotEmpty) _errorBanner(),
           _mediaSection(),
           _generalSection(),
-          _priceSection(),
-          _variantsSection(),
-          _customizationSection(),
           _stockSection(),
+          _priceSection(),
           _shippingSection(),
+          _variantsSection(),
+          _specsSection(),
+          _customizationSection(),
         ],
       );
     }
@@ -1601,25 +1602,6 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
         _field('Référence', _reference, 'Ex : TS-180-BLK', helper: 'Code produit / fabricant (optionnel)'),
         _field('Description', _description, 'Matière, finitions, taille du lot…', maxLines: 5),
 
-        // Caractéristiques
-        _label('Caractéristiques'),
-        for (final r in _specs)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Expanded(child: _input(r.key, 'Matière', dense: true)),
-                const SizedBox(width: 8),
-                Expanded(child: _input(r.val, '100% coton', dense: true)),
-                const SizedBox(width: 8),
-                _delBtn(() => setState(() {
-                      _specs.remove(r);
-                      r.dispose();
-                    })),
-              ],
-            ),
-          ),
-        _addBtn('Ajouter une caractéristique', () => setState(() => _specs.add(_SpecRow()))),
       ],
     );
   }
@@ -1797,6 +1779,32 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     );
   }
 
+  // FORM_PRODUIT_V105
+  // ═══════ Section : caractéristiques (comme le web) ═══════
+  Widget _specsSection() => _section(
+        icon: Icons.list_alt_rounded,
+        title: 'Caractéristiques',
+        children: [
+          for (final r in _specs)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(child: _input(r.key, 'Matière', dense: true)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _input(r.val, '100% coton', dense: true)),
+                  const SizedBox(width: 8),
+                  _delBtn(() => setState(() {
+                        _specs.remove(r);
+                        r.dispose();
+                      })),
+                ],
+              ),
+            ),
+          _addBtn('Ajouter une caractéristique', () => setState(() => _specs.add(_SpecRow()))),
+        ],
+      );
+
   // ═══════ Section : prix ═══════
   Widget _priceSection() {
     final first = _tiers.isNotEmpty ? _tiers.first.min.text.trim() : '';
@@ -1804,7 +1812,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     return _section(
       key: _keys['price_tiers'],
       icon: Icons.sell_outlined,
-      title: 'Prix par tranche',
+      title: 'Prix de gros',
       trailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(999)),
