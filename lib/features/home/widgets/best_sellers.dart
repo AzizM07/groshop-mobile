@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
 import '../../../data/api/products_api.dart';
 import '../../../data/models/product.dart';
+import '../../../widgets/product_card.dart'; // TREND_CARDS_APP_V114
 
 // ═══════════════ Réglages rapides ═══════════════
 
@@ -18,7 +19,7 @@ const _maxItems = 12;
 
 /// Combien de cartes tiennent sur la largeur de l'écran (2.2 = deux cartes
 /// entières + le début de la 3e, pour montrer qu'on peut faire défiler).
-const _cardsPerScreen = 3.3;
+const _cardsPerScreen = 2.3;
 
 const _gap = 12.0;
 const _sidePad = 16.0;
@@ -68,7 +69,7 @@ class BestSellers extends ConsumerWidget {
     final list = items.take(_maxItems).toList();
 
     final screenW = MediaQuery.sizeOf(context).width;
-    final cardW = ((screenW - _sidePad - _gap * 2) / _cardsPerScreen).clamp(100.0, 220.0).toDouble();
+    final cardW = ((screenW - _sidePad - _gap * 2) / _cardsPerScreen).clamp(160.0, 220.0).toDouble(); // >= 160 : la ligne d'étoiles de la carte ne déborde jamais
     // Aucune hauteur fixe : la ligne prend la hauteur de ses cartes (photo + textes),
     // quelle que soit la taille de police du téléphone → jamais de débordement.
 
@@ -111,7 +112,7 @@ class BestSellers extends ConsumerWidget {
               children: [
                 for (var i = 0; i < list.length; i++) ...[
                   if (i > 0) const SizedBox(width: _gap),
-                  BestSellerCard(product: list[i], width: cardW),
+                  SizedBox(width: cardW, child: ProductCard(product: list[i])),
                 ],
               ],
             ),
