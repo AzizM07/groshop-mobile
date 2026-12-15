@@ -47,6 +47,7 @@ import '../features/orders/submit_review_screen.dart';
 import '../features/auth/pending_screen.dart';
 import '../features/supplier/supplier_plan_screen.dart';
 import '../features/supplier/supplier_verification_screen.dart';
+import '../features/supplier/supplier_badge_screen.dart'; // BADGE_APP_V113
 import '../features/supplier/supplier_ads_screen.dart';
 import '../features/supplier/supplier_ads_create_screen.dart';
 import '../features/trending/trending_screen.dart';
@@ -262,6 +263,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/supplier/plan', builder: (_, __) => const SupplierPlanScreen()),
       GoRoute(path: '/supplier/verification', builder: (_, __) => const SupplierVerificationScreen()),
+      GoRoute(path: '/supplier/badge', builder: (_, __) => const SupplierBadgeScreen()),
       GoRoute(path: '/supplier/ads', builder: (_, __) => const SupplierAdsScreen()),
       GoRoute(path: '/supplier/ads/new', builder: (_, __) => const SupplierAdsCreateScreen()),
     ],

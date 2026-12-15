@@ -150,6 +150,8 @@ class SupplierSettingsScreen extends ConsumerWidget {
                     onTap: () => context.push('/supplier/access')),
                 _RowData(Icons.insights_rounded, _blue, _blueSoft, 'Statistiques', '',
                     onTap: () => context.push('/supplier/stats')),
+                _RowData(Icons.workspace_premium_rounded, _orange, _orangeSoft, 'Badge Vérifié', '99 DT / an',
+                    onTap: () => context.push('/supplier/badge')),
                 _RowData(Icons.campaign_outlined, _pink, _pinkSoft, 'Publicités', '',
                     onTap: () => context.push('/supplier/ads')),
                 _RowData(
