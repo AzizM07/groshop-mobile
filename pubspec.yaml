@@ -20,7 +20,7 @@ dependencies:
   google_fonts: ^8.2.1
   cached_network_image: ^3.4.1
   url_launcher: ^6.3.2
-  share_plus: ^10.1.4
+  share_plus: ^13.3.1
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9
   unity_levelplay_mediation: ^9.5.0

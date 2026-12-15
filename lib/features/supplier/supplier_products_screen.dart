@@ -107,10 +107,10 @@ class _SupplierProductsScreenState extends ConsumerState<SupplierProductsScreen>
         final day = DateTime.now().toIso8601String().substring(0, 10);
         final file = '${dir.path}/produits-groshop-$day.xlsx';
         await Dio().download(url, file, options: Options(receiveTimeout: const Duration(seconds: 120)));
-        await Share.shareXFiles(
-          [XFile(file, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
+        await SharePlus.instance.share(ShareParams(
+          files: [XFile(file, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
           text: 'Catalogue GROSHOP',
-        );
+        ));
       } catch (_) {
         // secours : l'ancien comportement (navigateur du téléphone)
         final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
