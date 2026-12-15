@@ -818,10 +818,10 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
               child: Row(children: [
                 _glassCircle(Icons.chevron_left_rounded, 26,
                     () => context.canPop() ? context.pop() : context.go('/')),
+                const Spacer(),
+                _glassCircle(Icons.search_rounded, 21, () => context.push('/recherche')),
                 const SizedBox(width: 8),
-                Expanded(child: _searchPill(context)),
-                const SizedBox(width: 8),
-                _cartGlass(context),
+                _glassCircle(Icons.share_outlined, 20, _share),
               ]),
             ),
           ),
@@ -863,8 +863,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                   ),
                 ),
                 const SizedBox(width: 10),
-                _glassCircle(Icons.share_outlined, 20, _share),
-                const SizedBox(width: 8),
                 _glassCircle(
                   _wishlisted ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                   21,
@@ -1012,20 +1010,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
           ]),
         ),
       );
-
-  /// Panier sur la photo (version ronde blanche).
-  Widget _cartGlass(BuildContext context) => Consumer(builder: (ctx, ref, _) {
-        final n = ref.watch(cartProvider).count;
-        return Container(
-          width: 44, height: 44,
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.92),
-            shape: BoxShape.circle,
-            boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 4, offset: Offset(0, 1))],
-          ),
-          child: _cartIcon(ctx, n),
-        );
-      });
 
   /// Recherche par image : galerie ou appareil photo, puis /visual-search.
   Future<void> _pickImageSearch() async {
