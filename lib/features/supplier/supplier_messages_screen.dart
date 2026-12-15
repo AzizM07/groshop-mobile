@@ -1,19 +1,40 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
 import '../../data/models/messaging_models.dart';
 import '../../state/conversation_provider.dart';
 import '../../state/auth_provider.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
-const _orange = Color(0xFFFF5E20);
-const _orangeTint = Color(0x1AFF5E20);
-const _ring = Color(0x4DFF5E20);
+// Palette unifiée (identique au dashboard et au web)
+const _orange = Color(0xFFFF8A00);
+const _orangeSoft = Color(0xFFFFEEDB);
+const _orangeDeep = Color(0xFFB35400);
+const _bubbleMine = Color(0xFFFFD9A8);
 const _seenBlue = Color(0xFF34B7F1);
-const _ink = Color(0xFF0F1419);
-const _mute = Color(0xFF6B7280);
-const _faint = Color(0xFF9AA3AE);
+const _ink = Color(0xFF1E1E2D);
+const _mute = Color(0xFF6B6B7B);
+const _faint = Color(0xFFB5B5C3);
+const _tile = Color(0xFFF4F4F6);
+const _bg = Color(0xFFFAFAFB);
+const _green = Color(0xFF1FB57A);
+const _shadow = <BoxShadow>[
+  BoxShadow(color: Color(0x121B1B3A), blurRadius: 24, offset: Offset(0, 8)),
+];
+const _tints = <List<Color>>[
+  [Color(0xFFFFEEDB), Color(0xFFB35400)],
+  [Color(0xFFE8EEFF), Color(0xFF2F55D4)],
+  [Color(0xFFE2F8EE), Color(0xFF0B7A4F)],
+  [Color(0xFFF0EAFF), Color(0xFF6D3FD0)],
+  [Color(0xFFFFE8EA), Color(0xFFB4233C)],
+];
+List<Color> _tintFor(String name) {
+  var h = 0;
+  for (final r in name.runes) { h = (h * 31 + r) % 997; }
+  return _tints[h % _tints.length];
+}
 
 String _fmtTime(DateTime? d) {
   if (d == null) return '';
@@ -72,59 +93,42 @@ class _SupplierMessagesScreenState extends ConsumerState<SupplierMessagesScreen>
         ),
         const SizedBox(height: 14),
 
-        // Recherche
+        // Recherche (pilule)
         Container(
-          decoration: BoxDecoration(
-              color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFEFECE4))),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          height: 44,
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999), boxShadow: _shadow),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
-            const Icon(Icons.search, size: 16, color: _faint),
+            const Icon(Icons.search, size: 18, color: _mute),
             const SizedBox(width: 8),
             Expanded(
               child: TextField(
                 controller: _searchCtrl,
                 onChanged: (v) => setState(() => _search = v),
-                style: AppTheme.body(size: 13, color: _ink),
+                style: AppTheme.body(size: 14, color: _ink),
                 decoration: InputDecoration(
                   isDense: true, border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   hintText: tr('Client, ville, produit…'),
-                  hintStyle: AppTheme.body(size: 13, color: _faint),
+                  hintStyle: AppTheme.body(size: 14, color: _faint),
                 ),
               ),
             ),
             if (_search.isNotEmpty)
               GestureDetector(
                 onTap: () { _searchCtrl.clear(); setState(() => _search = ''); },
-                child: const Icon(Icons.close, size: 16, color: _faint),
+                child: const Icon(Icons.close, size: 18, color: _faint),
               ),
           ]),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
-        // Filtres
-        Row(children: [
-          for (final f in const [('all', 'Tous'), ('unread', 'Non lus')])
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 6),
-              child: GestureDetector(
-                onTap: () => setState(() => _filter = f.$1),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: _filter == f.$1 ? _orangeTint : Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: _filter == f.$1 ? null : Border.all(color: const Color(0xFFEFECE4)),
-                  ),
-                  child: Text(f.$2,
-                      style: AppTheme.body(size: 11.5,
-                          weight: _filter == f.$1 ? FontWeight.w700 : FontWeight.w500,
-                          color: _filter == f.$1 ? _orange : _faint)),
-                ),
-              ),
-            ),
-        ]),
-        const SizedBox(height: 12),
+        // Onglets soulignés (Tous / Non lus) avec compteurs
+        convs.maybeWhen(
+          data: (list) => _tabs(list.length, list.where((c) => c.unreadCount > 0).length),
+          orElse: () => _tabs(0, 0),
+        ),
+        const SizedBox(height: 8),
 
         convs.when(
           loading: () => const Padding(padding: EdgeInsets.symmetric(vertical: 48),
@@ -146,68 +150,97 @@ class _SupplierMessagesScreenState extends ConsumerState<SupplierMessagesScreen>
               return Padding(padding: const EdgeInsets.symmetric(vertical: 48),
                   child: Center(child: Text('Aucune conversation', style: AppTheme.body(size: 13, color: _faint))));
             }
-            return Container(
-              decoration: BoxDecoration(
-                  color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFEFECE4))),
-              clipBehavior: Clip.antiAlias,
-              child: Column(children: [
-                for (var i = 0; i < filtered.length; i++) _row(filtered[i], i > 0),
-              ]),
-            );
+            return Column(children: [for (final c in filtered) _row(c)]);
           },
         ),
       ],
     );
   }
 
-  Widget _row(Conversation c, bool border) {
+  Widget _tabs(int all, int unread) {
+    Widget tab(String key, String label, int n) {
+      final on = _filter == key;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _filter = key),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const SizedBox(height: 10),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(label, style: AppTheme.body(size: 13.5, weight: on ? FontWeight.w800 : FontWeight.w500, color: on ? _orangeDeep : _mute)),
+              const SizedBox(width: 4),
+              Text.raw('$n', style: AppTheme.body(size: 11, weight: FontWeight.w800, color: on ? _orangeDeep : _mute)),
+            ]),
+            const SizedBox(height: 8),
+            Container(width: label.length * 8.0 + 14, height: 3,
+                decoration: BoxDecoration(color: on ? _orange : Colors.transparent, borderRadius: BorderRadius.circular(3))),
+          ]),
+        ),
+      );
+    }
+    return Container(
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFE9E9EF)))),
+      child: Row(children: [
+        tab('all', 'Tous', all),
+        const SizedBox(width: 22),
+        tab('unread', 'Non lus', unread),
+      ]),
+    );
+  }
+
+  Widget _row(Conversation c) {
     final name = c.buyer?.fullName ?? c.buyerName;
     final unread = c.unreadCount > 0;
     final preview = c.lastMessage ?? 'Démarrer la conversation';
     return InkWell(
+      borderRadius: BorderRadius.circular(18),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => _ChatView(conversationId: c.id)),
       ),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-        decoration: BoxDecoration(
-          color: unread ? _orangeTint : Colors.white,
-          border: Border(
-            top: border ? const BorderSide(color: Color(0xFFF5F3EE)) : BorderSide.none,
-            left: BorderSide(color: unread ? _orange : Colors.transparent, width: 3),
-          ),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         child: Row(children: [
-          _Avatar(name: name, avatarUrl: c.buyer?.avatarUrl, size: 42, online: c.buyer?.isOnline ?? false),
-          const SizedBox(width: 11),
+          _Avatar(name: name, avatarUrl: c.buyer?.avatarUrl, size: 48, online: c.buyer?.isOnline ?? false),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
                   Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: AppTheme.body(size: 13, weight: unread ? FontWeight.w700 : FontWeight.w600, color: _ink))),
+                      style: AppTheme.body(size: 14.5, weight: unread ? FontWeight.w800 : FontWeight.w700, color: _ink))),
+                  const SizedBox(width: 8),
                   Text(_fmtTime(c.lastMsgAt),
-                      style: AppTheme.body(size: 10, weight: unread ? FontWeight.w700 : FontWeight.w500,
-                          color: unread ? _orange : _faint)),
+                      style: AppTheme.body(size: 11.5, color: unread ? _orangeDeep : _mute)),
                 ]),
                 const SizedBox(height: 3),
                 Row(children: [
                   Expanded(
-                    child: Text('${c.productName != null ? '${c.productName} · ' : ''}$preview',
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 11.5, color: unread ? _ink : _faint)),
+                    child: Row(children: [
+                      if (c.productName != null)
+                        Flexible(
+                          flex: 2,
+                          child: Text.raw('${c.productName} · ', maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: _orangeDeep)),
+                        ),
+                      Expanded(
+                        flex: 3,
+                        child: Text.raw(preview, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: AppTheme.body(size: 12.5, color: _mute)),
+                      ),
+                    ]),
                   ),
                   if (unread)
                     Container(
-                      margin: const EdgeInsetsDirectional.only(start: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      constraints: const BoxConstraints(minWidth: 18),
-                      height: 18,
-                      decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(999)),
+                      margin: const EdgeInsetsDirectional.only(start: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      constraints: const BoxConstraints(minWidth: 20),
+                      height: 20,
+                      decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(10)),
                       alignment: Alignment.center,
                       child: Text('${c.unreadCount}',
-                          style: AppTheme.body(size: 9.5, weight: FontWeight.w700, color: Colors.white)),
+                          style: AppTheme.body(size: 11, weight: FontWeight.w800, color: _ink)),
                     ),
                 ]),
               ],
@@ -265,41 +298,78 @@ class _ChatViewState extends ConsumerState<_ChatView> {
     final city = st.detail?.buyer?.city;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _bg,
       body: SafeArea(
         child: Column(children: [
           // En-tête
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFF0EDE5)))),
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(children: [
-              IconButton(icon: const Icon(Icons.arrow_back, color: _ink),
-                  onPressed: () => Navigator.of(context).pop()),
-              _Avatar(name: name, avatarUrl: st.detail?.buyer?.avatarUrl, size: 36, online: online),
-              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: () => Navigator.of(context).pop(),
+                child: Container(
+                  width: 44, height: 44,
+                  decoration: const BoxDecoration(color: _tile, shape: BoxShape.circle),
+                  child: const Icon(Icons.arrow_back, size: 20, color: _ink),
+                ),
+              ),
+              const SizedBox(width: 12),
+              _Avatar(name: name, avatarUrl: st.detail?.buyer?.avatarUrl, size: 44, online: false),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _ink)),
-                    Text('${online ? 'En ligne' : 'Hors ligne'}${city != null ? ' · $city' : ''}',
-                        style: AppTheme.body(size: 10.5, color: online ? const Color(0xFF059669) : _faint)),
+                    Text.raw(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: AppTheme.body(size: 15.5, weight: FontWeight.w800, color: _ink)),
+                    const SizedBox(height: 2),
+                    Row(children: [
+                      Container(width: 8, height: 8,
+                          decoration: BoxDecoration(color: online ? _green : _faint, shape: BoxShape.circle)),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text.raw('${online ? 'En ligne' : 'Hors ligne'}${city != null ? ' · $city' : ''}',
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: AppTheme.body(size: 12, color: _mute)),
+                      ),
+                    ]),
                   ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => context.go('/supplier/orders'),
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(999)),
+                  alignment: Alignment.center,
+                  child: Text('Commandes',
+                      style: AppTheme.body(size: 12.5, weight: FontWeight.w800, color: const Color(0xFF8A4300))),
                 ),
               ),
             ]),
           ),
+          Container(height: 1, color: const Color(0xFFECECF2)),
 
           if (st.detail?.productName != null)
             Container(
-              width: double.infinity, color: _orangeTint,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: _shadow),
               child: Row(children: [
-                const Icon(Icons.inventory_2_outlined, size: 13, color: _orange),
-                const SizedBox(width: 7),
-                Flexible(child: Text(st.detail!.productName!, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: AppTheme.body(size: 11.5, weight: FontWeight.w600, color: _orange))),
+                Container(
+                  width: 40, height: 40,
+                  decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(12)),
+                  child: const Icon(Icons.inventory_2_outlined, size: 20, color: _mute),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text.raw(st.detail!.productName!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink))),
+                const SizedBox(width: 8),
+                Text('Produit concerné',
+                    style: AppTheme.body(size: 11.5, weight: FontWeight.w700, color: _orangeDeep)),
               ]),
             ),
 
@@ -313,40 +383,47 @@ class _ChatViewState extends ConsumerState<_ChatView> {
                         controller: _scroll,
                         padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
                         itemCount: st.messages.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 9),
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
                         itemBuilder: (_, i) => _bubble(st.messages[i], st.messages[i].senderId == '$myId', name, st.detail?.buyer?.avatarUrl),
                       ),
           ),
 
           // Saisie
           Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFFF0EDE5)))),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Color(0xFFECECF2)))),
             child: Row(children: [
               Expanded(
                 child: Container(
-                  decoration: BoxDecoration(color: const Color(0xFFF4F4F2), borderRadius: BorderRadius.circular(999)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  height: 46,
+                  decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(999)),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
                   child: TextField(
                     controller: _input,
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => _send(),
-                    style: AppTheme.body(size: 13.5, color: _ink),
+                    style: AppTheme.body(size: 14, color: _ink),
                     decoration: InputDecoration(
                       isDense: true, border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 13),
                       hintText: tr('Écrivez votre message…'),
-                      hintStyle: AppTheme.body(size: 13.5, color: _faint),
+                      hintStyle: AppTheme.body(size: 14, color: _faint),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 10),
               GestureDetector(
                 onTap: _sending ? null : _send,
-                child: Container(width: 40, height: 40,
-                  decoration: BoxDecoration(color: _sending ? const Color(0xFFEAE7DF) : _orange, shape: BoxShape.circle),
-                  child: const Icon(Icons.send, size: 16, color: Colors.white)),
+                child: Container(
+                  width: 46, height: 46,
+                  decoration: BoxDecoration(
+                    color: _sending ? const Color(0xFFEAE7DF) : _orange,
+                    shape: BoxShape.circle,
+                    boxShadow: _sending ? null : const [BoxShadow(color: Color(0x59FF8A00), blurRadius: 20, offset: Offset(0, 8))],
+                  ),
+                  child: const Icon(Icons.send, size: 20, color: _ink),
+                ),
               ),
             ]),
           ),
@@ -357,27 +434,27 @@ class _ChatViewState extends ConsumerState<_ChatView> {
 
   Widget _bubble(ChatMessage m, bool mine, String buyerName, String? avatar) {
     final bubble = Container(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.72),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: mine ? _orange : const Color(0xFFF7F7F5),
-        border: mine ? null : Border.all(color: const Color(0xFFEAE7DF)),
+        color: mine ? _bubbleMine : Colors.white,
+        boxShadow: mine ? null : const [BoxShadow(color: Color(0x0F1B1B3A), blurRadius: 24, offset: Offset(0, 8))],
         borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(15), topRight: const Radius.circular(15),
-          bottomLeft: Radius.circular(mine ? 15 : 4), bottomRight: Radius.circular(mine ? 4 : 15),
+          topLeft: const Radius.circular(18), topRight: const Radius.circular(18),
+          bottomLeft: Radius.circular(mine ? 18 : 6), bottomRight: Radius.circular(mine ? 6 : 18),
         ),
       ),
       child: Text.raw(m.isText ? m.content : (m.content.isNotEmpty ? m.content : tr('📋 Devis')),
-          style: AppTheme.body(size: 13.5, color: mine ? Colors.white : _ink).copyWith(height: 1.4)),
+          style: AppTheme.body(size: 14, color: _ink).copyWith(height: 1.4)),
     );
 
     final meta = Padding(
       padding: EdgeInsetsDirectional.only(top: 3, start: mine ? 0 : 4, end: mine ? 2 : 0),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(_fmtTime(m.createdAt), style: AppTheme.body(size: 9.5, color: _faint)),
+        Text(_fmtTime(m.createdAt), style: AppTheme.body(size: 11, color: _mute)),
         if (mine) ...[
           const SizedBox(width: 3),
-          Icon(m.isRead ? Icons.done_all : Icons.done, size: 13, color: m.isRead ? _seenBlue : _faint),
+          Icon(m.isRead ? Icons.done_all : Icons.done, size: 14, color: m.isRead ? _seenBlue : _faint),
         ],
       ]),
     );
@@ -388,8 +465,8 @@ class _ChatViewState extends ConsumerState<_ChatView> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        _Avatar(name: buyerName, avatarUrl: avatar, size: 26, online: false),
-        const SizedBox(width: 7),
+        _Avatar(name: buyerName, avatarUrl: avatar, size: 28, online: false),
+        const SizedBox(width: 8),
         Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [bubble, meta])),
       ],
     );
@@ -416,17 +493,20 @@ class _Avatar extends StatelessWidget {
       Positioned(
         right: 0, bottom: 0,
         child: Container(width: size * 0.26, height: size * 0.26,
-            decoration: BoxDecoration(color: const Color(0xFF22C55E), shape: BoxShape.circle,
+            decoration: BoxDecoration(color: _green, shape: BoxShape.circle,
                 border: Border.all(color: Colors.white, width: 2))),
       ),
     ]);
   }
 
-  Widget _fallback() => Container(
-        width: size, height: size,
-        decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: _ring, width: 1.5)),
-        alignment: Alignment.center,
-        child: Text(_initials(name),
-            style: AppTheme.body(size: size * 0.34, weight: FontWeight.w700, color: _orange)),
-      );
+  Widget _fallback() {
+    final t = _tintFor(name);
+    return Container(
+      width: size, height: size,
+      decoration: BoxDecoration(color: t[0], shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Text.raw(_initials(name),
+          style: AppTheme.body(size: size * 0.32, weight: FontWeight.w800, color: t[1])),
+    );
+  }
 }
