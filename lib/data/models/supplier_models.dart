@@ -277,6 +277,8 @@ class MyProduct {
   final int ratingCount;
   final String? categoryName;
   final String? primaryImage;
+  /// Vues totales du produit (back v96) — null si le serveur ne le renvoie pas.
+  final int? viewCount;
   /// Disponibilité réelle (case « En stock » du produit) — c'est elle que le site affiche.
   /// stock_qty n'est pas tenu à jour par les fournisseurs (souvent 0).
   final bool inStock;
@@ -293,6 +295,7 @@ class MyProduct {
     this.ratingCount = 0,
     this.categoryName,
     this.primaryImage,
+    this.viewCount,
   });
 
   factory MyProduct.fromJson(Map m) => MyProduct(
@@ -306,6 +309,7 @@ class MyProduct {
         ratingCount: _i(m['rating_count']),
         categoryName: m['category_name']?.toString(),
         primaryImage: m['primary_image']?.toString(),
+        viewCount: (m['view_count'] is num) ? (m['view_count'] as num).toInt() : null,
         inStock: (m['in_stock'] is bool) ? m['in_stock'] as bool : _i(m['stock_qty']) > 0,
       );
 
@@ -320,6 +324,7 @@ class MyProduct {
         ratingCount: ratingCount,
         categoryName: categoryName,
         primaryImage: primaryImage,
+        viewCount: viewCount,
         inStock: inStock ?? this.inStock,
       );
 }
@@ -412,10 +417,13 @@ class ActiveUsers {
   final DauWauMau uniqueVisitors;
   final DauWauMau authenticatedUsers;
   final num stickinessRatio;
+  /// Sessions uniques des 5 dernières minutes (back v96) — null si le serveur ne le renvoie pas.
+  final int? onlineNow;
   const ActiveUsers({
     this.uniqueVisitors = const DauWauMau(),
     this.authenticatedUsers = const DauWauMau(),
     this.stickinessRatio = 0,
+    this.onlineNow,
   });
   factory ActiveUsers.fromJson(Map m) => ActiveUsers(
         uniqueVisitors: (m['unique_visitors'] is Map)
@@ -423,6 +431,7 @@ class ActiveUsers {
         authenticatedUsers: (m['authenticated_users'] is Map)
             ? DauWauMau.fromJson(m['authenticated_users'] as Map) : const DauWauMau(),
         stickinessRatio: (m['stickiness_ratio'] is num) ? m['stickiness_ratio'] as num : _d(m['stickiness_ratio']),
+        onlineNow: (m['online_now'] is num) ? (m['online_now'] as num).toInt() : null,
       );
 }
 

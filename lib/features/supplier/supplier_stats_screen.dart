@@ -1,3 +1,4 @@
+// STATS_APP_V111
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -33,6 +34,10 @@ const _mute = Color(0xFF8A8A99);
 const _faint = Color(0xFFB5B5C3);
 const _tile = Color(0xFFF4F4F6);
 const _grid = Color(0xFFE9E9EF);
+const _greenInk = Color(0xFF0B7A4F);
+const _blueInk = Color(0xFF2F55D4);
+const _violetInk = Color(0xFF6D3FD0);
+const _pinkInk = Color(0xFFB4233C);
 
 const _shadow = <BoxShadow>[
   BoxShadow(color: Color(0x0F1B1B3A), blurRadius: 24, offset: Offset(0, 8)),
@@ -228,13 +233,17 @@ class _SupplierStatsScreenState extends ConsumerState<SupplierStatsScreen> {
             const SizedBox(height: 16),
             _FunnelCard(stats: stats, loading: statsLoading),
             const SizedBox(height: 16),
+            _TopProductsCard(
+              products: prodsAsync.valueOrNull ?? const [],
+              ranked: stats?.productViewsRanked ?? const [],
+              loading: first(prodsAsync),
+            ),
+            const SizedBox(height: 16),
             _CategoriesCard(paid: paid, loading: ordersLoading),
             const SizedBox(height: 16),
             _ChannelsCard(stats: stats, loading: statsLoading),
             const SizedBox(height: 16),
             _StatusCard(orders: orders, loading: ordersLoading),
-            const SizedBox(height: 16),
-            _TopProductsCard(products: prodsAsync.valueOrNull ?? const [], loading: first(prodsAsync)),
           ],
         ),
       );
@@ -458,17 +467,17 @@ class _KpiGrid extends StatelessWidget {
             value: _fmt(sum(paid)),
             unit: 'TND',
             icon: Icons.payments_outlined,
-            fg: _orange,
-            bg: _orangeSoft,
+            fg: _green,
+            bg: _greenSoft,
             footer: _trendPill(_pctChange(sum(curM), sum(prvM))),
             loading: loading,
           ),
           _KpiTile(
-            label: 'Commandes',
+            label: 'Commandes totales',
             value: _fmt(orders.length),
             icon: Icons.shopping_cart_outlined,
-            fg: _blue,
-            bg: _blueSoft,
+            fg: _orange,
+            bg: _orangeSoft,
             footer: _trendPill(_pctChange(curM.length, prvM.length)),
             loading: loading,
           ),
@@ -476,11 +485,11 @@ class _KpiGrid extends StatelessWidget {
         const SizedBox(height: 12),
         row(
           _KpiTile(
-            label: 'Visiteurs',
+            label: 'Visiteurs (ce mois)',
             value: s == null ? '—' : _fmt(s.viewsMonth),
             icon: Icons.people_outline_rounded,
-            fg: _violet,
-            bg: _violetSoft,
+            fg: _blue,
+            bg: _blueSoft,
             footer: Text(s == null ? 'ce mois' : '${_fmt(s.uniqueVisitors)} uniques',
                 style: AppTheme.body(size: 11, color: _mute)),
             loading: loading && s == null,
@@ -489,8 +498,8 @@ class _KpiGrid extends StatelessWidget {
             label: 'Conversion',
             value: s == null ? '—' : '${s.conversionRate}%',
             icon: Icons.track_changes_rounded,
-            fg: _green,
-            bg: _greenSoft,
+            fg: _violet,
+            bg: _violetSoft,
             footer: Text('visites → commandes', style: AppTheme.body(size: 11, color: _mute)),
             loading: loading && s == null,
           ),
@@ -816,32 +825,40 @@ class _ActiveUsersCard extends StatefulWidget {
 
 class _ActiveUsersCardState extends State<_ActiveUsersCard> {
   String _mode = 'visitors';
+  String _win = 'wau';
 
   @override
   Widget build(BuildContext context) {
     final a = widget.active;
     final src = a == null ? const DauWauMau() : (_mode == 'visitors' ? a.uniqueVisitors : a.authenticatedUsers);
-    final rows = [
-      ('dau', "Aujourd'hui", '24 dernières heures', Icons.bolt_rounded, src.dau),
-      ('wau', 'Cette semaine', '7 derniers jours', Icons.calendar_view_week_rounded, src.wau),
-      ('mau', 'Ce mois', '30 derniers jours', Icons.calendar_month_rounded, src.mau),
-    ];
-    final maxV = [src.dau, src.wau, src.mau, 1].reduce(math.max);
+    final val = switch (_win) { 'dau' => src.dau, 'mau' => src.mau, _ => src.wau };
+    final winSub = switch (_win) { 'dau' => '24 dernières heures', 'mau' => '30 derniers jours', _ => '7 derniers jours' };
     final stick = a?.stickinessRatio ?? 0;
     final good = stick >= 20;
+    final online = a?.onlineNow;
+    const wins = [('dau', '24 h'), ('wau', '7 jours'), ('mau', '30 jours')];
 
     return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _head(
-            'Utilisateurs actifs',
-            sub: 'Fenêtres glissantes',
-            right: _Toggle<String>(
-              value: _mode,
-              options: const [('visitors', 'Visiteurs'), ('users', 'Connectés')],
-              onChange: (v) => setState(() => _mode = v),
-            ),
+            'Visiteurs actifs',
+            sub: 'Choisissez la période',
+            right: online == null
+                ? null
+                : Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(999)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _dot(_green, 8),
+                        const SizedBox(width: 6),
+                        Text('$online en ligne', style: AppTheme.body(size: 12, weight: FontWeight.w800, color: _greenInk)),
+                      ],
+                    ),
+                  ),
           ),
           const SizedBox(height: 14),
           if (widget.loading)
@@ -849,80 +866,113 @@ class _ActiveUsersCardState extends State<_ActiveUsersCard> {
           else if (a == null)
             _empty(Icons.people_outline_rounded, 'Suivi non disponible.')
           else ...[
-            for (final r in rows)
-              Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: r.$1 == 'dau' ? _orangeSoft : _tile,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 28,
-                          height: 28,
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(999)),
+              child: Row(
+                children: [
+                  for (final w in wins)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _win = w.$1),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          height: 34,
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: r.$1 == 'dau' ? _orange : Colors.white,
-                            shape: BoxShape.circle,
+                            color: _win == w.$1 ? _orange : Colors.transparent,
+                            borderRadius: BorderRadius.circular(999),
                           ),
-                          child: Icon(r.$4, size: 15, color: r.$1 == 'dau' ? Colors.white : _mute),
+                          child: Text(w.$2,
+                              style: AppTheme.body(
+                                  size: 12.5, weight: FontWeight.w700, color: _win == w.$1 ? Colors.white : _mute)),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(r.$2, style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: _ink)),
-                              Text(r.$3, style: AppTheme.body(size: 10.5, color: _mute)),
-                            ],
-                          ),
-                        ),
-                        Text(_fmt(r.$5),
-                            style: AppTheme.body(
-                                size: 18, weight: FontWeight.w800, color: r.$1 == 'dau' ? _orange : _ink)),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: (r.$5 / maxV).clamp(0.0, 1.0),
-                        minHeight: 5,
-                        backgroundColor: Colors.white,
-                        valueColor: AlwaysStoppedAnimation(r.$1 == 'dau' ? _orange : _faint),
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(20)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Text('Fidélité (DAU/MAU)', style: AppTheme.body(size: 12, weight: FontWeight.w600, color: _ink)),
-                      Text(good ? 'Bon retour des visiteurs' : 'Peu de visiteurs récurrents',
-                          style: AppTheme.body(size: 11, color: _mute)),
+                      Text(_fmt(val), style: AppTheme.body(size: 40, weight: FontWeight.w800, color: _ink)),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(_mode == 'visitors' ? 'visiteurs actifs' : 'clients connectés',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _ink)),
+                            Text(winSub, style: AppTheme.body(size: 12, color: _mute)),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: good ? _greenSoft : _orangeSoft,
-                    borderRadius: BorderRadius.circular(999),
+                  const SizedBox(height: 12),
+                  _Toggle<String>(
+                    value: _mode,
+                    options: const [('visitors', 'Visiteurs'), ('users', 'Connectés')],
+                    onChange: (v) => setState(() => _mode = v),
                   ),
-                  child: Text('$stick%',
-                      style: AppTheme.body(size: 15, weight: FontWeight.w800, color: good ? _green : _orange)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (online != null) ...[
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(16)),
+                      child: Row(
+                        children: [
+                          _dot(_green, 9),
+                          const SizedBox(width: 8),
+                          Expanded(
+                              child: Text('Maintenant',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _ink))),
+                          Text('$online', style: AppTheme.body(size: 13, weight: FontWeight.w800, color: _ink)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(color: _violetSoft, borderRadius: BorderRadius.circular(16)),
+                    child: Row(
+                      children: [
+                        Expanded(
+                            child: Text('Fidélité',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _ink))),
+                        Text('$stick%', style: AppTheme.body(size: 13, weight: FontWeight.w800, color: _ink)),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Text(good ? 'Bon retour des visiteurs' : 'Peu de visiteurs récurrents',
+                style: AppTheme.body(size: 12, color: _mute)),
           ],
         ],
       ),
@@ -1664,8 +1714,9 @@ class _StatusCardState extends State<_StatusCard> {
 // ═══════ Top produits ═══════
 class _TopProductsCard extends StatefulWidget {
   final List<MyProduct> products;
+  final List<ProductViewRow> ranked;
   final bool loading;
-  const _TopProductsCard({required this.products, required this.loading});
+  const _TopProductsCard({required this.products, this.ranked = const [], required this.loading});
 
   @override
   State<_TopProductsCard> createState() => _TopProductsCardState();
@@ -1673,30 +1724,59 @@ class _TopProductsCard extends StatefulWidget {
 
 class _TopProductsCardState extends State<_TopProductsCard> {
   String _sort = 'sold';
+  String _q = '';
+
+  bool _out(MyProduct p) => !p.inStock;
 
   @override
   Widget build(BuildContext context) {
     num key(MyProduct p) => switch (_sort) {
-          'stock' => p.stockQty,
+          'views' => p.viewCount ?? 0,
           'price' => p.basePriceTnd,
           'rating' => p.ratingAvg,
           _ => p.soldCount,
         };
-    final rows = [...widget.products]..sort((a, b) => key(b).compareTo(key(a)));
+    final q = _q.trim().toLowerCase();
+    final rows = widget.products
+        .where((p) => q.isEmpty || '${p.name} ${p.categoryName ?? ''}'.toLowerCase().contains(q))
+        .toList()
+      ..sort((a, b) => key(b).compareTo(key(a)));
     final top = rows.take(8).toList();
 
     return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _head('Top produits',
-              sub: widget.loading ? null : '${widget.products.length} produit${widget.products.length > 1 ? 's' : ''}'),
+          _head('Meilleurs produits', sub: widget.loading ? null : 'Touchez un produit pour voir ses stats'),
+          const SizedBox(height: 12),
+          Container(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(999)),
+            child: Row(
+              children: [
+                const Icon(Icons.search_rounded, size: 18, color: _faint),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    onChanged: (v) => setState(() => _q = v),
+                    style: AppTheme.body(size: 13.5, color: _ink),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      isDense: true,
+                      hintText: 'Rechercher un produit…',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 12),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: _Toggle<String>(
               value: _sort,
-              options: const [('sold', 'Ventes'), ('stock', 'Stock'), ('price', 'Prix'), ('rating', 'Note')],
+              options: const [('views', 'Vues'), ('sold', 'Vendus'), ('price', 'Prix'), ('rating', 'Note')],
               onChange: (v) => setState(() => _sort = v),
             ),
           ),
@@ -1704,84 +1784,262 @@ class _TopProductsCardState extends State<_TopProductsCard> {
           if (widget.loading)
             _loader(160)
           else if (top.isEmpty)
-            _empty(Icons.inventory_2_outlined, 'Aucun produit.')
+            _empty(Icons.inventory_2_outlined, widget.products.isEmpty ? 'Aucun produit.' : 'Aucun produit ne correspond.')
           else
-            for (var i = 0; i < top.length; i++) _productRow(top[i], i, i == top.length - 1),
+            for (final p in top) _productCard(p),
         ],
       ),
     );
   }
 
-  Widget _productRow(MyProduct p, int rank, bool last) {
-    const ph = Icon(Icons.inventory_2_outlined, size: 20, color: _faint);
+  Widget _chip(String text, Color bg, Color fg) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+        child: Text(text, style: AppTheme.body(size: 11, weight: FontWeight.w700, color: fg)),
+      );
+
+  Widget _thumb(MyProduct p, double size) {
+    const ph = Icon(Icons.inventory_2_outlined, size: 22, color: _faint);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(border: last ? null : const Border(bottom: BorderSide(color: _tile))),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 22,
-            child: Text('${rank + 1}',
-                style: AppTheme.body(size: 12, weight: FontWeight.w800, color: rank < 3 ? _orange : _faint)),
-          ),
-          Container(
-            width: 48,
-            height: 48,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(14)),
-            child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                ? Image.network(p.primaryImage!,
-                    width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: ph))
-                : const Center(child: ph),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink)),
-                const SizedBox(height: 2),
-                Text(p.categoryName ?? '—',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 11, color: _mute)),
-                const SizedBox(height: 4),
-                Row(
+      width: size,
+      height: size,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(size / 4)),
+      child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
+          ? Image.network(p.primaryImage!,
+              width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: ph))
+          : const Center(child: ph),
+    );
+  }
+
+  Widget _productCard(MyProduct p) {
+    final out = _out(p);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openSheet(p),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: _bg, borderRadius: BorderRadius.circular(18)),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _thumb(p, 58),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.star_rounded, size: 13, color: _star),
-                    const SizedBox(width: 2),
-                    Text(p.ratingAvg.toStringAsFixed(1),
-                        style: AppTheme.body(size: 11, weight: FontWeight.w600, color: _ink)),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        p.stockQty > 0 ? '${_fmt(p.stockQty)} en stock' : 'Épuisé',
+                    Text(p.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(
-                            size: 11,
-                            weight: p.stockQty > 0 ? FontWeight.w400 : FontWeight.w700,
-                            color: p.stockQty > 0 ? _faint : _pink),
-                      ),
+                        style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _ink)),
+                    const SizedBox(height: 2),
+                    Text('${p.categoryName ?? '—'} · ${p.basePriceTnd.toStringAsFixed(3)} TND',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 11.5, color: _mute)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (p.viewCount != null) _chip('${_fmt(p.viewCount!)} vues', _blueSoft, _blueInk),
+                        _chip('${_fmt(p.soldCount)} vendus', _greenSoft, _greenInk),
+                        out
+                            ? _chip('Rupture', _pinkSoft, _pinkInk)
+                            : _chip(p.stockQty > 0 ? 'Stock ${_fmt(p.stockQty)}' : 'En stock', _tile, _ink),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(999)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.star_rounded, size: 13, color: _star),
+                              const SizedBox(width: 2),
+                              Text(p.ratingAvg.toStringAsFixed(1),
+                                  style: AppTheme.body(size: 11, weight: FontWeight.w700, color: _ink)),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(_fmt(p.soldCount), style: AppTheme.body(size: 15, weight: FontWeight.w800, color: _orange)),
-              Text('vendus', style: AppTheme.body(size: 10, color: _mute)),
-              const SizedBox(height: 2),
-              Text('${p.basePriceTnd.toStringAsFixed(3)} TND',
-                  style: AppTheme.body(size: 10.5, weight: FontWeight.w600, color: _ink)),
+              ),
             ],
           ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  void _openSheet(MyProduct p) {
+    ProductViewRow? row;
+    for (final r in widget.ranked) {
+      if (r.productId == p.id) {
+        row = r;
+        break;
+      }
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _ProductSheet(p: p, row: row, out: _out(p)),
+    );
+  }
+}
+
+class _ProductSheet extends StatelessWidget {
+  final MyProduct p;
+  final ProductViewRow? row;
+  final bool out;
+  const _ProductSheet({required this.p, required this.row, required this.out});
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final views = p.viewCount;
+    final conv = (views != null && views > 0) ? (p.soldCount / views) * 100 : null;
+    final tileW = (mq.size.width - 36 - 10) / 2;
+    final tiles = <(String, String, Color)>[
+      if (views != null) ('Vues', _fmt(views), _blueSoft),
+      if (row != null) ('Vues (7 jours)', _fmt(row!.views), _blueSoft),
+      if (row != null) ('Visiteurs uniques (7 j)', _fmt(row!.uniques), _violetSoft),
+      ('Vendus', _fmt(p.soldCount), _greenSoft),
+      ('Ventes estimées', '${_fmt(p.soldCount * p.basePriceTnd)} TND', _greenSoft),
+      ('Note', '★ ${p.ratingAvg.toStringAsFixed(1)}${p.ratingCount > 0 ? ' (${_fmt(p.ratingCount)})' : ''}', _orangeSoft),
+      ('Stock', out ? 'Rupture' : (p.stockQty > 0 ? _fmt(p.stockQty) : 'En stock'), out ? _pinkSoft : _tile),
+      if (conv != null) ('Conversion', '${conv.toStringAsFixed(1)}%', _violetSoft),
+      if (row != null && row!.avgSeconds > 0) ('Temps moyen', '${_fmt(row!.avgSeconds)} s', _tile),
+    ];
+
+    return Container(
+      constraints: BoxConstraints(maxHeight: mq.size.height * 0.88),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(18, 12, 18, 24 + mq.viewPadding.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(color: _grid, borderRadius: BorderRadius.circular(3)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Container(
+                  width: 60,
+                  height: 60,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(16)),
+                  child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
+                      ? Image.network(p.primaryImage!,
+                          width: 60,
+                          height: 60,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              const Center(child: Icon(Icons.inventory_2_outlined, size: 22, color: _faint)))
+                      : const Center(child: Icon(Icons.inventory_2_outlined, size: 22, color: _faint)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(p.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.body(size: 16, weight: FontWeight.w800, color: _ink)),
+                      const SizedBox(height: 2),
+                      Text('${p.categoryName ?? '—'} · ${p.basePriceTnd.toStringAsFixed(3)} TND',
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 12, color: _mute)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () => Navigator.of(context).pop(),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: const BoxDecoration(color: _tile, shape: BoxShape.circle),
+                    child: const Icon(Icons.close_rounded, size: 18, color: _ink),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final t in tiles)
+                  Container(
+                    width: tileW,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(color: t.$3, borderRadius: BorderRadius.circular(18)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t.$1,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.body(size: 11.5, weight: FontWeight.w700, color: _ink)),
+                        const SizedBox(height: 4),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(t.$2, style: AppTheme.body(size: 20, weight: FontWeight.w800, color: _ink)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            if (conv != null) ...[
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(child: Text('Vues → ventes', style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _ink))),
+                  Text('${conv.toStringAsFixed(1)}%', style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _ink)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(5),
+                child: LinearProgressIndicator(
+                  value: (conv / 100).clamp(0.0, 1.0),
+                  minHeight: 8,
+                  backgroundColor: _tile,
+                  valueColor: const AlwaysStoppedAnimation(_orange),
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            GestureDetector(
+              onTap: () {
+                final router = GoRouter.of(context);
+                Navigator.of(context).pop();
+                router.push('/supplier/products/${p.id}/edit');
+              },
+              child: Container(
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(999)),
+                child: Text('Modifier le produit', style: AppTheme.body(size: 14, weight: FontWeight.w800, color: Colors.white)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
