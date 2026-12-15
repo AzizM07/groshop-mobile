@@ -457,8 +457,8 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     );
   }
 
-  Widget _logoFallback(String name) => Center(child: Text(name.isNotEmpty ? name[0].toUpperCase() : '?',
-      style: AppTheme.body(size: 24, weight: FontWeight.w700, color: _orange)));
+  Widget _logoFallback(String name) =>
+      const Center(child: Icon(Icons.storefront_outlined, size: 30, color: _ink));
 
   /// 5 étoiles avec demi-étoile (même rendu que la page produit).
   Widget _stars(double v, double size) => Row(mainAxisSize: MainAxisSize.min,

@@ -221,11 +221,8 @@ class _Logo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = Container(
-      color: SavedColors.soft,
-      alignment: Alignment.center,
-      child: Text(s.name.isNotEmpty ? s.name.characters.first.toUpperCase() : '?',
-          style: AppTheme.body(size: 19, weight: FontWeight.w700, color: SavedColors.orange)),
+    final initial = const Center(
+      child: Icon(Icons.storefront_outlined, size: 28, color: SavedColors.ink),
     );
     return ClipOval(
       child: SizedBox(

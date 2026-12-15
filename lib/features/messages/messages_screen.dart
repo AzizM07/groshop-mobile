@@ -15,7 +15,6 @@ const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
 const _line = Color(0xFFE8EAED);
-const _soft = Color(0xFFFFF0E8);
 const _bg = Color(0xFFF4F5F7);
 
 class MessagesScreen extends ConsumerStatefulWidget {
@@ -160,12 +159,12 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
 
   Widget _avatar(String? logo, bool online) => Stack(clipBehavior: Clip.none, children: [
         Container(width: 48, height: 48,
-          decoration: const BoxDecoration(color: _soft, shape: BoxShape.circle),
+          decoration: const BoxDecoration(shape: BoxShape.circle),
           clipBehavior: Clip.antiAlias,
           child: (logo != null && logo.isNotEmpty)
               ? CachedNetworkImage(imageUrl: logo, fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => const Icon(Icons.storefront, size: 22, color: _orange))
-              : const Icon(Icons.storefront, size: 22, color: _orange)),
+                  errorWidget: (_, __, ___) => const Icon(Icons.storefront_outlined, size: 28, color: _ink))
+              : const Icon(Icons.storefront_outlined, size: 28, color: _ink)),
         if (online) Positioned(bottom: 1, right: 1, child: Container(width: 11, height: 11,
             decoration: BoxDecoration(color: const Color(0xFF0E9F6E), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)))),
       ]);

@@ -149,7 +149,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         shape: BoxShape.circle,
-        border: Border.all(color: _ringC, width: 1),
+        border: has ? Border.all(color: _ringC, width: 1) : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: has
@@ -158,9 +158,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               fit: BoxFit.contain,
               fadeInDuration: const Duration(milliseconds: 120),
               placeholder: (_, __) => const SizedBox.shrink(),
-              errorWidget: (_, __, ___) => Icon(Icons.storefront_outlined, size: size * 0.5, color: _faint),
+              errorWidget: (_, __, ___) => Icon(Icons.storefront_outlined, size: size * 0.55, color: _ink),
             )
-          : Icon(Icons.storefront_outlined, size: size * 0.5, color: _faint),
+          : Icon(Icons.storefront_outlined, size: size * 0.55, color: _ink),
     );
   }
 

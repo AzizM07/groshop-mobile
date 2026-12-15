@@ -1658,8 +1658,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             clipBehavior: Clip.antiAlias,
             child: p.supplierLogo != null && p.supplierLogo!.isNotEmpty
                 ? _img(p.supplierLogo!)
-                : Center(child: Text(name.isNotEmpty ? name[0].toUpperCase() : '?',
-                    style: AppTheme.body(size: 18, weight: FontWeight.w600, color: _orange))),
+                : const Center(child: Icon(Icons.storefront_outlined, size: 24, color: _ink)),
           ),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

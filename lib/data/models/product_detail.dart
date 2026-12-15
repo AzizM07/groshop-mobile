@@ -218,7 +218,7 @@ class ProductDetail {
       supplierWilaya: j['supplier_wilaya'],
       supplierLogo: j['supplier_logo'] ?? j['brand_logo_url'],
       supplierBanner: j['supplier_banner'] ?? j['banner_url'],
-      supplierVerified: j['supplier_verified'] == 'approved',
+      supplierVerified: j['supplier_verified'] == 'verified', // badge acheté seulement
       returnsAccepted: j['returns_accepted'] != false,
       supplierLastActive: _sn(j['supplier_last_active'] ?? j['supplier_last_seen']),
       supplierRating: _dn(j['supplier_rating']),

@@ -14,7 +14,6 @@ const _sub = Color(0xFF3D4853);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
 const _line = Color(0xFFE8EAED);
-const _soft = Color(0xFFFFF0E8);
 const _inputBg = Color(0xFFF4F5F7);
 const _threadBg = Color(0xFFEFEFF3);
 const _green = Color(0xFF0E9F6E);
@@ -185,12 +184,12 @@ class _DraftChatScreenState extends ConsumerState<DraftChatScreen> {
         child: Column(children: [
           Container(
             width: 72, height: 72,
-            decoration: const BoxDecoration(color: _soft, shape: BoxShape.circle),
+            decoration: const BoxDecoration(shape: BoxShape.circle),
             clipBehavior: Clip.antiAlias,
             child: (logo != null && logo.isNotEmpty)
                 ? CachedNetworkImage(imageUrl: logo, fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => const Icon(Icons.storefront, size: 30, color: _orange))
-                : const Icon(Icons.storefront, size: 30, color: _orange),
+                    errorWidget: (_, __, ___) => const Icon(Icons.storefront_outlined, size: 40, color: _ink))
+                : const Icon(Icons.storefront_outlined, size: 40, color: _ink),
           ),
           const SizedBox(height: 16),
           Text('Bienvenue !', style: AppTheme.body(size: 20, weight: FontWeight.w700, color: _ink)),

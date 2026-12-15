@@ -76,7 +76,7 @@ class SupplierProfile {
       city: _s(j['city']),
       wilaya: _s(j['wilaya']),
       createdAt: _s(j['created_at']),
-      verified: ['approved', 'verified'].contains(_s(j['verification_status'])),
+      verified: _s(j['verification_status']) == 'verified', // badge acheté seulement (approved = simple compte validé)
       ratingAvg: _toD(j['rating_avg'] ?? j['rating']),
       ratingCount: _toI(j['rating_count']),
       followersCount: _toI(j['followers_count']),

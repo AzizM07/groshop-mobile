@@ -61,7 +61,8 @@ class _Verif {
 }
 
 const _verif = {
-  'approved': _Verif('Vérifié', _green, _greenSoft, Icons.verified_rounded),
+  'approved': _Verif('Compte validé', _green, _greenSoft, Icons.check_circle_rounded),
+  'verified': _Verif('Compte vérifié', _blue, _blueSoft, Icons.verified_rounded),
   'pending': _Verif('Vérification en cours', _orange, _orangeSoft, Icons.schedule_rounded),
   'rejected': _Verif('Vérification refusée', _pink, _pinkSoft, Icons.cancel_rounded),
 };
@@ -152,12 +153,12 @@ class SupplierSettingsScreen extends ConsumerWidget {
                 _RowData(Icons.campaign_outlined, _pink, _pinkSoft, 'Publicités', '',
                     onTap: () => context.push('/supplier/ads')),
                 _RowData(
-                  p.verificationStatus == 'approved' ? Icons.verified_rounded : Icons.fact_check_outlined,
-                  p.verificationStatus == 'approved' ? _green : _orange,
-                  p.verificationStatus == 'approved' ? _greenSoft : _orangeSoft,
+                  (p.verificationStatus == 'approved' || p.verificationStatus == 'verified') ? Icons.check_circle_rounded : Icons.fact_check_outlined,
+                  (p.verificationStatus == 'approved' || p.verificationStatus == 'verified') ? _green : _orange,
+                  (p.verificationStatus == 'approved' || p.verificationStatus == 'verified') ? _greenSoft : _orangeSoft,
                   'Vérification',
-                  p.verificationStatus == 'approved'
-                      ? 'Vérifié'
+                  (p.verificationStatus == 'approved' || p.verificationStatus == 'verified')
+                      ? 'Validé'
                       : (p.verificationStatus == 'rejected' ? 'À corriger' : 'À compléter'),
                   onTap: () => context.push('/supplier/verification'),
                 ),
@@ -261,6 +262,79 @@ Widget _iconCircle(IconData icon, Color fg, Color bg, {double size = 36}) => Con
     );
 
 // ═══════ Haut : bannière + carte identité ═══════
+// BADGE_VERIFIE_V102 : feuille « Badge Vérifié » (vue seulement par le fournisseur)
+void _showVerifiedSheet(BuildContext context, bool owned) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 14, 22, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: _divider, borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(height: 22),
+            Icon(Icons.verified_rounded, size: 58, color: owned ? _blue : const Color(0xFFC9C9D4)),
+            const SizedBox(height: 12),
+            Text(owned ? "Votre boutique a le badge Vérifié" : "Obtenez le badge Vérifié",
+                textAlign: TextAlign.center,
+                style: AppTheme.body(size: 19, weight: FontWeight.w800, color: _ink)),
+            const SizedBox(height: 6),
+            Text(
+                owned
+                    ? "Le badge bleu est visible sur votre profil et sur vos produits."
+                    : "Pour l'instant, vous seul voyez ce badge en gris. Les acheteurs ne le voient pas tant que vous ne l'avez pas obtenu.",
+                textAlign: TextAlign.center,
+                style: AppTheme.body(size: 13.5, color: _mute).copyWith(height: 1.35)),
+            const SizedBox(height: 18),
+            for (final b in const [
+              "Badge bleu visible sur votre profil et vos produits",
+              "Meilleure visibilité dans les résultats",
+              "Plus de confiance de la part des acheteurs",
+            ])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.check_circle_rounded, size: 18, color: _green),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(b, style: AppTheme.body(size: 13.5, color: _ink))),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 10),
+            GestureDetector(
+              onTap: () {
+                Navigator.pop(ctx);
+                if (!owned) context.push('/assistance');
+              },
+              child: Container(
+                width: double.infinity,
+                height: 50,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: owned ? _tile : _orange,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(owned ? "Fermer" : "Demander le badge",
+                    style: AppTheme.body(size: 15, weight: FontWeight.w700, color: owned ? _ink : Colors.white)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _Hero extends StatelessWidget {
   final SupplierProfileInfo profile;
   final int? productsCount;
@@ -280,6 +354,7 @@ class _Hero extends StatelessWidget {
     final company = p.companyName.isNotEmpty ? p.companyName : (p.fullName ?? p.email.split('@').first);
     final initial = company.isNotEmpty ? company[0].toUpperCase() : '?';
     final shortId = p.id.length > 8 ? p.id.substring(0, 8).toUpperCase() : p.id.toUpperCase();
+    final owned = p.verificationStatus == 'verified';
 
     final fallback = Center(
       child: Text(initial, style: AppTheme.body(size: 30, weight: FontWeight.w800, color: _orange)),
@@ -344,11 +419,29 @@ class _Hero extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    Text(company,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: AppTheme.body(size: 19, weight: FontWeight.w800, color: _ink)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(company,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: AppTheme.body(size: 19, weight: FontWeight.w800, color: _ink)),
+                        ),
+                        const SizedBox(width: 6),
+                        // Badge : bleu s'il est obtenu, grisé sinon (seul le fournisseur le voit)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _showVerifiedSheet(context, owned),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: Icon(Icons.verified_rounded, size: 22,
+                                color: owned ? _blue : const Color(0xFFD0D0DA)),
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 7),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -362,6 +455,27 @@ class _Hero extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (!owned) ...[
+                      const SizedBox(height: 8),
+                      GestureDetector(
+                        onTap: () => _showVerifiedSheet(context, false),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(999)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.verified_outlined, size: 14, color: _mute),
+                              const SizedBox(width: 5),
+                              Text("Badge Vérifié · Obtenir",
+                                  style: AppTheme.body(size: 11.5, weight: FontWeight.w600, color: _mute)),
+                              const SizedBox(width: 2),
+                              const Icon(Icons.chevron_right_rounded, size: 15, color: _mute),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
 
                     // E-mail · ID (copiable)

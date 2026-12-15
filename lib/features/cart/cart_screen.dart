@@ -263,7 +263,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       child: Column(children: [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(children: [
+          // PANIER_LIENS_V101 : toute la ligne ouvre la page du fournisseur
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: (sup?.slug ?? '').isNotEmpty ? () => context.push('/fournisseur/${sup!.slug}') : null,
+            child: Row(children: [
             GestureDetector(
               onTap: () => setState(() => all ? ids.forEach(_selected.remove) : _selected.addAll(ids)),
               child: _check(all, 22)),
@@ -286,6 +290,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink))),
             const Icon(Icons.chevron_right, size: 15, color: _faint),
           ]),
+          ),
         ),
         ...items.map((it) => Column(children: [
           _row(it),
@@ -299,7 +304,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final unit = (it.unit ?? '').trim().isEmpty ? 'pièce' : it.unit!;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => context.push('/produit/${it.productId}'),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         GestureDetector(
             onTap: () => setState(() => sel ? _selected.remove(it.id) : _selected.add(it.id)),
             behavior: HitTestBehavior.opaque,
@@ -338,7 +346,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               ),
             ),
             const SizedBox(width: 6),
-            Container(
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {},
+              child: Container(
               decoration: BoxDecoration(border: Border.all(color: _line), borderRadius: BorderRadius.circular(20)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 _stepBtn(Icons.remove, it.quantity > it.moq, () => ref.read(cartProvider.notifier).setQty(it.id, it.quantity - 1)),
@@ -352,6 +363,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 ),
                 _stepBtn(Icons.add, true, () => ref.read(cartProvider.notifier).setQty(it.id, it.quantity + 1)),
               ]),
+            ),
             ),
           ]),
           Text('${_fmt(it.unitPrice)} / $unit${it.quantity <= it.moq ? ' · MOQ ${it.moq}' : ''}',
@@ -376,6 +388,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           ]),
         ])),
       ]),
+      ),
     );
   }
 
