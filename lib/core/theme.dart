@@ -54,6 +54,11 @@ class AppTheme {
   static ThemeData get light {
     final base = ThemeData(brightness: Brightness.light, useMaterial3: true);
     return base.copyWith(
+      // PAGE_TRANSITION_V116 : glissement opaque (pas de fondu/zoom) -> aucune page « fantôme » transparente pendant le retour
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      }),
       scaffoldBackgroundColor: AppColors.white,
       primaryColor: AppColors.primary,
       colorScheme: base.colorScheme.copyWith(
