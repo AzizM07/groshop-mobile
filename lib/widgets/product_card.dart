@@ -76,12 +76,8 @@ class ProductCard extends StatelessWidget {
                       ? const BorderRadius.vertical(top: Radius.circular(8))
                       : BorderRadius.circular(8),
                   child: Stack(fit: StackFit.expand, children: [
-                    Opacity(
-                      // Rupture : la photo reste normale (seule l'étiquette « Rupture » le signale)
-                      opacity: 1,
-                      child: ColorFiltered(
-                        colorFilter: const ColorFilter.mode(Colors.transparent, BlendMode.dst),
-                        child: Container(
+                    // PERF_V117 : photo directe (rupture : la photo reste normale, seule l'étiquette « Rupture » le signale)
+                    Container(
                           color: const Color(0xFFF7F8FA),
                           child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
                               ? CachedNetworkImage(
@@ -94,8 +90,6 @@ class ProductCard extends StatelessWidget {
                                   errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF7F8FA)),
                                 )
                               : const ColoredBox(color: Color(0xFFF7F8FA)),
-                        ),
-                      ),
                     ),
                   ]),
                 ),

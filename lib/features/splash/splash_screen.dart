@@ -26,13 +26,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   Future<void> _run() async {
     await Future.wait([
-      Future.delayed(const Duration(milliseconds: 800)),
+      Future.delayed(const Duration(milliseconds: 500)),
       _waitAuthReady(),
       _preloadHome(),
     ]);
     if (!mounted) return;
     setState(() => _fadeOut = true);
-    await Future.delayed(const Duration(milliseconds: 400));
+    await Future.delayed(const Duration(milliseconds: 250));
     if (!mounted) return;
     final auth = ref.read(authProvider).valueOrNull;
     final dest = (auth?.isSupplier ?? false) ? '/supplier' : '/';
@@ -97,7 +97,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       body: Center(
         child: AnimatedOpacity(
           opacity: _fadeOut ? 0 : 1,
-          duration: const Duration(milliseconds: 400),
+          duration: const Duration(milliseconds: 250),
           curve: Curves.easeInOut,
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.92, end: 1),

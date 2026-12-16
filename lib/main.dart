@@ -24,13 +24,13 @@ Future<void> main() async {
   PaintingBinding.instance.imageCache.maximumSize = 1500;
 
   // Firebase (notifications push). Une erreur ici ne doit jamais bloquer l'app.
-  var firebaseReady = false;
-  try {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-    firebaseReady = true;
-  } catch (e) {
+  // PERF_V117 : démarre tout de suite, en parallèle du reste (attendu plus bas)
+  final firebaseF = Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)
+      .then((_) => true)
+      .catchError((Object e) {
     debugPrint('🔔 Firebase non initialisé : $e');
-  }
+    return false;
+  });
 
   // Ads (nécessite google_mobile_ads dans pubspec.yaml).
   // Sans attendre : une pub lente ou en erreur ne doit jamais retarder (ni empêcher) le démarrage.
@@ -45,6 +45,7 @@ Future<void> main() async {
   final prefs = await prefsF;
   await I18n.init(prefs); // langue choisie (fr / en / ar) + dictionnaires
   await updateF;
+  final firebaseReady = await firebaseF;
 
   // Conteneur créé ici (au lieu de ProviderScope) pour pouvoir donner le
   // routeur au service de notifications AVANT le premier écran : un tap sur
