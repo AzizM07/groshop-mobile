@@ -370,6 +370,48 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         builder: (context, noFill, child) => _feedInner(items, top),
       );
 
+  /// ADS_V121 : les produits restent en grille 2 colonnes ; chaque pub est une bande pleine largeur
+  /// (le modèle MEDIUM était écrasé dans une demi-colonne). Une clé stable par segment / par pub
+  /// garde les pubs chargées quand le fil s'agrandit.
+  List<Widget> _feedSlivers(List<Product?> feed) {
+    final out = <Widget>[];
+    var run = <Product>[];
+    var segs = 0;
+    var ads = 0;
+    void flush(bool last) {
+      if (run.isEmpty) return;
+      final products = run;
+      run = <Product>[];
+      out.add(SliverPadding(
+        key: ValueKey('feed-seg-${segs++}'),
+        padding: EdgeInsets.fromLTRB(12, out.isEmpty ? 8 : 0, 12, last ? 24 : 0),
+        sliver: SliverMasonryGrid.count(
+          crossAxisCount: 2,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 12,
+          childCount: products.length,
+          itemBuilder: (context, i) => ProductCard(product: products[i]),
+        ),
+      ));
+    }
+
+    for (final p in feed) {
+      if (p == null) {
+        flush(false);
+        out.add(SliverList(
+          key: ValueKey('feed-ad-${ads++}'),
+          delegate: SliverChildListDelegate(const [
+            NativeAdTile(autoHeight: true, wide: true, margin: EdgeInsets.fromLTRB(12, 12, 12, 12)),
+          ]),
+        ));
+      } else {
+        run.add(p);
+      }
+    }
+    flush(true);
+    return out;
+  }
+
   Widget _feedInner(List<Product> items, double top) {
     // Feed mixte : 1 annonce tous les 15 produits (jamais en dernière position).
     final all = [...items, ..._extra];
@@ -414,22 +456,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                   style: AppTheme.body(size: 19, weight: FontWeight.w700, color: const Color(0xFF0F1419))),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-            sliver: SliverMasonryGrid.count(
-              crossAxisCount: 2,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 12,
-              childCount: feed.length,
-              itemBuilder: (context, i) {
-                final p = feed[i];
-                if (p == null) {
-                  return const NativeAdTile(autoHeight: true); // ADS_V119 : hauteur calculée par la tuile
-                }
-                return ProductCard(product: p);
-              },
-            ),
-          ),
+          ..._feedSlivers(feed), // ADS_V121
           // Bas de liste : chargement de la suite, ou « Réessayer » si le réseau a échoué
           if (_hasMore || _moreFailed)
             SliverToBoxAdapter(

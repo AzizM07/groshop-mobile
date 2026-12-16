@@ -19,6 +19,7 @@ class NativeAdTile extends ConsumerStatefulWidget {
     this.width,
     this.height,
     this.autoHeight = false,
+    this.wide = false,
     this.margin = EdgeInsets.zero,
   });
 
@@ -31,16 +32,21 @@ class NativeAdTile extends ConsumerStatefulWidget {
   /// Mode auto sans largeur imposée (la cellule prend la largeur du parent).
   final bool autoHeight;
 
+  /// ADS_V121 : pub pleine largeur (format paysage, plus haute que large/2) au lieu d'une carte produit.
+  final bool wide;
+
   /// Marge appliquée uniquement quand la cellule est visible.
   final EdgeInsets margin;
 
   bool get _selfSized => width != null || height != null || autoHeight;
 
   /// Hauteur d'une carte pub pour une largeur donnée : image carrée + texte.
-  static double heightFor(BuildContext context, double width) {
+  static double heightFor(BuildContext context, double width, {bool wide = false}) {
     const fixed = 130.0; // ADS_V119 : place pour l'en-tete, le bouton d'action et la mention de la pub
     const text = 50.0;
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4);
+    // ADS_V121 : pleine largeur = media 16:9 + en-tete + texte + bouton + mention, avec de la marge.
+    if (wide) return width * 0.5625 + 150 + 60 * scale;
     return width + fixed + text * scale;
   }
 
@@ -157,7 +163,7 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
       padding: widget.margin,
       child: LayoutBuilder(builder: (context, c) {
         final w = widget.width ?? (c.maxWidth.isFinite ? c.maxWidth : 150.0);
-        return SizedBox(width: w, height: NativeAdTile.heightFor(context, w), child: body);
+        return SizedBox(width: w, height: NativeAdTile.heightFor(context, w, wide: widget.wide), child: body);
       }),
     );
   }
