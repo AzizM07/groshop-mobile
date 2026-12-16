@@ -19,6 +19,10 @@ import 'widgets/best_sellers.dart';
 import 'widgets/home_category_row.dart';
 import '../../widgets/neutral_refresh.dart';
 
+/// 1re pub du fil « Pour vous » : après ce nombre de produits (elle se charge dès l'ouverture de l'accueil),
+/// puis une pub tous les 15 produits. Augmente la valeur pour la placer plus bas dans le fil.
+const _firstAdAfter = 4;
+
 /// Accueil : header FIXE + contenu qui glisse d'une catégorie à l'autre.
 ///
 /// • Toucher une puce → le contenu part d'un côté et le nouveau arrive de
@@ -372,7 +376,8 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     final feed = <Product?>[];
     for (var i = 0; i < all.length; i++) {
       feed.add(all[i]);
-      final adSlot = (i + 1) % 15 == 0;
+      final n = i + 1; // ADS_V120
+      final adSlot = n == _firstAdAfter || (n > _firstAdAfter && (n - _firstAdAfter) % 15 == 0);
       if (adSlot && i != all.length - 1 && AdsConfig.enabled && !AdsService.noFill.value) feed.add(null);
     }
     // Page 1 affichée : on prépare tout de suite la suivante.
@@ -419,13 +424,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
               itemBuilder: (context, i) {
                 final p = feed[i];
                 if (p == null) {
-                  return LayoutBuilder(
-                    builder: (context, c) => SizedBox(
-                      width: c.maxWidth,
-                      height: c.maxWidth / 0.62,
-                      child: const NativeAdTile(),
-                    ),
-                  );
+                  return const NativeAdTile(autoHeight: true); // ADS_V119 : hauteur calculée par la tuile
                 }
                 return ProductCard(product: p);
               },

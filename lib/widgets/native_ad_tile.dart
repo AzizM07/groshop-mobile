@@ -38,7 +38,7 @@ class NativeAdTile extends ConsumerStatefulWidget {
 
   /// Hauteur d'une carte pub pour une largeur donnée : image carrée + texte.
   static double heightFor(BuildContext context, double width) {
-    const fixed = 77.0;
+    const fixed = 130.0; // ADS_V119 : place pour l'en-tete, le bouton d'action et la mention de la pub
     const text = 50.0;
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4);
     return width + fixed + text * scale;
@@ -67,9 +67,14 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
     }
     AdsService.init();
     AdsService.ready.addListener(_onReady);
+    // SDK pas encore prêt : on lui laisse 15 s ; dès qu'il est prêt, la pub a 10 s pour arriver.
+    _startTimeout(15);
     _createAd();
-    // Rien après 8 s (pas de réseau, no-fill…) → la cellule se referme.
-    _timeout = Timer(const Duration(seconds: 8), () {
+  }
+
+  void _startTimeout(int seconds) {
+    _timeout?.cancel();
+    _timeout = Timer(Duration(seconds: seconds), () {
       if (!_loaded) AdsService.markNoFill();
       if (mounted && !_loaded) setState(() => _givenUp = true);
     });
@@ -83,6 +88,7 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
   /// Crée la pub dès que le SDK est prêt. Renvoie true si elle vient d'être créée.
   bool _createAd() {
     if (!AdsService.ready.value || _ad != null) return false;
+    _startTimeout(10);
     _ad = LevelPlayNativeAd.builder()
         .withPlacementName(AdsConfig.nativePlacement)
         .withListener(_NativeListener(
