@@ -1,3 +1,4 @@
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -252,7 +253,7 @@ class _FavRowState extends ConsumerState<_FavRow> {
     }
     setState(() => _searching = true);
     try {
-      final file = await DefaultCacheManager().getSingleFile(url);
+      final file = await AppImageCache.instance.getSingleFile(url);
       if (!mounted) return;
       context.push('/visual-search', extra: file.path);
     } catch (_) {

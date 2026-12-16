@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -265,7 +266,7 @@ class _ProductSavedRowState extends ConsumerState<ProductSavedRow> {
             child: SizedBox(
               width: 116, height: 116,
               child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                  ? CachedNetworkImage(
+                  ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                       imageUrl: p.primaryImage!, fit: BoxFit.cover,
                       placeholder: (_, __) => placeholder,
                       errorWidget: (_, __, ___) => noImage)

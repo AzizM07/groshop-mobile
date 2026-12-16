@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -187,7 +188,7 @@ class _DraftChatScreenState extends ConsumerState<DraftChatScreen> {
             decoration: const BoxDecoration(shape: BoxShape.circle),
             clipBehavior: Clip.antiAlias,
             child: (logo != null && logo.isNotEmpty)
-                ? CachedNetworkImage(imageUrl: logo, fit: BoxFit.cover,
+                ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: logo, fit: BoxFit.cover,
                     errorWidget: (_, __, ___) => const Icon(Icons.storefront_outlined, size: 40, color: _ink))
                 : const Icon(Icons.storefront_outlined, size: 40, color: _ink),
           ),
@@ -239,7 +240,7 @@ class _DraftChatScreenState extends ConsumerState<DraftChatScreen> {
             decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(10)),
             clipBehavior: Clip.antiAlias,
             child: (d.productImage != null && d.productImage!.isNotEmpty)
-                ? CachedNetworkImage(imageUrl: d.productImage!, fit: BoxFit.cover,
+                ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: d.productImage!, fit: BoxFit.cover,
                     errorWidget: (_, __, ___) => const SizedBox.shrink())
                 : null,
           ),

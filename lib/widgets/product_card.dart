@@ -1,5 +1,6 @@
 import 'package:groshop/core/prefetch.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
@@ -80,7 +81,7 @@ class ProductCard extends StatelessWidget {
                     Container(
                           color: const Color(0xFFF7F8FA),
                           child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                              ? CachedNetworkImage(
+                              ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                                   imageUrl: p.primaryImage!,
                                   memCacheWidth: w.isFinite ? (w * MediaQuery.devicePixelRatioOf(ctx)).round().clamp(200, 900).toInt() : null,
                                   fadeInDuration: Duration.zero,

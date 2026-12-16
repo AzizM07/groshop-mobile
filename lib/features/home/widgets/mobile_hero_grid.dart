@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -208,7 +209,7 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     try {
       final palette = await PaletteGenerator.fromImageProvider(
         // même cache que l'affichage → une seule descente réseau par image.
-        CachedNetworkImageProvider(url),
+        CachedNetworkImageProvider(cacheManager: AppImageCache.instance, url),
         size: const Size(140, 90), // downscale → rapide
         maximumColorCount: 12,
       );
@@ -331,7 +332,7 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
                               onTap: s.link.isNotEmpty
                                   ? () => _openLink(s.link)
                                   : null,
-                              child: CachedNetworkImage(
+                              child: CachedNetworkImage(cacheManager: AppImageCache.instance, 
                                 imageUrl: s.url,
                                 width: cardW,
                                 height: cardH,

@@ -7,6 +7,7 @@
 // à déclarer dans pubspec.yaml). Sans fichier → bandeau orange de secours.
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -458,7 +459,7 @@ class _ItemRow extends StatelessWidget {
             width: 60,
             height: 60,
             child: img.isNotEmpty
-                ? CachedNetworkImage(
+                ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                     imageUrl: img,
                     fit: BoxFit.cover,
                     memCacheWidth: 180,

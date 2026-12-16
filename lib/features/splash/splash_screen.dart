@@ -8,6 +8,9 @@ import '../../core/theme.dart';
 import '../../state/auth_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../data/api/products_api.dart';
+import 'dart:convert';
+import '../../core/image_warmup.dart';
+import '../../data/storage/shared_preferences_provider.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -49,6 +52,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   }
 
   Future<void> _preloadHomeInner() async {
+    // Bannière d'accueil (connue du lancement précédent) : téléchargée dès maintenant, prête à l'ouverture.
+    try {
+      final raw = ref.read(sharedPreferencesProvider).getString('mobile_hero_slides');
+      if (raw != null) {
+        final l = jsonDecode(raw);
+        if (l is List) warmImages(l.take(3).map((e) => e is Map ? e['url'] as String? : null));
+      }
+    } catch (_) {}
     final catsF = ref.read(categoriesProvider.future);
     final recsF = ref.read(recommendedProvider.future);
     recsF.ignore();

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/material.dart' hide Text;
@@ -202,7 +203,7 @@ class CatalogPrefetch {
       await _banner(c, cfg, (sub.name, parent.name));
       final String? img = sub.imageUrl;
       if (img != null && img.isNotEmpty) {
-        await _warm(CachedNetworkImageProvider(_absolute(img)), cfg);
+        await _warm(CachedNetworkImageProvider(cacheManager: AppImageCache.instance, _absolute(img)), cfg);
       }
     });
 
@@ -212,7 +213,7 @@ class CatalogPrefetch {
   static Future<void> _banner(ProviderContainer c, ImageConfiguration cfg, (String, String?) key) async {
     try {
       final b = await c.read(_bannerProvider(key).future);
-      if (b != null) await _warm(CachedNetworkImageProvider(b.imageUrl), cfg);
+      if (b != null) await _warm(CachedNetworkImageProvider(cacheManager: AppImageCache.instance, b.imageUrl), cfg);
     } catch (_) {}
   }
 
@@ -551,7 +552,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
             onTap: () => _goBanner(banner),
             child: AspectRatio(
               aspectRatio: 1600 / 480,
-              child: CachedNetworkImage(
+              child: CachedNetworkImage(cacheManager: AppImageCache.instance, 
                 key: ValueKey(banner.imageUrl),
                 imageUrl: banner.imageUrl,
                 fit: BoxFit.cover,
@@ -958,7 +959,7 @@ class _Chip extends StatelessWidget {
             child: heart
                 ? const Icon(Icons.favorite, size: 12, color: Color(0xFFE53935))
                 : (img != null && img!.isNotEmpty
-                    ? CachedNetworkImage(
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                         imageUrl: _absolute(img!),
                         fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => _fallback(),

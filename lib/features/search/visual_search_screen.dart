@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -113,7 +114,7 @@ class VisualSearchScreen extends ConsumerWidget {
   Widget _preview(String url) {
     const empty = SizedBox(width: 56, height: 56, child: ColoredBox(color: Color(0xFFF0F0F0)));
     if (url.isNotEmpty) {
-      return CachedNetworkImage(
+      return CachedNetworkImage(cacheManager: AppImageCache.instance, 
         imageUrl: url, width: 56, height: 56, fit: BoxFit.cover,
         errorWidget: (_, __, ___) => empty,
       );

@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
@@ -267,7 +268,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       if (!mounted) return;
       for (final u in p.images.take(8)) {
         if (u.isEmpty) continue;
-        precacheImage(CachedNetworkImageProvider(u), context, onError: (_, __) {});
+        precacheImage(CachedNetworkImageProvider(cacheManager: AppImageCache.instance, u), context, onError: (_, __) {});
       }
     });
   }
@@ -1524,7 +1525,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         ),
       );
 
-  Widget _img(String url) => CachedNetworkImage(
+  Widget _img(String url) => CachedNetworkImage(cacheManager: AppImageCache.instance, 
         imageUrl: url, fit: BoxFit.cover, width: double.infinity, height: double.infinity,
         fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
         placeholder: (_, __) => const ColoredBox(color: Color(0xFFF4F4F2)),
@@ -2289,7 +2290,7 @@ class _VideoSlideState extends State<_VideoSlide> {
           if (ready)
             Center(child: AspectRatio(aspectRatio: c!.value.aspectRatio, child: VideoPlayer(c)))
           else if (widget.poster != null)
-            CachedNetworkImage(
+            CachedNetworkImage(cacheManager: AppImageCache.instance, 
               imageUrl: widget.poster!,
               fit: BoxFit.cover,
               errorWidget: (_, __, ___) => const SizedBox.shrink(),
@@ -2442,7 +2443,7 @@ class _PhotoLightboxState extends State<_PhotoLightbox> {
             minScale: 1,
             maxScale: 4,
             child: Center(
-              child: CachedNetworkImage(
+              child: CachedNetworkImage(cacheManager: AppImageCache.instance, 
                 imageUrl: widget.photos[i],
                 fit: BoxFit.contain,
                 placeholder: (_, __) => const CircularProgressIndicator(color: Colors.white),

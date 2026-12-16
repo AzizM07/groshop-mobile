@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -153,7 +154,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
       clipBehavior: Clip.antiAlias,
       child: has
-          ? CachedNetworkImage(
+          ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
               imageUrl: logo,
               fit: BoxFit.contain,
               fadeInDuration: const Duration(milliseconds: 120),

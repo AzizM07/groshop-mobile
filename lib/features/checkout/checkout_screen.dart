@@ -10,6 +10,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -816,7 +817,7 @@ class _RecapItem extends StatelessWidget {
             width: 58,
             height: 58,
             child: (it.imageUrl != null && it.imageUrl!.isNotEmpty)
-                ? CachedNetworkImage(
+                ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                     imageUrl: it.imageUrl!,
                     fit: BoxFit.cover,
                     memCacheWidth: 174,

@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
@@ -461,7 +462,7 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> with LangRelo
               child: SizedBox(
                 width: 88, height: 88,
                 child: (img != null && img.isNotEmpty)
-                    ? CachedNetworkImage(
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                         imageUrl: img, fit: BoxFit.cover,
                         placeholder: (_, __) => const ColoredBox(color: SavedColors.bg),
                         errorWidget: (_, __, ___) => noImage)

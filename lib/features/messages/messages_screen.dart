@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -162,7 +163,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           decoration: const BoxDecoration(shape: BoxShape.circle),
           clipBehavior: Clip.antiAlias,
           child: (logo != null && logo.isNotEmpty)
-              ? CachedNetworkImage(imageUrl: logo, fit: BoxFit.cover,
+              ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: logo, fit: BoxFit.cover,
                   errorWidget: (_, __, ___) => const Icon(Icons.storefront_outlined, size: 28, color: _ink))
               : const Icon(Icons.storefront_outlined, size: 28, color: _ink)),
         if (online) Positioned(bottom: 1, right: 1, child: Container(width: 11, height: 11,

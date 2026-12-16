@@ -5,6 +5,7 @@
 //   Envoi : POST /products/reviews/create/ { order_item_id, rating, comment, variant_id, photos[] }
 //   Photos facultatives (6 max) : POST /products/upload-image/ puis URLs.
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -127,7 +128,7 @@ class _SubmitReviewScreenState extends ConsumerState<SubmitReviewScreen> {
                       width: 64,
                       height: 64,
                       child: ('${it['product_image'] ?? ''}').startsWith('http')
-                          ? CachedNetworkImage(imageUrl: '${it['product_image']}', fit: BoxFit.cover)
+                          ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: '${it['product_image']}', fit: BoxFit.cover)
                           : Container(color: SavedColors.bg),
                     ),
                   ),
@@ -166,7 +167,7 @@ class _SubmitReviewScreenState extends ConsumerState<SubmitReviewScreen> {
                     Stack(children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
-                        child: SizedBox(width: 72, height: 72, child: CachedNetworkImage(imageUrl: u, fit: BoxFit.cover)),
+                        child: SizedBox(width: 72, height: 72, child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: u, fit: BoxFit.cover)),
                       ),
                       Positioned(
                         top: 2,

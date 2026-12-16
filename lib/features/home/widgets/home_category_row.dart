@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
@@ -121,7 +122,7 @@ class _Item extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 alignment: Alignment.center,
                 child: hasImage
-                    ? CachedNetworkImage(
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                         imageUrl: imageUrl!,
                         width: _circle,
                         height: _circle,

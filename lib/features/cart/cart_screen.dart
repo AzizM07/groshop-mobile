@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -279,7 +280,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle,
                         border: Border.all(color: _line)),
                     clipBehavior: Clip.antiAlias,
-                    child: CachedNetworkImage(imageUrl: sup.logoUrl!, fit: BoxFit.contain,
+                    child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: sup.logoUrl!, fit: BoxFit.contain,
                         placeholder: (_, __) => const SizedBox.shrink(),
                         errorWidget: (_, __, ___) =>
                             const Icon(Icons.storefront_outlined, size: 16, color: _ink)))
@@ -317,7 +318,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           child: ClipRRect(borderRadius: BorderRadius.circular(10),
             child: SizedBox(width: 88, height: 88,
               child: (it.imageUrl != null && it.imageUrl!.isNotEmpty)
-                  ? CachedNetworkImage(imageUrl: it.imageUrl!, fit: BoxFit.cover,
+                  ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: it.imageUrl!, fit: BoxFit.cover,
                       errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF6F6F6)))
                   : const ColoredBox(color: Color(0xFFF6F6F6), child: Icon(Icons.inventory_2_outlined, color: _faint)))),
         ),

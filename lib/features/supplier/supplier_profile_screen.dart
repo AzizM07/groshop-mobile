@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -288,18 +289,18 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
               ? PageView.builder(
                   itemCount: banners.length,
                   onPageChanged: (i) => setState(() => _bannerIdx = i),
-                  itemBuilder: (_, i) => CachedNetworkImage(imageUrl: banners[i], fit: BoxFit.cover,
+                  itemBuilder: (_, i) => CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: banners[i], fit: BoxFit.cover,
                       fadeInDuration: const Duration(milliseconds: 150),
                       placeholder: (_, __) => const ColoredBox(color: Color(0xFFE9E9E6)),
                       errorWidget: (_, __, ___) => _bannerFallback()),
                 )
               : hasBanner
-                  ? CachedNetworkImage(imageUrl: store.bannerUrl!, fit: BoxFit.cover,
+                  ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: store.bannerUrl!, fit: BoxFit.cover,
                       fadeInDuration: const Duration(milliseconds: 150),
                       placeholder: (_, __) => const ColoredBox(color: Color(0xFFE9E9E6)),
                       errorWidget: (_, __, ___) => _bannerFallback())
                   : banners.length == 1
-                      ? CachedNetworkImage(imageUrl: banners.first, fit: BoxFit.cover,
+                      ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: banners.first, fit: BoxFit.cover,
                           errorWidget: (_, __, ___) => _bannerFallback())
                       : _bannerFallback(),
           const IgnorePointer(child: DecoratedBox(
@@ -398,7 +399,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: store.logoUrl != null && store.logoUrl!.isNotEmpty
-                    ? CachedNetworkImage(imageUrl: store.logoUrl!, fit: BoxFit.cover,
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: store.logoUrl!, fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => _logoFallback(sp.companyName))
                     : _logoFallback(sp.companyName),
               ),
@@ -738,7 +739,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                 separatorBuilder: (_, __) => const SizedBox(width: 10),
                 itemBuilder: (_, i) => ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: CachedNetworkImage(imageUrl: store.aboutImages[i], width: 160, height: 120, fit: BoxFit.cover,
+                  child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: store.aboutImages[i], width: 160, height: 120, fit: BoxFit.cover,
                       placeholder: (_, __) => const ColoredBox(color: Color(0xFFF2F3F5)),
                       errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF2F3F5))),
                 ),
@@ -797,7 +798,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             CircleAvatar(radius: 17, backgroundColor: _orange,
-                backgroundImage: r.avatarUrl.isNotEmpty ? CachedNetworkImageProvider(r.avatarUrl) : null,
+                backgroundImage: r.avatarUrl.isNotEmpty ? CachedNetworkImageProvider(cacheManager: AppImageCache.instance, r.avatarUrl) : null,
                 child: r.avatarUrl.isEmpty
                     ? Text(r.authorName.isNotEmpty ? r.authorName[0].toUpperCase() : '?',
                         style: AppTheme.body(size: 14, weight: FontWeight.w700, color: Colors.white))
@@ -829,7 +830,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (_, i) => ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: CachedNetworkImage(imageUrl: r.images[i], width: 72, height: 72, fit: BoxFit.cover,
+                  child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: r.images[i], width: 72, height: 72, fit: BoxFit.cover,
                       placeholder: (_, __) => const ColoredBox(color: Color(0xFFF2F3F5)),
                       errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF2F3F5))),
                 ),

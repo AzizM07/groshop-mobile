@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/products_api.dart';
@@ -13,7 +14,7 @@ void prefetchProduct(BuildContext context, String id) {
       if (!context.mounted) return;
       for (final u in p.images.take(6)) {
         if (u.isEmpty) continue;
-        precacheImage(CachedNetworkImageProvider(u), context, onError: (_, __) {});
+        precacheImage(CachedNetworkImageProvider(cacheManager: AppImageCache.instance, u), context, onError: (_, __) {});
       }
     }, onError: (_) {});
   } catch (_) {}

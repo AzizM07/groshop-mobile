@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/i18n.dart';
@@ -280,7 +281,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               child: Container(
                 color: const Color(0xFFF4F5F7),
                 child: (sub.imageUrl != null && sub.imageUrl!.isNotEmpty)
-                    ? CachedNetworkImage(imageUrl: sub.imageUrl!, fit: BoxFit.cover,
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: sub.imageUrl!, fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => _subFallback(sub))
                     : _subFallback(sub),
               ),

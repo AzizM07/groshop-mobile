@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -476,7 +477,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                 width: 82,
                 height: 82,
                 child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                    ? CachedNetworkImage(imageUrl: p.primaryImage!, fit: BoxFit.cover,
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: p.primaryImage!, fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF4F5F7)))
                     : const ColoredBox(color: Color(0xFFF4F5F7), child: Icon(Icons.inventory_2_outlined, color: _faint)),
               ),

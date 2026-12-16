@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
@@ -198,7 +199,7 @@ class _ShopRow extends StatelessWidget {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: i < s.previewImages.length
-                            ? CachedNetworkImage(
+                            ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                                 imageUrl: s.previewImages[i], fit: BoxFit.cover,
                                 placeholder: (_, __) => const ColoredBox(color: SavedColors.bg),
                                 errorWidget: (_, __, ___) => const ColoredBox(color: SavedColors.bg))
@@ -228,7 +229,7 @@ class _Logo extends StatelessWidget {
       child: SizedBox(
         width: 52, height: 52,
         child: s.logo != null
-            ? CachedNetworkImage(
+            ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                 imageUrl: s.logo!, fit: BoxFit.cover,
                 placeholder: (_, __) => initial,
                 errorWidget: (_, __, ___) => initial)

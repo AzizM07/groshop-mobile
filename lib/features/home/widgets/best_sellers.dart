@@ -2,6 +2,7 @@ import 'package:groshop/core/prefetch.dart';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
@@ -163,7 +164,7 @@ class BestSellerCard extends StatelessWidget {
                 height: width,
                 color: _imgBg,
                 child: (p.primaryImage ?? '').isNotEmpty
-                    ? CachedNetworkImage(
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                         imageUrl: p.primaryImage!,
                         fit: BoxFit.cover,
                         memCacheWidth: math.min(800, (width * dpr).round()),

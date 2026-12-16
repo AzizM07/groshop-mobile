@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -439,7 +440,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
               borderRadius: BorderRadius.circular(8),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 200),
-                child: Center(child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain)),
+                child: Center(child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: url, fit: BoxFit.contain)),
               ),
             )
           else

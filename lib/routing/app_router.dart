@@ -121,7 +121,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       // ── Coque acheteur avec barre du bas (5 branches) ──
       StatefulShellRoute.indexedStack(
-        builder: (_, __, shell) => BuyerShell(shell: shell),
+        pageBuilder: (_, state, shell) => NoTransitionPage(key: state.pageKey, child: BuyerShell(shell: shell)),
         branches: [
           StatefulShellBranch(routes: [GoRoute(path: '/', builder: (_, __) => const HomeScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/categories', builder: (_, __) => const CategoriesScreen())]),
@@ -236,16 +236,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/boutiques-suivies', builder: (_, __) => const BoutiquesSuiviesScreen()),
 
       // ── Espace fournisseur (coque avec barre du bas) ──
-      GoRoute(path: '/supplier', builder: (_, __) => const SupplierShell(index: 0, child: SupplierDashboardScreen())),
-      GoRoute(path: '/supplier/orders', builder: (_, s) => SupplierShell(index: 1, child: SupplierOrdersScreen(initialTab: s.uri.queryParameters['tab']))),
+      GoRoute(path: '/supplier', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 0, child: SupplierDashboardScreen()))),
+      GoRoute(path: '/supplier/orders', pageBuilder: (_, s) => NoTransitionPage(key: s.pageKey, child: SupplierShell(index: 1, child: SupplierOrdersScreen(initialTab: s.uri.queryParameters['tab'])))),
       // Détail d'une commande (client, livraison, articles) + Accepter / Refuser
       GoRoute(
         path: '/supplier/orders/:id',
         builder: (_, s) => SupplierOrderDetailScreen(orderId: s.pathParameters['id'] ?? ''),
       ),
-      GoRoute(path: '/supplier/products', builder: (_, __) => const SupplierShell(index: 2, child: SupplierProductsScreen())),
-      GoRoute(path: '/supplier/messages', builder: (_, __) => const SupplierShell(index: 3, child: SupplierMessagesScreen())),
-      GoRoute(path: '/supplier/settings', builder: (_, __) => const SupplierShell(index: 4, child: SupplierSettingsScreen())),
+      GoRoute(path: '/supplier/products', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 2, child: SupplierProductsScreen()))),
+      GoRoute(path: '/supplier/messages', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 3, child: SupplierMessagesScreen()))),
+      GoRoute(path: '/supplier/settings', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 4, child: SupplierSettingsScreen()))),
 
       // ── Espace fournisseur (plein écran, sans barre du bas) ──
       GoRoute(path: '/supplier/stats', builder: (_, __) => const SupplierStatsScreen()),

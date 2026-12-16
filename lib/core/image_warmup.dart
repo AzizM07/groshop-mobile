@@ -1,3 +1,4 @@
+import 'package:groshop/core/app_image_cache.dart';
 import 'dart:collection';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -22,7 +23,7 @@ void _pump() {
   while (_active < 6 && _queue.isNotEmpty) {
     final u = _queue.removeFirst();
     _active++;
-    DefaultCacheManager()
+    AppImageCache.instance
         .getSingleFile(u)
         .then<void>((_) {}, onError: (_) {})
         .whenComplete(() {
