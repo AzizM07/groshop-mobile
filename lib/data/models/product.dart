@@ -48,6 +48,7 @@ class Product {
 
   final bool allowCustomization;
   final String customizationMode; // 'fixed' | 'quote'
+  final bool isRetail; // RETAIL_V128 : vendu uniquement à la pièce (badge « Détail »)
 
   const Product({
     required this.id,
@@ -79,6 +80,7 @@ class Product {
     this.priceLocked = false,
     this.allowCustomization = false,
     this.customizationMode = 'fixed',
+    this.isRetail = false,
   });
 
   /// Réplique computePrice() du web : min/max des paliers, sinon prix de base.
@@ -156,6 +158,7 @@ class Product {
       priceLocked: j['price_locked'] == true,
       allowCustomization: j['allow_customization'] == true,
       customizationMode: _toS(j['customization_mode'], 'fixed'),
+      isRetail: j['is_retail'] == true,
     );
   }
 }

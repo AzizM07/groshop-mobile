@@ -130,6 +130,7 @@ class ProductDetail {
   final int ratingCount, soldCount, deliveryDays;
   final double shippingPrice;
   final bool inStock, isFavorited, badgeChoice, priceLocked;
+  final bool isRetail; // RETAIL_V128 : vendu uniquement à la pièce
   final String? reference, categoryName, categorySlug;
 
   // Vidéo produit (affichée en premier dans la galerie)
@@ -158,6 +159,7 @@ class ProductDetail {
     this.moq = 1, this.unit = 'pièce', this.ratingAvg = 0, this.ratingCount = 0, this.soldCount = 0,
     this.deliveryDays = 3, this.shippingPrice = 0, this.inStock = true, this.isFavorited = false,
     this.badgeChoice = false, this.priceLocked = false, this.reference, this.categoryName, this.categorySlug,
+    this.isRetail = false,
     this.videoUrl, this.videoPoster,
     this.supplierName, this.supplierSlug, this.supplierCity, this.supplierWilaya, this.supplierLogo,
     this.supplierBanner, this.supplierVerified = false, this.returnsAccepted = true, this.supplierLastActive, this.supplierRating, this.supplierRatingCount,
@@ -207,6 +209,7 @@ class ProductDetail {
       isFavorited: j['is_favorited'] == true,
       badgeChoice: j['badge_choice'] == true,
       priceLocked: j['price_locked'] == true,
+      isRetail: j['is_retail'] == true,
       reference: j['reference'],
       categoryName: j['category_name'],
       categorySlug: j['category_slug'] ?? '${j['category_id'] ?? ''}',

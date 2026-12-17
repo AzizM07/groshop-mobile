@@ -231,6 +231,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
   // Prix
   final _tiers = <_TierRow>[_TierRow()];
   bool _priceHidden = false;
+  bool _isRetail = false; // RETAIL_V128 : vente à la pièce uniquement
 
   // Variantes
   final _groups = <_Group>[];
@@ -573,6 +574,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     _videoUrl = _s(p['video_url']);
     _videoPoster = _s(p['video_poster_url']);
     _priceHidden = p['price_visibility'] == 'verified_only';
+    _isRetail = p['is_retail'] == true;
 
     // Caractéristiques
     for (final line in _s(p['specs_raw']).split('\n')) {
@@ -822,12 +824,15 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
       'shipping_block_size': _int(_blockSize.text) ?? 10,
       'shipping_block_price': _shipMode == 'per_block' ? (_num(_blockPrice.text) ?? 0) : 0,
       'price_visibility': _priceHidden ? 'verified_only' : 'public',
+      'is_retail': _isRetail,
       'status': status,
       'images': [
         for (final (i, im) in _images.where((x) => x.url.isNotEmpty).indexed)
           {'url': im.url, 'is_primary': im.primary, 'sort_order': i},
       ],
-      'price_tiers': tiersJson(_tiers),
+      'price_tiers': _isRetail
+          ? tiersJson(_tiers).take(1).map((t) => <String, dynamic>{...t, 'min_qty': 1}).toList()
+          : tiersJson(_tiers),
       'shipping_tiers': _shipMode == 'tiered'
           ? _shipTiers
               .where((t) => t.complete)
@@ -1805,6 +1810,51 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
         ],
       );
 
+  // RETAIL_V128 : « Détail » = un seul prix à la pièce, sans minimum
+  void _toggleRetail(bool v) => setState(() {
+        _isRetail = v;
+        if (v) {
+          while (_tiers.length > 1) {
+            _tiers.removeLast().dispose();
+          }
+          _tiers.first.min.text = '1';
+        }
+      });
+
+  Widget _retailEditor() {
+    final errs = _tierIssues(_tiers).errs;
+    final r = _tiers.first;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Expanded(
+              child: Text('Prix à la pièce (TND)',
+                  textAlign: TextAlign.center,
+                  style: AppTheme.body(size: 10.5, weight: FontWeight.w600, color: _faint))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text('Ancien prix',
+                  textAlign: TextAlign.center,
+                  style: AppTheme.body(size: 10.5, weight: FontWeight.w600, color: _faint))),
+        ]),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+              child: _input(r.price, '0.000',
+                  number: true, dense: true, align: TextAlign.center, error: errs.isNotEmpty && errs[0] != null)),
+          const SizedBox(width: 8),
+          Expanded(child: _input(r.old, '—', number: true, dense: true, align: TextAlign.center)),
+        ]),
+        if (errs.isNotEmpty && errs[0] != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(errs[0]!, style: AppTheme.body(size: 11.5, color: _red)),
+          ),
+      ],
+    );
+  }
+
   // ═══════ Section : prix ═══════
   Widget _priceSection() {
     final first = _tiers.isNotEmpty ? _tiers.first.min.text.trim() : '';
@@ -1812,19 +1862,31 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     return _section(
       key: _keys['price_tiers'],
       icon: Icons.sell_outlined,
-      title: 'Prix de gros',
-      trailing: Container(
+      title: _isRetail ? 'Prix à la pièce' : 'Prix de gros',
+      trailing: _isRetail ? null : Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(999)),
         child: Text('MOQ ${first.isEmpty ? '—' : '$first $unit'}',
             style: AppTheme.body(size: 11, weight: FontWeight.w700, color: _orange)),
       ),
       children: [
+        _switchCard(
+          value: _isRetail,
+          onChanged: _toggleRetail,
+          title: 'Vente au détail (à la pièce)',
+          desc: 'Active si tu vends ce produit uniquement à l’unité : un seul prix, sans minimum. Le badge « Détail » s’affichera sur le produit.',
+        ),
+        const SizedBox(height: 12),
+        if (_isRetail) ...[
+          _retailEditor(),
+          _errText(_errors['price_tiers']),
+        ] else ...[
         _info(Icons.sell_outlined,
             'Fixe un prix qui baisse selon la quantité commandée, c’est le principe du gros. Ex : 1–9 à 25 TND, 10–49 à 22 TND, 50+ à 18 TND. La première tranche définit la quantité minimum de commande (MOQ).'),
         _tierEditor(_tiers),
         _errText(_errors['price_tiers']),
         _helper('Le prix doit diminuer quand la quantité augmente. La borne haute de chaque tranche se calcule toute seule.'),
+        ],
         const SizedBox(height: 16),
         _switchCard(
           value: _priceHidden,
@@ -2472,7 +2534,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            'MOQ : ${firstTier.min.text.trim()} $unit'
+                            _isRetail ? 'Vente à la pièce' : 'MOQ : ${firstTier.min.text.trim()} $unit'
                             '${valid.length > 1 ? ' · ${valid.length} tranches de prix' : ''}',
                             style: AppTheme.body(size: 11.5, color: _mute),
                           ),

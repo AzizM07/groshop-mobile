@@ -21,6 +21,7 @@ const _tagChoice = Color(0xFF2C6BFF);
 const _tagShipping = Color(0xFF00A85A);
 const _tagTop = Color(0xFFFF8A00);
 const _tagOut = Color(0xFF8A94A0);
+const _tagRetail = Color(0xFF0E9F8E); // RETAIL_V128 : « Détail »
 /// Nombre maximum d'étiquettes devant le nom.
 const _maxTitleBadges = 2;
 const _star = Color(0xFFFFCE00);
@@ -152,7 +153,7 @@ class ProductCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: _gap),
               child: Text.rich(TextSpan(
-                text: 'Quantité min. : ${p.moq} ${p.unit}',
+                text: p.isRetail ? 'Vente à la pièce' : 'Quantité min. : ${p.moq} ${p.unit}',
                 style: AppTheme.body(size: 11.5, color: _ink).copyWith(height: _lh),
                 children: [
                   if (p.soldCount != null)
@@ -239,6 +240,7 @@ class ProductCard extends StatelessWidget {
   /// (Rupture › Promo › Top ventes › Choix+ › Livraison offerte › Tendance).
   List<InlineSpan> _titleBadges(Product p, bool showTab) {
     final list = <Widget>[
+      if (p.isRetail) _tag('Détail', _tagRetail, 10),
       if (!p.inStock) _tag('Rupture', _tagOut, 10),
       if (p.badgeFlash && !showTab) _tag('Promo', _tagPromo, 10),
       if (p.isTopSeller) _tag('Top ventes', _tagTop, 10),

@@ -21,7 +21,7 @@ import '../../widgets/neutral_refresh.dart';
 
 /// 1re pub du fil « Pour vous » : après ce nombre de produits (elle se charge dès l'ouverture de l'accueil),
 /// puis une pub tous les 15 produits. Augmente la valeur pour la placer plus bas dans le fil.
-const _firstAdAfter = 4;
+const _firstAdAfter = 6; // ADS_V124
 
 /// Accueil : header FIXE + contenu qui glisse d'une catégorie à l'autre.
 ///
@@ -364,53 +364,9 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     );
   }
 
-  /// Se reconstruit quand la disponibilité des pubs change (plus de case vide si « no fill »).
-  Widget _feed(List<Product> items, double top) => ValueListenableBuilder<bool>(
-        valueListenable: AdsService.noFill,
-        builder: (context, noFill, child) => _feedInner(items, top),
-      );
-
-  /// ADS_V121 : les produits restent en grille 2 colonnes ; chaque pub est une bande pleine largeur
-  /// (le modèle MEDIUM était écrasé dans une demi-colonne). Une clé stable par segment / par pub
-  /// garde les pubs chargées quand le fil s'agrandit.
-  List<Widget> _feedSlivers(List<Product?> feed) {
-    final out = <Widget>[];
-    var run = <Product>[];
-    var segs = 0;
-    var ads = 0;
-    void flush(bool last) {
-      if (run.isEmpty) return;
-      final products = run;
-      run = <Product>[];
-      out.add(SliverPadding(
-        key: ValueKey('feed-seg-${segs++}'),
-        padding: EdgeInsets.fromLTRB(12, out.isEmpty ? 8 : 0, 12, last ? 24 : 0),
-        sliver: SliverMasonryGrid.count(
-          crossAxisCount: 2,
-          crossAxisSpacing: 10,
-          mainAxisSpacing: 12,
-          childCount: products.length,
-          itemBuilder: (context, i) => ProductCard(product: products[i]),
-        ),
-      ));
-    }
-
-    for (final p in feed) {
-      if (p == null) {
-        flush(false);
-        out.add(SliverList(
-          key: ValueKey('feed-ad-${ads++}'),
-          delegate: SliverChildListDelegate(const [
-            NativeAdTile(autoHeight: true, wide: true, margin: EdgeInsets.fromLTRB(12, 12, 12, 12)),
-          ]),
-        ));
-      } else {
-        run.add(p);
-      }
-    }
-    flush(true);
-    return out;
-  }
+  /// ADS_V127 : emplacements pub fixes (plus de reconstruction du fil quand une pub échoue :
+  /// la case de cette pub se referme seule).
+  Widget _feed(List<Product> items, double top) => _feedInner(items, top);
 
   Widget _feedInner(List<Product> items, double top) {
     // Feed mixte : 1 annonce tous les 15 produits (jamais en dernière position).
@@ -420,7 +376,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       feed.add(all[i]);
       final n = i + 1; // ADS_V120
       final adSlot = n == _firstAdAfter || (n > _firstAdAfter && (n - _firstAdAfter) % 15 == 0);
-      if (adSlot && i != all.length - 1 && AdsConfig.enabled && !AdsService.noFill.value) feed.add(null);
+      if (adSlot && i != all.length - 1 && AdsConfig.enabled) feed.add(null);
     }
     // Page 1 affichée : on prépare tout de suite la suivante.
     if (_extra.isEmpty && _hasMore && !_loadingMore && !_moreFailed) {
@@ -435,7 +391,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       child: CustomScrollView(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        cacheExtent: 1200,
+        cacheExtent: 1200, // ADS_V126
         slivers: [
           const HeaderInsetSliver(),
           const SliverToBoxAdapter(child: MobileHeroGrid()),
@@ -456,7 +412,22 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                   style: AppTheme.body(size: 19, weight: FontWeight.w700, color: const Color(0xFF0F1419))),
             ),
           ),
-          ..._feedSlivers(feed), // ADS_V121
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+            sliver: SliverMasonryGrid.count(
+              crossAxisCount: 2,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 12,
+              childCount: feed.length,
+              itemBuilder: (context, i) {
+                final p = feed[i];
+                if (p == null) {
+                  return const NativeAdTile(autoHeight: true); // ADS_V119 : hauteur calculée par la tuile
+                }
+                return ProductCard(product: p);
+              },
+            ),
+          ),
           // Bas de liste : chargement de la suite, ou « Réessayer » si le réseau a échoué
           if (_hasMore || _moreFailed)
             SliverToBoxAdapter(

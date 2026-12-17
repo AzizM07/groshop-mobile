@@ -570,7 +570,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text('Quantité', style: AppTheme.body(size: 16, weight: FontWeight.w600, color: _ink)),
-                          Text('MOQ $_moq ${_u(p, _moq)}', style: AppTheme.body(size: 13, color: _mute)),
+                          Text(p.isRetail ? 'Vente à la pièce' : 'MOQ $_moq ${_u(p, _moq)}', style: AppTheme.body(size: 13, color: _mute)),
                         ]),
                       ),
                       Container(
@@ -1162,6 +1162,25 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         child: Text(t, style: AppTheme.body(size: 11, weight: FontWeight.w700, color: fg)),
       );
 
+  // RETAIL_V128 : bandeau bien visible pour un produit vendu uniquement à la pièce
+  Widget _retailBanner() => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE8F7F5),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFBDE8E2)),
+        ),
+        child: Row(children: [
+          _badge('Détail', const Color(0xFF0E9F8E), Colors.white),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('Ce produit est vendu à la pièce, sans quantité minimum.',
+                style: AppTheme.body(size: 13, weight: FontWeight.w500, color: const Color(0xFF0B5F55))),
+          ),
+        ]),
+      );
+
   // ── Prix : texte sur fond blanc, tag -X% orange, paliers, quantité ──
   Widget _priceBlock(ProductDetail p) {
     final t = _tiers;
@@ -1171,6 +1190,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (p.isRetail) _retailBanner(),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: AlignmentDirectional.centerStart,
@@ -1222,7 +1242,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         const SizedBox(height: 14),
         _qtyRow(p),
         const SizedBox(height: 6),
-        Text('Commande minimale : $_moq ${_u(p, _moq)}',
+        Text(p.isRetail ? 'Vente à la pièce, sans minimum' : 'Commande minimale : $_moq ${_u(p, _moq)}',
             style: AppTheme.body(
                 size: 12,
                 weight: _qtyValid ? FontWeight.w400 : FontWeight.w700,
