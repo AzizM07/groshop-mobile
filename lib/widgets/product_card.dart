@@ -21,7 +21,24 @@ const _tagChoice = Color(0xFF2C6BFF);
 const _tagShipping = Color(0xFF00A85A);
 const _tagTop = Color(0xFFFF8A00);
 const _tagOut = Color(0xFF8A94A0);
-const _tagRetail = Color(0xFF0E9F8E); // RETAIL_V128 : « Détail »
+const _tagRetail = Color(0xFF6D3EF5); // RETAIL_V129 : « Détail » (violet)
+
+/// RETAIL_V129 : onglet « DÉTAIL » collé en haut à gauche de la photo.
+class _RetailTab extends StatelessWidget {
+  const _RetailTab();
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(7, 3, 9, 3),
+        decoration: const BoxDecoration(
+          color: _tagRetail,
+          borderRadius: BorderRadius.only(bottomRight: Radius.circular(10)),
+        ),
+        child: Text('DÉTAIL',
+            maxLines: 1,
+            style: AppTheme.body(size: 10, weight: FontWeight.w800, color: Colors.white)
+                .copyWith(letterSpacing: 0.3, height: 1.2)),
+      );
+}
 /// Nombre maximum d'étiquettes devant le nom.
 const _maxTitleBadges = 2;
 const _star = Color(0xFFFFCE00);
@@ -93,6 +110,7 @@ class ProductCard extends StatelessWidget {
                                 )
                               : const ColoredBox(color: Color(0xFFF7F8FA)),
                     ),
+                    if (p.isRetail) const Positioned(top: 0, left: 0, child: _RetailTab()),
                   ]),
                 ),
               ),
@@ -153,7 +171,7 @@ class ProductCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: _gap),
               child: Text.rich(TextSpan(
-                text: p.isRetail ? 'Vente à la pièce' : 'Quantité min. : ${p.moq} ${p.unit}',
+                text: p.isRetail ? 'Vente au détail' : 'Quantité min. : ${p.moq} ${p.unit}',
                 style: AppTheme.body(size: 11.5, color: _ink).copyWith(height: _lh),
                 children: [
                   if (p.soldCount != null)
@@ -240,7 +258,6 @@ class ProductCard extends StatelessWidget {
   /// (Rupture › Promo › Top ventes › Choix+ › Livraison offerte › Tendance).
   List<InlineSpan> _titleBadges(Product p, bool showTab) {
     final list = <Widget>[
-      if (p.isRetail) _tag('Détail', _tagRetail, 10),
       if (!p.inStock) _tag('Rupture', _tagOut, 10),
       if (p.badgeFlash && !showTab) _tag('Promo', _tagPromo, 10),
       if (p.isTopSeller) _tag('Top ventes', _tagTop, 10),
