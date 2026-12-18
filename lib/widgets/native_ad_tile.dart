@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:unity_levelplay_mediation/unity_levelplay_mediation.dart';
 import 'native_ad_pool.dart';
+import 'native_ad_preload.dart';
 
 /// Cellule native ad (Unity LevelPlay, modèle prédéfini « MEDIUM »).
 ///
@@ -50,7 +51,11 @@ class NativeAdTile extends ConsumerStatefulWidget {
 
 class _NativeAdTileState extends ConsumerState<NativeAdTile>
     with AutomaticKeepAliveClientMixin {
-  LevelPlayNativeAd? _ad;
+  // NATIVE_PRELOAD_V131 : la pub vient de la réserve préchargée (NativePreloader).
+  PooledNativeAd? _entry;
+  bool _preloaded = false; // déjà chargée avant la création de la vue
+  bool _retried = false;
+  final AdWatchdog _watchdog = AdWatchdog();
   bool _loaded = false;
   bool _givenUp = false; // vrai = aucune pub dispo → on masque la cellule
   Timer? _timeout;
@@ -105,25 +110,56 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
     if (_createAd()) setState(() {});
   }
 
-  /// Crée la pub dès que le SDK est prêt. Renvoie true si elle vient d'être créée.
+  /// Prend une pub dans la réserve dès que le SDK est prêt. Renvoie true si prise.
   bool _createAd() {
-    if (!AdsService.ready.value || _ad != null) return false;
+    if (!AdsService.ready.value || _entry != null) return false;
     _startTimeout(30); // ADS_V127 : filet de securite, le vrai delai part quand la vue existe
-    _ad = LevelPlayNativeAd.builder()
-        .withPlacementName(AdsConfig.nativePlacement)
-        .withListener(_NativeListener(
-          onLoaded: () {
-            AdsService.markFilled();
-            if (mounted) setState(() => _loaded = true);
-          },
-          onFailed: (msg) {
-            debugPrint('NATIVE AD FAIL >>> $msg');
-            AdsService.markNoFill();
-            if (mounted) setState(() => _givenUp = true);
-          },
-        ))
-        .build();
+    final e = NativePreloader.instance.take(placement: AdsConfig.nativePlacement);
+    e.onChange = () => _onEntry(e);
+    _entry = e;
+    _preloaded = e.loaded;
+    if (e.loaded) {
+      _loaded = true; // déjà prête : affichage immédiat
+      _timeout?.cancel();
+      AdsService.markFilled();
+    }
     return true;
+  }
+
+  void _onEntry(PooledNativeAd e) {
+    if (e != _entry) return;
+    if (e.loaded) {
+      _timeout?.cancel();
+      AdsService.markFilled();
+      if (mounted) setState(() => _loaded = true);
+    } else if (e.failed) {
+      debugPrint('NATIVE AD FAIL >>> ${e.error}');
+      AdsService.markNoFill();
+      if (mounted) setState(() => _givenUp = true);
+    }
+  }
+
+  void _onViewCreated() {
+    final e = _entry;
+    if (e == null) return;
+    if (!_loaded) _startTimeout(12); // ADS_V127
+    e.start(); // sans effet si le préchargement l'a déjà lancée
+    if (_preloaded && !_retried) {
+      // Sécurité : pub préchargée restée 6 s visible sans impression → pub neuve.
+      _watchdog.watch(() => context, e, () {
+        if (!mounted || _retried) return;
+        _retried = true;
+        final fresh = NativePreloader.instance
+            .create(start: false, placement: AdsConfig.nativePlacement);
+        fresh.onChange = () => _onEntry(fresh);
+        e.destroy();
+        setState(() {
+          _entry = fresh;
+          _loaded = false;
+          _preloaded = false;
+        });
+      });
+    }
   }
 
   @override
@@ -131,9 +167,8 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
     _timeout?.cancel();
     _scrolling?.removeListener(_onScrollState);
     AdsService.ready.removeListener(_onReady);
-    try {
-      _ad?.destroyAd();
-    } catch (_) {}
+    _watchdog.cancel();
+    _entry?.destroy();
     super.dispose();
   }
 
@@ -147,7 +182,7 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
     final Widget body = LayoutBuilder(builder: (context, c) {
       final w = c.maxWidth.isFinite ? c.maxWidth : 150.0;
       final h = c.maxHeight.isFinite ? c.maxHeight : NativeAdTile.heightFor(context, w);
-      final ad = _ad;
+      final e = _entry;
       return RepaintBoundary(child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: SizedBox(
@@ -156,19 +191,17 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (ad != null && _viewAllowed)
+              if (e != null && _viewAllowed)
                 LevelPlayNativeAdView(
-                  nativeAd: ad,
+                  key: ObjectKey(e),
+                  nativeAd: e.ad,
                   templateType: LevelPlayTemplateType.MEDIUM,
                   width: w,
                   height: h,
-                  onPlatformViewCreated: () {
-                    _startTimeout(12); // ADS_V127
-                    ad.loadAd();
-                  },
+                  onPlatformViewCreated: _onViewCreated,
                 ),
               // Skeleton tant que la pub n'est pas chargée.
-              if (!_loaded) const _AdSkeleton(),
+              if (!_loaded || !_viewAllowed) const _AdSkeleton(),
             ],
           ),
         ),
@@ -185,25 +218,6 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile>
       }),
     );
   }
-}
-
-class _NativeListener extends LevelPlayNativeAdListener {
-  _NativeListener({required this.onLoaded, required this.onFailed});
-  final VoidCallback onLoaded;
-  final void Function(String message) onFailed;
-
-  @override
-  void onAdLoaded(LevelPlayNativeAd nativeAd, AdInfo adInfo) => onLoaded();
-
-  @override
-  void onAdLoadFailed(LevelPlayNativeAd nativeAd, IronSourceError error) =>
-      onFailed(error.toString());
-
-  @override
-  void onAdClicked(LevelPlayNativeAd nativeAd, AdInfo adInfo) {}
-
-  @override
-  void onAdImpression(LevelPlayNativeAd nativeAd, AdInfo adInfo) {}
 }
 
 /// Skeleton animé (shimmer maison, sans package) affiché le temps qu'une pub
