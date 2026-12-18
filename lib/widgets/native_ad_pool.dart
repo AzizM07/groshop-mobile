@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:unity_levelplay_mediation/unity_levelplay_mediation.dart';
+import 'native_ad_preload.dart';
 
 /// Réglages des pubs (Unity LevelPlay).
 ///
@@ -34,6 +35,26 @@ class AdsService {
   /// Repasse à faux si une pub se charge. Remis à zéro à chaque lancement de l'app.
   static final ValueNotifier<bool> noFill = ValueNotifier<bool>(false);
   static bool _started = false;
+
+  /// Vaut true dès que LevelPlay est prêt (false si pas de pub / délai 20 s).
+  static Future<bool> waitReady() async {
+    if (!AdsConfig.enabled) return false;
+    await init();
+    if (ready.value) return true;
+    final c = Completer<bool>();
+    late VoidCallback l;
+    l = () {
+      if (ready.value && !c.isCompleted) {
+        ready.removeListener(l);
+        c.complete(true);
+      }
+    };
+    ready.addListener(l);
+    return c.future.timeout(const Duration(seconds: 20), onTimeout: () {
+      ready.removeListener(l);
+      return false;
+    });
+  }
 
   // Réessais automatiques après un échec (secondes) : 30 s, 1 min, 2 min, puis toutes les 5 min.
   static const _retryDelays = <int>[30, 60, 120, 300];
@@ -103,6 +124,12 @@ class NativeAdPool extends Notifier<List<Object>> {
   @override
   List<Object> build() {
     AdsService.init();
+    // NATIVE_PRELOAD_V131 : réserve de pubs natives préchargées dès l'ouverture.
+    NativePreloader.instance.configure(
+      placement: AdsConfig.nativePlacement,
+      ensureInit: AdsService.waitReady,
+    );
+    NativePreloader.instance.warmUp();
     return const [];
   }
 }
