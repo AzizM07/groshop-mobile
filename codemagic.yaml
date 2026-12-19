@@ -1,5 +1,7 @@
-# codemagic.yaml de GROSHOP - premier build : simulateur iOS (sans signature, sans compte Apple)
+# codemagic.yaml de GROSHOP
 workflows:
+
+  # 1) Simulateur iOS (sans signature, sans compte Apple) : donne Runner.zip pour Appetize
   ios-simulator:
     name: iOS simulateur (GROSHOP)
     max_build_duration: 60
@@ -19,3 +21,34 @@ workflows:
           zip -r Runner.zip Runner.app
     artifacts:
       - build/ios/iphonesimulator/Runner.zip
+
+  # 2) Release signee : donne le .ipa et l'envoie a App Store Connect
+  ios-release:
+    name: iOS release (GROSHOP)
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: inglicence_asc
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: tn.groshop.groshop
+    scripts:
+      - name: Dependances Flutter
+        script: flutter pub get
+      - name: Appliquer les profils de signature
+        script: xcode-project use-profiles
+      - name: Build IPA signe
+        script: |
+          flutter build ipa --release \
+            --build-number=$PROJECT_BUILD_NUMBER \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
