@@ -114,5 +114,7 @@
 		<false/>
 		<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>GROSHOP utilise votre position pour renseigner automatiquement votre adresse de livraison.</string>
 </dict>
 </plist>
