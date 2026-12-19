@@ -5,9 +5,11 @@ import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
+import '../../data/api/safety_api.dart';
 import '../../data/models/messaging_models.dart';
 import '../../state/auth_provider.dart';
 import '../../state/conversation_provider.dart';
+import '../safety/safety_ui.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
 const _orange = Color(0xFFFF7F02);
@@ -77,6 +79,49 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _toBottom();
   }
 
+  /// ⭐ Déc. 2026 (App Store 1.2) : bloquer / débloquer l'autre personne de la conversation.
+  Future<void> _toggleBlock(bool currentlyBlocked) async {
+    final api = ref.read(safetyApiProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    if (currentlyBlocked) {
+      try {
+        await api.unblockConversation(widget.conversationId);
+        ref.invalidate(conversationsProvider);
+        ref.invalidate(conversationProvider(widget.conversationId));
+        messenger.showSnackBar(const SnackBar(content: Text('Utilisateur débloqué.')));
+      } catch (_) {
+        messenger.showSnackBar(const SnackBar(content: Text('Impossible de débloquer. Réessayez.')));
+      }
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Bloquer ce fournisseur ?'),
+        content: const Text(
+            'Vous ne recevrez plus ses messages et il ne pourra plus vous écrire. '
+            'Vous pourrez le débloquer dans Paramètres › Utilisateurs bloqués.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Bloquer', style: TextStyle(color: Color(0xFFDC2626))),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await api.blockConversation(widget.conversationId);
+      ref.invalidate(conversationsProvider);
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Utilisateur bloqué.')));
+      context.canPop() ? context.pop() : context.go('/dashboard/messages');
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Impossible de bloquer. Réessayez.')));
+    }
+  }
+
   String _time(DateTime? d) {
     if (d == null) return '';
     final l = d.toLocal();
@@ -103,13 +148,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final logo = detail?.supplier?.logoUrl ?? widget.hint?.logoUrl;
     final slug = (detail?.supplierSlug.isNotEmpty ?? false) ? detail!.supplierSlug : (widget.hint?.slug ?? '');
     final online = detail?.supplier?.isOnline ?? false;
+    final blockedByMe = detail?.blockedByMe ?? false;
+    final blockedMe = detail?.blockedMe ?? false;
     final msgs = st.messages;
 
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
         child: Column(children: [
-          _appBar(name, logo, slug, online, st.loading && detail == null),
+          _appBar(name, logo, slug, online, st.loading && detail == null, blockedByMe),
           if (detail?.productName != null && detail!.productName!.isNotEmpty) _productBar(detail.productName!),
           Expanded(
             child: Container(
@@ -136,7 +183,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         ),
             ),
           ),
-          _composer(),
+          if (blockedByMe)
+            _blockedBar('Vous avez bloqué ce fournisseur.', action: 'Débloquer', onAction: () => _toggleBlock(true))
+          else if (blockedMe)
+            _blockedBar('Vous ne pouvez plus répondre à cette conversation.')
+          else
+            _composer(),
         ]),
       ),
     );
@@ -165,7 +217,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  Widget _appBar(String name, String? logo, String slug, bool online, bool loading) => Container(
+  Widget _appBar(String name, String? logo, String slug, bool online, bool loading, bool blocked) => Container(
         decoration: const BoxDecoration(
           color: Colors.white,
           border: Border(bottom: BorderSide(color: _line)),
@@ -208,6 +260,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 if (slug.isNotEmpty) const Icon(Icons.chevron_right_rounded, size: 22, color: _faint),
               ]),
             ),
+          ),
+          // ⭐ Déc. 2026 : signaler la conversation / bloquer (App Store 1.2)
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, color: _ink),
+            onSelected: (v) {
+              if (v == 'report') {
+                showReportSheet(context,
+                    targetType: 'conversation',
+                    targetId: widget.conversationId,
+                    title: 'Signaler cette conversation');
+              } else {
+                _toggleBlock(blocked);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'report', child: Text('Signaler')),
+              PopupMenuItem(value: 'block', child: Text(blocked ? 'Débloquer' : 'Bloquer')),
+            ],
           ),
         ]),
       );
@@ -323,6 +393,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             padding: const EdgeInsetsDirectional.only(top: 3, start: 4, end: 4),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Text(_time(m.createdAt), style: AppTheme.body(size: 12, color: _mute)),
+              if (!mine)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => showReportSheet(context,
+                      targetType: 'message', targetId: m.id, title: 'Signaler ce message'),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 10, top: 4, bottom: 4),
+                    child: Text('Signaler', style: AppTheme.body(size: 12, color: _faint)),
+                  ),
+                ),
               if (mine) Padding(padding: const EdgeInsetsDirectional.only(start: 4),
                   child: Icon(m.isRead ? Icons.done_all : Icons.done, size: 15, color: m.isRead ? _seen : _faint)),
             ]),
@@ -331,6 +411,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
     );
   }
+
+  Widget _blockedBar(String text, {String? action, VoidCallback? onAction}) => Container(
+        width: double.infinity,
+        color: Colors.white,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(children: [
+              Expanded(child: Text(text, style: AppTheme.body(size: 14, color: _mute))),
+              if (action != null) TextButton(onPressed: onAction, child: Text(action)),
+            ]),
+          ),
+        ),
+      );
 
   Widget _composer() {
     final can = _input.text.trim().isNotEmpty && !_sending;

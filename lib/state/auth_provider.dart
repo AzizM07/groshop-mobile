@@ -73,6 +73,13 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     await ref.read(authApiProvider).logout();
     state = const AsyncData(AuthState());
   }
+
+  /// Après la suppression du compte : le serveur a déjà révoqué les sessions,
+  /// on efface juste les cookies locaux et l'état (pas d'appel /logout).
+  Future<void> clearSession() async {
+    await ref.read(cookieStoreProvider).clear();
+    state = const AsyncData(AuthState());
+  }
 }
 
 final authProvider = AsyncNotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);

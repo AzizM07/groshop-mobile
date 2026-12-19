@@ -104,6 +104,17 @@ class AccountApi {
     ));
   }
 
+  /// POST /auth/settings/delete/ — suppression définitive du compte (⭐ App Store 5.1.1(v)).
+  /// [passwordOrWord] : le mot de passe, ou le mot SUPPRIMER pour un compte Google / Facebook
+  /// (le serveur n'utilise que celui qui correspond au type de compte).
+  /// Lève une DioException (400) si le mot de passe est faux ou si une commande est en cours.
+  Future<void> deleteAccount(String passwordOrWord) async {
+    _ok(await _dio.post(
+      '/auth/settings/delete/',
+      data: {'password': passwordOrWord, 'confirm': passwordOrWord},
+    ));
+  }
+
   /// PATCH /auth/language/ — 'fr' | 'en' | 'ar'
   Future<void> setLanguage(String lang) async {
     _ok(await _dio.patch('/auth/language/', data: {'language': lang}));

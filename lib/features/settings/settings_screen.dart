@@ -10,6 +10,7 @@ import '../../core/theme.dart';
 import '../../data/api/account_api.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/saved_list_kit.dart';
+import '../safety/safety_ui.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
 const _langs = <(String, String)>[('fr', 'Français'), ('en', 'English'), ('ar', 'العربية')];
@@ -90,6 +91,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } catch (_) {
       if (mounted) _snack('Langue enregistrée sur cet appareil.');
     }
+  }
+
+  /// ⭐ Suppression définitive du compte, depuis l'app (App Store 5.1.1(v)).
+  Future<void> _deleteAccount() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
+    final done = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
+    if (done != true) return;
+    await ref.read(authProvider.notifier).clearSession();
+    try {
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (_) {}
+    messenger.showSnackBar(const SnackBar(content: Text('Votre compte a été supprimé.')));
+    router.go('/login');
   }
 
   Future<void> _logout() async {
@@ -183,6 +202,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _row(Icons.notifications_none, 'Notifications', onTap: () => context.push('/parametres/notifications'), last: true),
           ]),
 
+          // ⭐ Déc. 2026 (App Store 1.2 + 5.1.1(v)) : utilisateurs bloqués + suppression du compte
+          if (user != null)
+            _group([
+              _row(Icons.block_outlined, 'Utilisateurs bloqués',
+                  onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const BlockedUsersScreen()),
+                      )),
+              _row(Icons.delete_outline, 'Supprimer mon compte',
+                  danger: true, onTap: _deleteAccount, last: true),
+            ]),
+
           _group([
             _row(Icons.headset_mic_outlined, 'Aide et assistance', onTap: () => context.push('/assistance')),
             _row(Icons.work_outline, 'Devenir fournisseur', external: true,
@@ -229,7 +259,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
 
   Widget _row(IconData icon, String label,
-          {String? value, required VoidCallback onTap, bool external = false, bool last = false}) =>
+          {String? value, required VoidCallback onTap, bool external = false, bool last = false, bool danger = false}) =>
       InkWell(
         onTap: onTap,
         child: Container(
@@ -238,9 +268,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             border: last ? null : const Border(bottom: BorderSide(color: SavedColors.line)),
           ),
           child: Row(children: [
-            Icon(icon, size: 21, color: SavedColors.ink),
+            Icon(icon, size: 21, color: danger ? SavedColors.danger : SavedColors.ink),
             const SizedBox(width: 14),
-            Expanded(child: Text(label, style: AppTheme.body(size: 15, color: SavedColors.ink))),
+            Expanded(child: Text(label, style: AppTheme.body(size: 15, color: danger ? SavedColors.danger : SavedColors.ink))),
             if (value != null) ...[
               Text(value, style: AppTheme.body(size: 14, color: SavedColors.mute)),
               const SizedBox(width: 4),
@@ -249,6 +279,101 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ]),
         ),
       );
+}
+
+// ─────────────────────────── Suppression du compte ───────────────────────────
+class _DeleteAccountDialog extends ConsumerStatefulWidget {
+  const _DeleteAccountDialog();
+  @override
+  ConsumerState<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
+  final _pwd = TextEditingController();
+  bool _busy = false;
+  bool _show = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _pwd.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    if (_pwd.text.isEmpty) {
+      setState(() => _error = 'Saisissez votre mot de passe pour confirmer.');
+      return;
+    }
+    setState(() { _busy = true; _error = null; });
+    final navigator = Navigator.of(context);
+    try {
+      await ref.read(accountApiProvider).deleteAccount(_pwd.text);
+      if (mounted) navigator.pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = _errorText(e, 'Impossible de supprimer le compte. Réessayez.');
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: const Text('Supprimer mon compte'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text("Cette action est définitive. Votre compte sera désactivé, vos adresses, votre panier "
+                "et vos préférences seront effacés, et vous serez déconnecté. "
+                "Les commandes en cours doivent d'abord être terminées.",
+                style: AppTheme.body(size: 14, color: SavedColors.ink)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _pwd,
+              obscureText: !_show,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: tr('Mot de passe'),
+                helperText: tr('Compte Google ou Facebook : tapez SUPPRIMER'),
+                helperMaxLines: 2,
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: IconButton(
+                  icon: Icon(_show ? Icons.visibility_off : Icons.visibility, size: 20),
+                  onPressed: () => setState(() => _show = !_show),
+                ),
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text.raw(_error!, style: AppTheme.body(size: 13, color: SavedColors.danger)),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: _busy ? null : _submit,
+            child: Text(_busy ? 'Suppression…' : 'Supprimer définitivement',
+                style: const TextStyle(color: SavedColors.danger)),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ─────────────────────────── Mot de passe ───────────────────────────

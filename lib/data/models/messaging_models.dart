@@ -128,6 +128,8 @@ class ConversationDetail {
   final String? productName, productId;
   final List<ChatMessage> messages;
   final DateTime? serverTime;
+  /// ⭐ Déc. 2026 : j'ai bloqué l'autre personne / elle m'a bloqué.
+  final bool blockedByMe, blockedMe;
 
   const ConversationDetail({
     required this.id,
@@ -140,6 +142,8 @@ class ConversationDetail {
     this.productId,
     this.messages = const [],
     this.serverTime,
+    this.blockedByMe = false,
+    this.blockedMe = false,
   });
 
   factory ConversationDetail.fromJson(Map j) {
@@ -158,6 +162,8 @@ class ConversationDetail {
           ? (j['messages'] as List).whereType<Map>().map(ChatMessage.fromJson).toList()
           : const [],
       serverTime: _dt(j['server_time']),
+      blockedByMe: j['blocked_by_me'] == true,
+      blockedMe: j['blocked_me'] == true,
     );
   }
 }

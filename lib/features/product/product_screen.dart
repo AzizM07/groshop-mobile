@@ -23,6 +23,7 @@ import '../../widgets/page_tracker.dart';
 import '../../widgets/product_card.dart';
 import '../../widgets/native_ad_tile.dart'; // ⚠️ adapte le chemin si NativeAdTile est ailleurs
 import '../messages/draft_chat_screen.dart';
+import '../safety/safety_ui.dart';
 import 'widgets/customization_sheet.dart';
 import 'widgets/questions_section.dart';
 
@@ -1947,6 +1948,20 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             )),
       );
 
+  void _reportReview(String reviewId) {
+    final loggedIn = ref.read(authProvider).valueOrNull?.isAuthenticated ?? false;
+    if (!loggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Connexion requise.'),
+          action: SnackBarAction(label: tr('Se connecter'), onPressed: () => context.push('/login')),
+        ),
+      );
+      return;
+    }
+    showReportSheet(context, targetType: 'review', targetId: reviewId, title: 'Signaler cet avis');
+  }
+
   Widget _reviewsSection(ProductDetail p) {
     final count = p.ratingCount > 0 ? p.ratingCount : _reviews.length;
     final filtered = _reviews.where((r) {
@@ -2042,6 +2057,15 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                   _stars(r.rating.round(), 12),
                   const Spacer(),
                   Text(_dmy(r.createdAt), style: AppTheme.body(size: 12.5, color: _faint)),
+                  // ⭐ Déc. 2026 : signaler un avis (App Store 1.2)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _reportReview(r.id),
+                    child: const Padding(
+                      padding: EdgeInsets.fromLTRB(10, 4, 0, 4),
+                      child: Icon(Icons.flag_outlined, size: 18, color: _faint),
+                    ),
+                  ),
                 ]),
                 if (r.label != null && r.label!.isNotEmpty)
                   Padding(
