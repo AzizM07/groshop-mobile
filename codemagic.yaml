@@ -1,0 +1,21 @@
+# codemagic.yaml de GROSHOP - premier build : simulateur iOS (sans signature, sans compte Apple)
+workflows:
+  ios-simulator:
+    name: iOS simulateur (GROSHOP)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Dependances Flutter
+        script: flutter pub get
+      - name: Build pour le simulateur iOS
+        script: flutter build ios --simulator --debug
+      - name: Zip de l'app
+        script: |
+          cd build/ios/iphonesimulator
+          zip -r Runner.zip Runner.app
+    artifacts:
+      - build/ios/iphonesimulator/Runner.zip
