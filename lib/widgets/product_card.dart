@@ -258,7 +258,7 @@ class ProductCard extends StatelessWidget {
   /// (Rupture › Promo › Top ventes › Choix+ › Livraison offerte › Tendance).
   List<InlineSpan> _titleBadges(Product p, bool showTab) {
     final list = <Widget>[
-      if (!p.inStock) _tag('Rupture', _tagOut, 10),
+      // RUPTURE_LABEL_OFF : plus d'étiquette « Rupture » sur les cartes
       if (p.badgeFlash && !showTab) _tag('Promo', _tagPromo, 10),
       if (p.isTopSeller) _tag('Top ventes', _tagTop, 10),
       if (p.badgeChoice) _tag('Choix', _tagChoice, 10, plus: true),
