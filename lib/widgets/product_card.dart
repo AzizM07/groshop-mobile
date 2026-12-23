@@ -136,8 +136,20 @@ class ProductCard extends StatelessWidget {
           // ── Prix (16,00 TND) ──
           if (p.priceLocked)
             // Prix réservé aux comptes vérifiés : le backend renvoie 0 → ne pas l'afficher.
-            Text('Prix révélé au lancement',
-                style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink).copyWith(height: 1.1))
+            // RESELLER_PRICE_V1 : « Prix réservé aux revendeurs » (cadenas + orange de la carte, sans fond)
+            Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.lock_outline_rounded, size: 14, color: _orange),
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text('Prix réservé aux revendeurs',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.body(size: 12, weight: FontWeight.w600, color: _orange).copyWith(height: 1.2)),
+              ),
+            ])
           else
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 5, children: [
             Text.rich(TextSpan(

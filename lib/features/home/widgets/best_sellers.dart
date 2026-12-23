@@ -192,9 +192,17 @@ class BestSellerCard extends StatelessWidget {
 
             // Prix — jamais « 0,00 » quand le prix est réservé aux comptes vérifiés
             if (p.priceLocked)
-              Text('Prix réservé',
-                  maxLines: 1,
-                  style: AppTheme.body(size: small ? 12.5 : 15, weight: FontWeight.w700, color: const Color(0xFF00A3C4)))
+              // RESELLER_PRICE_V1 : même rendu que la carte produit (cadenas + orange, sans fond)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.lock_outline_rounded, size: small ? 13 : 15, color: const Color(0xFFFF7F02)),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text('Prix réservé aux revendeurs',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: small ? 11.5 : 13, weight: FontWeight.w600, color: const Color(0xFFFF7F02)).copyWith(height: 1.2)),
+                ),
+              ])
             else
               Text.rich(
                 TextSpan(
