@@ -1,16 +1,16 @@
 import 'dart:async';
-import 'package:flutter/material.dart' hide Text;
-import 'package:groshop/core/i18n/text.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/push_service.dart';
-import '../../core/theme.dart';
 import '../../state/auth_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../data/api/products_api.dart';
 import 'dart:convert';
 import '../../core/image_warmup.dart';
 import '../../data/storage/shared_preferences_provider.dart';
+import 'groshop_splash_animation.dart';
+import 'splash_snow.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -29,7 +29,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   Future<void> _run() async {
     await Future.wait([
-      Future.delayed(const Duration(milliseconds: 500)),
+      // SPLASH_ANIM_V2 : on attend la fin de l'animation du logo (3,1 s), le reste se charge pendant ce temps.
+      Future.delayed(GroshopSplashAnimation.duration),
       _waitAuthReady(),
       _preloadHome(),
     ]);
@@ -103,32 +104,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final snow = isSnowSeason(); // neige du 15 déc. au 10 janv.
     return Scaffold(
       backgroundColor: Colors.white,
-      body: Center(
-        child: AnimatedOpacity(
-          opacity: _fadeOut ? 0 : 1,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeInOut,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0.92, end: 1),
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeOut,
-            builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(28), // ⬅️ cadre arrondi
-              child: Image.asset(
-                'assets/images/logo.png',
-                width: 130,
-                height: 130,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Text(
-                  'GROSHOP',
-                  style: AppTheme.display(size: 34, color: AppColors.primary),
-                ),
-              ),
-            ),
-          ),
+      body: AnimatedOpacity(
+        opacity: _fadeOut ? 0 : 1,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const GroshopSplashAnimation(),
+            if (snow) const SplashSnow(),
+          ],
         ),
       ),
     );

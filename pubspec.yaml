@@ -62,6 +62,7 @@ flutter:
     enable-swift-package-manager: false
 
   assets:
+    - assets/animations/
     - assets/images/
     - assets/tunisia_regions.json
     - assets/i18n/
