@@ -8,10 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:lottie/lottie.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/resellers.dart'; // PRODUCTPAGE_APP_V29
 import '../../core/theme.dart';
+import '../../data/api/business_api.dart';
 import '../../data/api/analytics_api.dart';
 import '../../data/api/products_api.dart';
 import '../../data/api/supplier_api.dart';
@@ -31,7 +32,6 @@ import 'widgets/questions_section.dart';
 
 // ── Palette lumineuse (orange GROSHOP + accents vifs) ──
 const _orange = Color(0xFFFF7F02);
-const _track = Color(0xFFF2F2EF);
 const _orangeTint = Color(0xFFFFF6EE);
 const _ink = Color(0xFF17171A);
 const _sub = Color(0xFF3A3A40);
@@ -41,9 +41,6 @@ const _line = Color(0xFFEFEFEC);
 const _border = Color(0xFFDEDEDA);
 const _chipBg = Color(0xFFF5F6F8);
 const _green = Color(0xFF12B84F);
-const _greenDot = Color(0xFF22D05F);
-const _blue = Color(0xFF1E88FF);
-const _red = Color(0xFFFF3B30);
 const _star = Color(0xFFFFB800);
 const _pageBg = Color(0xFFF2F2EF);
 /// Violet réservé à la personnalisation (comme le web).
@@ -53,9 +50,10 @@ const _purpleTint = Color(0xFFF3EEFF);
 const _gap = 8.0;
 /// Violet « Choix GROSHOP » et bleu du sceau vérifié (comme le web).
 const _violet = Color(0xFF7C5CFF);
-/// Animation affichée à côté du nombre de ventes (carte boutique).
-const _soldLottie = 'assets/lottie/sold.json';
 const _sealBlue = Color(0xFF1EA7FD);
+/// Orange du site (fiche V29) et orange vif des valeurs chiffrées.
+const _orangeWeb = Color(0xFFFF7A2B);
+const _valueOrange = Color(0xFFFF5E00);
 
 /// Rangées horizontales : largeur d'une carte produit.
 const _cardW = 150.0;
@@ -73,13 +71,6 @@ String _fmt(num n) {
     b.write(p[0][i]);
   }
   return '${b.toString()},${p[1]}';
-}
-
-/// 5234 → « 5 000+ », 870 → « 870 » (comme AliExpress).
-String _soldLabel(int n) {
-  if (n >= 10000) return '${(n ~/ 10000) * 10} 000+';
-  if (n >= 1000) return '${n ~/ 1000} 000+';
-  return '$n';
 }
 
 class ProductScreen extends ConsumerStatefulWidget {
@@ -150,6 +141,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   bool _allReviews = false;
   String _revFilter = 'all'; // all · 5 · 4 · photo
   final GlobalKey _reviewsKey = GlobalKey();
+  final GlobalKey _techKey = GlobalKey();
+  final GlobalKey _qaKey = GlobalKey();
 
   // Défilement : bascule status bar claire/sombre au scroll.
   final ScrollController _scroll = ScrollController();
@@ -680,8 +673,11 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   }
 
   /// Tap sur « X avis » → descend jusqu'à la section Avis (sous la barre épinglée).
-  void _scrollToReviews() {
-    final ctx = _reviewsKey.currentContext;
+  void _scrollToReviews() => _scrollToKey(_reviewsKey);
+
+  /// Descend jusqu'à une section (sous la barre épinglée).
+  void _scrollToKey(GlobalKey key) {
+    final ctx = key.currentContext;
     if (ctx == null || !_scroll.hasClients) return;
     final box = ctx.findRenderObject() as RenderBox?;
     if (box == null) return;
@@ -737,15 +733,15 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Column(children: [
                   _card(p),
+                  if (p.specs.isNotEmpty || p.description.trim().isNotEmpty) _summary(p),
                   _services(p),
-                  if (p.supplierName != null) _supplierCard(p),
-                  if (p.specs.isNotEmpty) _highlights(p),
                   _presentation(p),
                   _caracBlock(p),
-                  _techFold(p),
+                  KeyedSubtree(key: _techKey, child: _techFold(p)),
                   if (_similar.isNotEmpty) _row('Produits similaires', _similar, adKey: 'similar-ad'),
                   _reviewsSection(p),
-                  _qaSection(p),
+                  KeyedSubtree(key: _qaKey, child: _qaSection(p)),
+                  if (p.supplierName != null) _supplierCard(p),
                   if (_reco.isNotEmpty) _row('Produits qui peuvent vous plaire', _reco, adKey: 'reco-ad'),
                 ]),
               ),
@@ -1055,109 +1051,61 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   // → paliers orange → quantité + total → variantes.
 
   Widget _card(ProductDetail p) {
-    final badges = _badges(p);
+    // PRODUCTPAGE_APP_V29 : comme le site — titre · stock (point vert animé) · note · questions · réf.,
+    // puis le grand prix, puis (si besoin) le bloc « Prix réservé aux revendeurs », les choix et la quantité.
+    final count = p.ratingCount > 0 ? p.ratingCount : _reviews.length;
+    final underline = AppTheme.body(size: 14, color: _ink)
+        .copyWith(decoration: TextDecoration.underline, decorationColor: _ink);
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(p.name,
-            maxLines: 3,
+            maxLines: 4,
             overflow: TextOverflow.ellipsis,
-            style: AppTheme.body(size: 17, weight: FontWeight.w600, color: _ink).copyWith(height: 1.35)),
-        const SizedBox(height: 6),
-        _ratingRow(p),
-        if (badges.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, children: badges),
-        ],
+            style: AppTheme.body(size: 21, weight: FontWeight.w700, color: _ink).copyWith(height: 1.28, letterSpacing: -0.4)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 14, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          _StockLabel(inStock: p.inStock, size: 15.5),
+          if (p.ratingAvg > 0 || count > 0)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text.raw(p.ratingAvg.toStringAsFixed(1).replaceAll('.', ','),
+                  style: AppTheme.body(size: 14, weight: FontWeight.w800, color: _ink)),
+              const SizedBox(width: 6),
+              ...List.generate(5, (i) {
+                final full = i < p.ratingAvg.floor();
+                final half = !full && i < p.ratingAvg;
+                return Icon(half ? Icons.star_half_rounded : Icons.star_rounded,
+                    size: 15, color: (full || half) ? _star : const Color(0xFFE5E7EB));
+              }),
+              const SizedBox(width: 6),
+              GestureDetector(onTap: _scrollToReviews, child: Text('$count avis', style: underline)),
+            ])
+          else
+            Text("Pas encore d'avis", style: AppTheme.body(size: 14, color: _mute)),
+          GestureDetector(onTap: () => _scrollToKey(_qaKey), child: Text('Poser une question', style: underline)),
+          if (p.reference != null && p.reference!.isNotEmpty)
+            Text.rich(TextSpan(children: [
+              TextSpan(text: '${tr('Réf.')} '),
+              TextSpan(text: p.reference!, style: AppTheme.body(size: 14, color: _ink)),
+            ]), style: AppTheme.body(size: 14, color: _mute)),
+        ]),
+        if (p.badgeChoice)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: _badge('Choix GROSHOP', _violet, Colors.white),
+          ),
         if (p.priceLocked)
-          _lockedPrice()
+          _resellerLock(p)
         else if (_isQuote)
           _quoteBlock()
         else
-          _priceBlock(p),
+          _priceHead(p),
         ...p.choiceGroups.map(_variantGroup),
-        if (p.reference != null && p.reference!.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text('Réf. ${p.reference}', style: AppTheme.body(size: 11.5, color: _faint)),
-          ),
+        if (!p.priceLocked && !_isQuote) _buyBlock(p),
       ]),
     );
-  }
-
-  // ── Note · ventes · avis + stock à droite (une seule ligne) ──
-  Widget _ratingRow(ProductDetail p) {
-    final count = p.ratingCount > 0 ? p.ratingCount : _reviews.length;
-    Widget dot() => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Text('·', style: AppTheme.body(size: 13, color: _mute)),
-        );
-
-    final left = <Widget>[];
-    if (p.ratingAvg > 0) {
-      left.addAll([
-        Row(mainAxisSize: MainAxisSize.min, children: List.generate(5, (i) {
-          final full = i < p.ratingAvg.floor();
-          final half = !full && i < p.ratingAvg;
-          return Icon(half ? Icons.star_half_rounded : Icons.star_rounded,
-              size: 15, color: (full || half) ? _star : const Color(0xFFE5E7EB));
-        })),
-        const SizedBox(width: 5),
-        Text(p.ratingAvg.toStringAsFixed(1), style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink)),
-      ]);
-    }
-    if (p.soldCount > 0) {
-      if (left.isNotEmpty) left.add(dot());
-      left.add(Text('${_soldLabel(p.soldCount)} vendus', style: AppTheme.body(size: 13, color: _mute)));
-    }
-    if (count > 0) {
-      if (left.isNotEmpty) left.add(dot());
-      left.add(GestureDetector(
-        onTap: _scrollToReviews,
-        child: Text('$count avis',
-            style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _blue)
-                .copyWith(decoration: TextDecoration.underline, decorationColor: _blue)),
-      ));
-    }
-    if (left.isEmpty) {
-      left.add(Text('Nouveau produit', style: AppTheme.body(size: 13, color: _mute)));
-    }
-
-    return Row(children: [
-      Expanded(child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: left)),
-      const SizedBox(width: 8),
-      Container(
-        width: 7,
-        height: 7,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: p.inStock ? _greenDot : _red),
-      ),
-      const SizedBox(width: 5),
-      Text(p.inStock ? 'En stock' : 'Hors stock',
-          style: AppTheme.body(size: 13, weight: FontWeight.w700, color: p.inStock ? _green : _red)),
-    ]);
-  }
-
-  // ── Badges pleins et vifs (le stock est sur la ligne de note) ──
-  List<Widget> _badges(ProductDetail p) {
-    final b = <Widget>[];
-    if (p.badgeChoice) b.add(_badge('Choix GROSHOP', _violet, Colors.white));
-    if (p.supplierVerified) {
-      b.add(Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: const Color(0xFF9ED3F7)),
-        ),
-        child: Text('✓ Fournisseur vérifié',
-            style: AppTheme.body(size: 11.5, weight: FontWeight.w700, color: const Color(0xFF0A78C2))),
-      ));
-    }
-    if (_hasVideo) b.add(_badge('▶ Vidéo', const Color(0xFF8B5CF6), Colors.white));
-    if (p.priceLocked) b.add(_badge('Prix réservé', const Color(0xFF00B8D9), Colors.white));
-    if (_canCustomize) b.add(_badge(_isQuote ? 'Sur devis' : 'Personnalisable', _purple, Colors.white));
-    return b;
   }
 
   Widget _badge(String t, Color bg, Color fg) => Container(
@@ -1198,14 +1146,11 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         ]),
       );
 
-  // ── Prix : texte sur fond blanc, tag -X% orange, paliers, quantité ──
-  Widget _priceBlock(ProductDetail p) {
-    final t = _tiers;
+  // ── Prix : grand prix, ancien prix barré, « −X % », « par pièce · TVA incluse » ──
+  Widget _priceHead(ProductDetail p) {
     final promo = _oldPrice > _unitPrice;
-    final saving = _oldPrice - _unitPrice;
-
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (p.isRetail) _retailBanner(),
         FittedBox(
@@ -1216,60 +1161,76 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(_fmt(_unitPrice),
-                  style: AppTheme.body(size: 28, weight: FontWeight.w800, color: _ink)
-                      .copyWith(letterSpacing: -0.5, height: 1.1)),
-              const SizedBox(width: 5),
-              Text('TND', style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
-              const SizedBox(width: 5),
-              Text('/ ${_unit(p)}', style: AppTheme.body(size: 14, color: _mute)),
+              Text.raw('${_fmt(_unitPrice)} TND',
+                  style: AppTheme.body(size: 35, weight: FontWeight.w700, color: _ink).copyWith(letterSpacing: -1.4, height: 1)),
               if (promo) ...[
                 const SizedBox(width: 10),
-                Text(_fmt(_oldPrice),
-                    style: AppTheme.body(size: 13, color: _faint)
+                Text.raw(_fmt(_oldPrice),
+                    style: AppTheme.body(size: 16, color: _faint)
                         .copyWith(decoration: TextDecoration.lineThrough, decorationColor: _faint)),
                 if (_disc > 0) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(4)),
-                    child: Text('-$_disc%',
-                        style: AppTheme.body(size: 12, weight: FontWeight.w800, color: Colors.white)),
-                  ),
+                  const SizedBox(width: 8),
+                  Text.raw('−$_disc %', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _valueOrange)),
                 ],
               ],
             ],
           ),
         ),
-        if (promo && saving > 0) ...[
-          const SizedBox(height: 4),
-          Text.rich(
-            TextSpan(style: AppTheme.body(size: 12.5, weight: FontWeight.w500, color: _mute), children: [
-              const TextSpan(text: 'Promo grossiste · vous économisez '),
-              TextSpan(text: '${_fmt(saving)} TND',
-                  style: AppTheme.body(size: 12.5, weight: FontWeight.w800, color: _orange)),
-              TextSpan(text: ' par ${_unit(p)}'),
-            ]),
-          ),
-        ],
-        if (t.length > 1) ...[
-          const SizedBox(height: 14),
-          _tierRow(p, t),
-        ],
-        const SizedBox(height: 14),
-        _qtyRow(p),
         const SizedBox(height: 6),
-        Text(p.isRetail ? 'Vente au détail' : 'Commande minimale : $_moq ${_u(p, _moq)}',
-            style: AppTheme.body(
-                size: 12,
-                weight: _qtyValid ? FontWeight.w400 : FontWeight.w700,
-                color: _qtyValid ? _faint : _orange)),
+        Text('par ${_unit(p)} · TVA incluse', style: AppTheme.body(size: 14, color: _mute)),
         if (_mustCustomize) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           _customNote(p),
         ],
-        if (_canCustomize && !_mustCustomize) ...[
+      ]),
+    );
+  }
+
+  /// Prix selon la quantité · quantité · conseil « ajoutez N » · économie · personnalisation.
+  Widget _buyBlock(ProductDetail p) {
+    final t = _tiers;
+    final sorted = [...t]..sort((a, b) => a.minQty.compareTo(b.minQty));
+    PriceTier? next;
+    for (final x in sorted) {
+      if (x.minQty > _qty) {
+        next = x;
+        break;
+      }
+    }
+    final saving = (_oldPrice - _unitPrice) * _qty;
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (t.length > 1) ...[
+          _tierRow(p, t),
+          const SizedBox(height: 20),
+        ],
+        _qtyRow(p),
+        if (next != null && _qtyValid && next.price < _unitPrice) ...[
           const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () => setState(() => _qty = next!.minQty),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+              decoration: BoxDecoration(color: const Color(0xFFFFF4EC), borderRadius: BorderRadius.circular(12)),
+              child: Text.raw(
+                tr('Ajoutez {} {} et payez {} TND au lieu de {}.')
+                    .replaceFirst('{}', '${next.minQty - _qty}')
+                    .replaceFirst('{}', tr(_u(p, next.minQty - _qty)))
+                    .replaceFirst('{}', _fmt(next.price))
+                    .replaceFirst('{}', _fmt(_unitPrice)),
+                style: AppTheme.body(size: 14, color: _ink).copyWith(height: 1.4),
+              ),
+            ),
+          ),
+        ],
+        if (_oldPrice > _unitPrice && _qty > 0 && saving > 0) ...[
+          const SizedBox(height: 10),
+          Text('Vous économisez ${_fmt(saving)} TND',
+              style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: const Color(0xFF1FB557))),
+        ],
+        if (_canCustomize && !_mustCustomize) ...[
+          const SizedBox(height: 14),
           _customizeButton(p),
         ],
       ]),
@@ -1333,32 +1294,33 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
 
   /// Paliers en sélecteur segmenté : piste grise, palier actif = carte blanche surélevée.
   /// Même largeur si ≤ 4, sinon la piste défile horizontalement.
+  /// Prix selon la quantité : une case par palier, un appui règle la quantité (comme le site).
   Widget _tierRow(ProductDetail p, List<PriceTier> t) {
-    final Widget row = t.length <= 4
-        ? Row(children: [
-            for (var i = 0; i < t.length; i++) ...[
-              if (i > 0) const SizedBox(width: 4),
-              Expanded(child: _tierChip(p, t[i])),
-            ],
-          ])
-        : SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (var i = 0; i < t.length; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
-                SizedBox(width: 100, child: _tierChip(p, t[i])),
-              ],
-            ]),
-          );
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: _track, borderRadius: BorderRadius.circular(12)),
-      child: row,
-    );
+    final rows = [...t]..sort((a, b) => a.minQty.compareTo(b.minQty));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Prix selon la quantité', style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
+      const SizedBox(height: 8),
+      LayoutBuilder(builder: (context, c) {
+        final perRow = (c.maxWidth / 112).floor().clamp(1, rows.length);
+        final w = (c.maxWidth - 8 * (perRow - 1)) / perRow;
+        return Wrap(spacing: 8, runSpacing: 8, children: [
+          for (var i = 0; i < rows.length; i++)
+            SizedBox(width: w, child: _tierChip(p, rows[i], rows.length > i + 1 ? rows[i + 1] : null)),
+        ]);
+      }),
+    ]);
   }
 
-  Widget _tierChip(ProductDetail p, PriceTier tier) {
+  Widget _tierChip(ProductDetail p, PriceTier tier, [PriceTier? following]) {
     final on = tier == _activeTier;
+    final from = tier.minQty;
+    final to = tier.maxQty ?? (following != null ? following.minQty - 1 : 0);
+    final u = tr(_u(p, to > 0 ? to : from));
+    final range = to <= 0
+        ? tr('{} {} et plus').replaceFirst('{}', '$from').replaceFirst('{}', u)
+        : to <= from
+            ? '$from $u'
+            : tr('{} à {} {}').replaceFirst('{}', '$from').replaceFirst('{}', '$to').replaceFirst('{}', u);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -1366,84 +1328,66 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         setState(() => _qty = tier.minQty);
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-        constraints: const BoxConstraints(minHeight: 52),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
         decoration: BoxDecoration(
-          color: on ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
-          boxShadow: on
-              ? const [BoxShadow(color: Color(0x1F000000), blurRadius: 3, offset: Offset(0, 1))]
-              : null,
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: on ? _orangeWeb : const Color(0xFFDDE1E6), width: on ? 2 : 1),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text('${_fmt(tier.price)} TND',
-                  style: AppTheme.body(size: 14.5, weight: FontWeight.w800, color: on ? _ink : _mute)),
-            ),
-            const SizedBox(height: 2),
-            Text(_tierLabel(p, tier),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 11.5, weight: FontWeight.w600, color: on ? _ink : _faint)),
-          ],
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text.raw(range, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+              style: AppTheme.body(size: 12.5, color: _mute)),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text.raw('${_fmt(tier.price)} TND', style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink)),
+          ),
+        ]),
       ),
     );
   }
 
-  /// Quantité : libellé | − qté + | total à droite.
+  /// Quantité : « Quantité » + « Min. N pièces », puis une pilule − N pièces +.
   Widget _qtyRow(ProductDetail p) {
-    final total = _qty * _unitPrice;
-    return Row(children: [
-      Text('Quantité', style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink)),
-      const SizedBox(width: 12),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+        Text('Quantité', style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
+        const Spacer(),
+        Text(p.isRetail ? 'Vente à la pièce' : 'Min. $_moq ${_u(p, _moq)}',
+            style: AppTheme.body(size: 13, color: _qtyValid ? _mute : _valueOrange)),
+      ]),
+      const SizedBox(height: 8),
       Container(
+        height: 50,
+        padding: const EdgeInsets.symmetric(horizontal: 5),
         decoration: BoxDecoration(
-          border: Border.all(color: _border),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0xFFC9CED6)),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
+        child: Row(children: [
           _stepBtn(Icons.remove_rounded, enabled: _qty > _moq,
               onTap: () => setState(() => _qty = (_qty - 1).clamp(_moq, 1 << 30))),
-          SizedBox(
-            width: 36,
+          Expanded(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text('$_qty', textAlign: TextAlign.center,
-                  style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink)),
+              child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic, children: [
+                Text.raw('$_qty', style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink)),
+                const SizedBox(width: 6),
+                Text(_u(p, _qty), style: AppTheme.body(size: 14, color: _mute)),
+              ]),
             ),
           ),
-          _stepBtn(Icons.add_rounded, enabled: true, onTap: () => setState(() => _qty += 1)),
+          _stepBtn(Icons.add_rounded, enabled: true, onTap: () => setState(() => _qty = (_qty < _moq ? _moq : _qty) + 1)),
         ]),
-      ),
-      const SizedBox(width: 10),
-      Expanded(
-        child: Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerEnd,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-              Text('Total', style: AppTheme.body(size: 12, color: _mute)),
-              Text('${_fmt(total)} TND', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
-            ]),
-          ),
-        ),
       ),
     ]);
   }
 
   Widget _stepBtn(IconData icon, {required bool enabled, required VoidCallback onTap}) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
+    return InkResponse(
+      radius: 22,
       onTap: enabled
           ? () {
               HapticFeedback.selectionClick();
@@ -1452,26 +1396,78 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
           : null,
       child: SizedBox(
         width: 44,
-        height: 40,
+        height: 44,
         child: Icon(icon, size: 20, color: enabled ? _ink : _border),
       ),
     );
   }
 
-  /// Prix masqué (réservé aux boutiques vérifiées).
-  Widget _lockedPrice() => Container(
-        margin: const EdgeInsets.only(top: 12),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: const Color(0xFFE6FAFF), borderRadius: BorderRadius.circular(12)),
-        child: Row(children: [
-          const Icon(Icons.lock_outline_rounded, size: 18, color: Color(0xFF00B8D9)),
+  /// « Prix réservé aux revendeurs » (comme le site, ResellerLock) : nom de la boutique,
+  /// cadenas orange, explication, puis « Contacter le fournisseur ».
+  Widget _resellerLock(ProductDetail p) {
+    final pending = ref.watch(proStatusProvider).valueOrNull == 'pending';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [BoxShadow(color: Color(0x1A0F1419), blurRadius: 30, offset: Offset(0, 8))],
+      ),
+      child: Column(children: [
+        if ((p.supplierName ?? '').isNotEmpty) ...[
+          Text.raw(p.supplierName!, textAlign: TextAlign.center,
+              style: AppTheme.body(size: 30, weight: FontWeight.w700, color: _ink).copyWith(height: 1.1, letterSpacing: -0.9)),
+          const SizedBox(height: 12),
+        ],
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Icon(Icons.lock_outline_rounded, size: 18, color: _orangeWeb),
           const SizedBox(width: 8),
-          Expanded(
-            child: Text('Prix sur devis — contactez le fournisseur pour connaître ses tarifs.',
-                style: AppTheme.body(size: 13, color: const Color(0xFF007A94))),
+          Flexible(
+            child: Text('Prix réservé aux revendeurs', textAlign: TextAlign.center,
+                style: AppTheme.body(size: 18, weight: FontWeight.w700, color: _orangeWeb).copyWith(height: 1.25)),
           ),
         ]),
-      );
+        const SizedBox(height: 6),
+        Text(
+          pending
+              ? "Votre compte pro est en cours de vérification. Le prix s'affichera dès qu'il sera validé."
+              : 'Vérifiez votre compte pro pour voir le prix et commander.',
+          textAlign: TextAlign.center,
+          style: AppTheme.body(size: 15, color: _mute).copyWith(height: 1.5),
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: OutlinedButton(
+            onPressed: _contacting ? null : _contactSupplier,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _ink,
+              side: const BorderSide(color: Color(0xFFC9CED6)),
+              shape: const StadiumBorder(),
+            ),
+            child: Text(_contacting ? 'Ouverture…' : 'Contacter le fournisseur',
+                style: AppTheme.body(size: 15.5, weight: FontWeight.w700, color: _ink)),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// « Voir le prix » : connexion d'abord si besoin, puis la vérification du compte pro.
+  Future<void> _openProVerification() async {
+    final user = ref.read(authProvider).valueOrNull?.user;
+    if (user == null) {
+      context.push('/login');
+      return;
+    }
+    await context.push(proVerifyPath);
+    if (!mounted) return;
+    ref.invalidate(proStatusProvider);
+    _load(); // compte validé entre-temps → le prix s'affiche
+  }
 
   // ── Variantes : vignettes 52 px (images) ou pastilles plates (texte) ──
   Widget _variantGroup(ChoiceGroup g) {
@@ -1551,15 +1547,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         padding: padding,
         color: Colors.white,
         child: child,
-      );
-
-  Widget _link(String label, VoidCallback onTap, {Color color = _blue}) => GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Text(label, style: AppTheme.body(size: 13, weight: FontWeight.w700, color: color)),
-        ),
       );
 
   Widget _img(String url) => CachedNetworkImage(cacheManager: AppImageCache.instance, 
@@ -1651,148 +1638,162 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     );
   }
 
-  // ── Carte boutique ──
-  // Avec bannière : bande pleine largeur (bord à bord, 0 marge gauche/droite)
-  // dont le fond est la bannière de la boutique, voile sombre, textes blancs.
-  // Sans bannière : bande blanche classique.
-  // Actions GROSHOP : uniquement « Voir la boutique » et « Contacter la boutique ».
+  // ── Carte boutique compacte (comme le site, ShopStrip) : bannière pâle fondue vers le blanc,
+  // logo carré qui dépasse, nom + sceau, ville · note, puis « Voir la boutique » et « Contacter ».
   Widget _supplierCard(ProductDetail p) {
     final name = p.supplierName ?? '';
-    final ratingCount = p.supplierRatingCount ?? 0;
-    final hasRating = p.supplierRating != null && ratingCount > 0;
+    final count = p.supplierRatingCount ?? 0;
     final place = <String?>[p.supplierCity, p.supplierWilaya]
         .where((e) => e != null && e.trim().isNotEmpty)
         .map((e) => e!.trim())
         .toSet()
         .join(', ');
+    final banner = (_supplierBanner ?? p.supplierBanner ?? '').trim();
+    final pics = banner.isNotEmpty ? [banner] : _imgs.take(4).toList();
+    final logo = p.supplierLogo ?? '';
 
-    final banner = _supplierBanner;
-    final hasBanner = banner != null && banner.trim().isNotEmpty;
-
-    final fg = hasBanner ? Colors.white : _ink;
-    final fgSub = hasBanner ? Colors.white.withOpacity(0.88) : _mute;
-    final linkColor = hasBanner ? Colors.white : _blue;
-    const textShadow = [Shadow(color: Color(0x66000000), blurRadius: 6)];
-
-    TextStyle st(double size, FontWeight w, Color c) =>
-        AppTheme.body(size: size, weight: w, color: c).copyWith(shadows: hasBanner ? textShadow : null);
-
-    const logo = 46.0;
-
-    final content = Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Container(
-            width: logo, height: logo,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white,
-              border: Border.all(color: hasBanner ? Colors.white : _line, width: hasBanner ? 2 : 1),
-              boxShadow: hasBanner
-                  ? const [BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 2))]
-                  : null,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: p.supplierLogo != null && p.supplierLogo!.isNotEmpty
-                ? _img(p.supplierLogo!)
-                : const Center(child: Icon(Icons.storefront_outlined, size: 24, color: _ink)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            GestureDetector(
-              onTap: () => _openSupplier(p),
-              behavior: HitTestBehavior.opaque,
-              child: Row(children: [
-                Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: st(15.5, FontWeight.w800, fg))),
-                if (p.supplierVerified)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 5),
-                    child: Icon(Icons.verified_rounded, size: 16, color: hasBanner ? const Color(0xFF5CB8FF) : _blue),
-                  ),
-                Icon(Icons.chevron_right_rounded, size: 18, color: fg),
-              ]),
-            ),
-            if (place.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              Row(children: [
-                Icon(Icons.location_on_outlined, size: 12, color: fgSub),
-                const SizedBox(width: 2),
-                Flexible(child: Text(place, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: st(12, FontWeight.w500, fgSub))),
-              ]),
-            ],
-          ])),
-        ]),
-        const SizedBox(height: 12),
-        Wrap(spacing: 16, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            if (hasRating) ...[
-              const Icon(Icons.star_rounded, size: 15, color: _star),
-              const SizedBox(width: 4),
-              Text(p.supplierRating!.toStringAsFixed(1), style: st(12.5, FontWeight.w700, fg)),
-              Text(' ($ratingCount)', style: st(12.5, FontWeight.w400, fgSub)),
-            ] else
-              Text('Nouveau vendeur', style: st(12.5, FontWeight.w600, fgSub)),
-          ]),
-          if (p.soldCount > 0)
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(
-                width: 20,
-                height: 20,
-                child: Lottie.asset(
-                  _soldLottie,
-                  repeat: true,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) =>
-                      const Icon(Icons.local_fire_department, size: 15, color: _orange),
-                ),
+    Widget btn(IconData icon, String label, VoidCallback? onTap) => Expanded(
+          child: SizedBox(
+            height: 44,
+            child: OutlinedButton(
+              onPressed: onTap,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _ink,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                side: const BorderSide(color: Color(0xFFC9CED6)),
+                shape: const StadiumBorder(),
               ),
-              const SizedBox(width: 4),
-              Text('${_soldLabel(p.soldCount)} vendus', style: st(12.5, FontWeight.w500, hasBanner ? fg : _sub)),
-            ]),
-        ]),
-        const SizedBox(height: 10),
-        Row(children: [
-          _link('Voir la boutique ›', () => _openSupplier(p), color: linkColor),
-          const SizedBox(width: 20),
-          _link(_contacting ? 'Ouverture…' : 'Contacter la boutique ›', _contactSupplier, color: linkColor),
-        ]),
-      ]),
-    );
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 16, color: _orangeWeb),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: _ink)),
+                ),
+              ]),
+            ),
+          ),
+        );
 
-    if (!hasBanner) {
-      return Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: _gap),
-        color: Colors.white,
-        child: content,
-      );
-    }
-
-    // Bord à bord : aucune marge ni coin arrondi, la bannière prend toute la largeur.
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(top: _gap),
-      child: Stack(children: [
-        // Bannière de la boutique en fond
-        Positioned.fill(child: _img(banner!)),
-        // Voile : léger en haut, plus dense en bas pour la lisibilité des textes
-        const Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x4D000000), Color(0x99000000), Color(0xCC000000)],
-                stops: [0.0, 0.55, 1.0],
-              ),
-            ),
-          ),
+      padding: const EdgeInsets.all(16),
+      color: Colors.white,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE3E6EA)),
         ),
-        content,
-      ]),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            height: 76,
+            child: pics.isEmpty
+                ? const SizedBox()
+                : ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (r) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.black, Colors.black, Colors.transparent],
+                      stops: [0, .35, 1],
+                    ).createShader(r),
+                    child: Opacity(
+                      opacity: .45,
+                      child: ColorFiltered(
+                        colorFilter: const ColorFilter.matrix(<double>[
+                          0.8425, 0.1788, 0.0180, 0, 0,
+                          0.0533, 0.9680, 0.0180, 0, 0,
+                          0.0533, 0.1788, 0.7680, 0, 0,
+                          0, 0, 0, 1, 0,
+                        ]), // saturation 0,75 (comme le site)
+                        child: Row(children: [for (final u in pics) Expanded(child: SizedBox.expand(child: _img(u)))]),
+                      ),
+                    ),
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                // Le logo (68 px) dépasse de 30 px sur la bannière, comme le site.
+                SizedBox(
+                  width: 68,
+                  height: 38,
+                  child: OverflowBox(
+                    alignment: Alignment.bottomCenter,
+                    minHeight: 68,
+                    maxHeight: 68,
+                    child: Container(
+                    width: 68,
+                    height: 68,
+                    padding: EdgeInsets.all(logo.isNotEmpty ? 4 : 0),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: const [BoxShadow(color: Color(0x240F1419), blurRadius: 16, offset: Offset(0, 4))],
+                    ),
+                    child: logo.isNotEmpty
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: CachedNetworkImage(
+                              cacheManager: AppImageCache.instance,
+                              imageUrl: logo,
+                              fit: BoxFit.contain,
+                              errorWidget: (_, __, ___) => const Icon(Icons.storefront_outlined, size: 30, color: Color(0xFF344054)),
+                            ),
+                          )
+                        : const Icon(Icons.storefront_outlined, size: 30, color: Color(0xFF344054)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      GestureDetector(
+                        onTap: () => _openSupplier(p),
+                        behavior: HitTestBehavior.opaque,
+                        child: Row(children: [
+                          Flexible(
+                            child: Text.raw(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink).copyWith(letterSpacing: -0.3)),
+                          ),
+                          if (p.supplierVerified) ...[
+                            const SizedBox(width: 5),
+                            const Icon(Icons.verified_rounded, size: 18, color: _sealBlue),
+                          ],
+                        ]),
+                      ),
+                      const SizedBox(height: 1),
+                      Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+                        Text(place.isNotEmpty ? place : 'Tunisie', style: AppTheme.body(size: 13.5, color: _mute)),
+                        if (count > 0 && p.supplierRating != null) ...[
+                          Text.raw('·', style: AppTheme.body(size: 13.5, color: _mute)),
+                          const Icon(Icons.star_rounded, size: 14, color: _star),
+                          Text.raw(p.supplierRating!.toStringAsFixed(1).replaceAll('.', ','),
+                              style: AppTheme.body(size: 13.5, color: _mute)),
+                          Text('($count avis)', style: AppTheme.body(size: 13.5, color: _mute)),
+                        ],
+                      ]),
+                    ]),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 2),
+              Row(children: [
+                btn(Icons.storefront_outlined, 'Voir la boutique', () => _openSupplier(p)),
+                const SizedBox(width: 8),
+                btn(Icons.chat_bubble_outline_rounded, _contacting ? 'Ouverture…' : 'Contacter',
+                    _contacting ? null : _contactSupplier),
+              ]),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 
@@ -1802,34 +1803,77 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         child: Text(t, style: AppTheme.body(size: 18, weight: FontWeight.w800, color: _ink).copyWith(letterSpacing: -0.2)),
       );
 
-  // ── Points forts : 4 premières caractéristiques en 2 colonnes ──
-  Widget _highlights(ProductDetail p) {
-    final shown = p.specs.take(4).toList();
-    Widget cell(Spec sp) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF9FAFB),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFF2F4F7)),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(sp.k, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 12, color: _mute)),
-            const SizedBox(height: 2),
-            Text(sp.v, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: _ink)),
-          ]),
-        );
-    final rows = <Widget>[];
-    for (var i = 0; i < shown.length; i += 2) {
-      if (rows.isNotEmpty) rows.add(const SizedBox(height: 8));
-      rows.add(Row(children: [
-        Expanded(child: cell(shown[i])),
-        const SizedBox(width: 8),
-        Expanded(child: i + 1 < shown.length ? cell(shown[i + 1]) : const SizedBox()),
-      ]));
-    }
+  // ── Résumé en une phrase + Points forts (une info par ligne), comme le site ──
+  Widget _summary(ProductDetail p) {
+    final specs = p.specs.where((s) => s.k.trim().isNotEmpty && s.v.trim().isNotEmpty).toList();
+    final desc = p.description.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final shortName = p.name.split(RegExp(r'\s[-–—]\s')).first.trim();
+    final items = specs.where((s) => s.v.length <= 70).take(6).toList();
+    final base = AppTheme.body(size: 16, color: const Color(0xFF3A434E)).copyWith(height: 1.7);
+
+    final Widget line = items.isEmpty
+        ? Text.raw(desc, maxLines: 4, overflow: TextOverflow.ellipsis, style: base)
+        : Text.rich(
+            TextSpan(children: [
+              TextSpan(text: shortName, style: const TextStyle(fontWeight: FontWeight.w700, color: _ink)),
+              for (final s in items) ...[
+                TextSpan(text: ' - ${s.k}\u00a0: '),
+                TextSpan(
+                  text: s.v,
+                  style: TextStyle(fontWeight: FontWeight.w700, color: RegExp(r'\d').hasMatch(s.v) ? _valueOrange : _ink),
+                ),
+              ],
+            ]),
+            style: base,
+          );
+
+    const max = 6;
     return _section(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_h('Points forts'), ...rows]),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        line,
+        if (specs.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('Points forts',
+              style: AppTheme.body(size: 22, weight: FontWeight.w700, color: _ink).copyWith(letterSpacing: -0.4)),
+          const SizedBox(height: 12),
+          Container(
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFE3E6EA)))),
+            child: Column(children: [
+              for (final s in specs.take(max))
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFFE3E6EA)))),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      flex: 38,
+                      child: Text.raw(s.k, style: AppTheme.body(size: 15.5, color: _mute).copyWith(height: 1.4)),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      flex: 62,
+                      child: Text.raw(s.v,
+                          style: AppTheme.body(size: 15.5, weight: FontWeight.w700, color: _ink).copyWith(height: 1.4)),
+                    ),
+                  ]),
+                ),
+            ]),
+          ),
+          if (specs.length > max)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => _scrollToKey(_techKey),
+                style: TextButton.styleFrom(foregroundColor: _ink, padding: const EdgeInsets.symmetric(vertical: 6)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('Voir toute la fiche technique', style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink)),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: _orangeWeb),
+                ]),
+              ),
+            ),
+        ],
+      ]),
     );
   }
 
@@ -2189,8 +2233,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     final shop = _barIcon(Icons.storefront_outlined, 'Boutique', () => _openSupplier(p));
     final chat = _barIcon(Icons.chat_bubble_outline_rounded, 'Chat', _contactSupplier, busy: _contacting);
     if (p.priceLocked) {
-      return bar([shop, Expanded(child: _mainBtn(_contacting ? 'Ouverture…' : 'Contacter la boutique',
-          Icons.chat_bubble_outline, _contactSupplier, enabled: !_contacting, pill: true))]);
+      // Prix réservé aux revendeurs : Boutique · Chat · « Voir le prix » (vérification du compte pro)
+      return bar([shop, chat, Expanded(child: _mainBtn('Voir le prix', Icons.lock_open_rounded, _openProVerification, pill: true))]);
     }
     if (mustCustomize) {
       return bar([
@@ -2553,5 +2597,74 @@ class _PhotoLightboxState extends State<_PhotoLightbox> {
         ),
       ]),
     );
+  }
+}
+
+
+// ═══════ « En stock » : point vert animé, sans fond (comme le site, StockLabel) ═══════
+class _StockLabel extends StatefulWidget {
+  final bool inStock;
+  final double size;
+  const _StockLabel({required this.inStock, this.size = 16});
+  @override
+  State<_StockLabel> createState() => _StockLabelState();
+}
+
+class _StockLabelState extends State<_StockLabel> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.inStock) _c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _StockLabel old) {
+    super.didUpdateWidget(old);
+    if (widget.inStock && !_c.isAnimating) _c.repeat();
+    if (!widget.inStock && _c.isAnimating) _c.stop();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.inStock ? const Color(0xFF22C55E) : const Color(0xFFDC2626);
+    final still = MediaQuery.of(context).disableAnimations || !widget.inStock;
+    Widget dot(double scale, double opacity) => Transform.scale(
+          scale: scale,
+          child: Opacity(
+            opacity: opacity,
+            child: Container(width: 9, height: 9, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          ),
+        );
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      SizedBox(
+        width: 9,
+        height: 9,
+        child: still
+            ? dot(1, 1)
+            : AnimatedBuilder(
+                animation: _c,
+                builder: (_, __) {
+                  final v = _c.value;
+                  final ease = 1 - (1 - v) * (1 - v); // ease-out
+                  final pulse = 1 + .2 * (v < .5 ? v * 2 : (1 - v) * 2);
+                  return Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                    dot(1 + 2 * ease, .35 * (1 - ease)),
+                    dot(pulse, 1),
+                  ]);
+                },
+              ),
+      ),
+      const SizedBox(width: 9),
+      Text(widget.inStock ? 'En stock' : 'Hors stock',
+          style: AppTheme.body(size: widget.size, weight: FontWeight.w700, color: color)),
+    ]);
   }
 }
