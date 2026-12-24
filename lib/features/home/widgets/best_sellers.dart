@@ -18,9 +18,6 @@ import '../../../widgets/product_card.dart'; // TREND_CARDS_APP_V114
 /// Nombre de produits dans la ligne horizontale.
 const _maxItems = 12;
 
-/// Combien de cartes tiennent sur la largeur de l'écran (2.2 = deux cartes
-/// entières + le début de la 3e, pour montrer qu'on peut faire défiler).
-const _cardsPerScreen = 2.3;
 
 const _gap = 12.0;
 const _sidePad = 16.0;
@@ -69,8 +66,8 @@ class BestSellers extends ConsumerWidget {
     if (items.isEmpty) return const SizedBox.shrink();
     final list = items.take(_maxItems).toList();
 
-    final screenW = MediaQuery.sizeOf(context).width;
-    final cardW = ((screenW - _sidePad - _gap * 2) / _cardsPerScreen).clamp(160.0, 220.0).toDouble(); // >= 160 : la ligne d'étoiles de la carte ne déborde jamais
+    // CARD_V36 : cartes de 156 px, comme le rail Tendances du site (la ligne d'étoiles ne déborde plus)
+    const cardW = 156.0;
     // Aucune hauteur fixe : la ligne prend la hauteur de ses cartes (photo + textes),
     // quelle que soit la taille de police du téléphone → jamais de débordement.
 

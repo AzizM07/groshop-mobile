@@ -17,6 +17,7 @@ import '../../data/api/products_api.dart';
 import '../../data/api/supplier_api.dart';
 import '../../state/auth_provider.dart';
 import '../../state/cart_provider.dart';
+import '../../state/favorites_provider.dart'; // FAV_HEART_V36
 import '../../data/models/product.dart';
 import '../../data/models/product_detail.dart';
 import '../../widgets/page_tracker.dart';
@@ -438,6 +439,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     try {
       final api = ref.read(productsApiProvider);
       next ? await api.addFavorite(_p!.id) : await api.removeFavorite(_p!.id);
+      ref.read(favoritesProvider.notifier).setLocal(_p!.id.toString(), next); // cœur des cartes à jour
     } catch (_) {
       if (mounted) setState(() => _wishlisted = !next);
     }

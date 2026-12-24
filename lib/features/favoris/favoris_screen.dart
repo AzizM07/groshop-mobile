@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
 import '../../data/api/account_api.dart';
+import '../../state/favorites_provider.dart'; // FAV_HEART_V36
 import '../../data/api/products_api.dart';
 import '../../data/models/product.dart';
 import '../../state/cart_provider.dart';
@@ -62,6 +63,7 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
     });
     try {
       await ref.read(productsApiProvider).removeFavorite(id);
+      ref.read(favoritesProvider.notifier).setLocal(id, false); // cœur des cartes à jour
     } catch (_) {/* optimiste : on garde le retrait local */}
   }
 

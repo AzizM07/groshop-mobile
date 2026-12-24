@@ -4,9 +4,13 @@ import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../data/models/product.dart';
+import '../state/auth_provider.dart';
+import '../state/favorites_provider.dart';
 
 const _orange = Color(0xFFFF7F02); // médailles (orange du logo)
 const _ink = Color(0xFF0F1419);
@@ -22,6 +26,8 @@ const _tagShipping = Color(0xFF00A85A);
 const _tagTop = Color(0xFFFF8A00);
 const _tagOut = Color(0xFF8A94A0);
 const _tagRetail = Color(0xFF6D3EF5); // RETAIL_V129 : « Détail » (violet)
+const _tagPhotoDiscount = Color(0xFFE5322D); // CARD_V36 : réduction posée sur la photo
+const _heartOn = Color(0xFFE5322D);
 
 /// RETAIL_V129 : onglet « DÉTAIL » collé en haut à gauche de la photo.
 class _RetailTab extends StatelessWidget {
@@ -71,8 +77,13 @@ class ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = product;
-    final (mn, _) = p.priceRange;
+    final (mn, mx) = p.priceRange;
     final showTab = promoTab && p.isPromo;
+    // CARD_V36 (comme le site) : une seule étiquette sur la photo — Choix+, sinon la réduction.
+    // L'onglet « DÉTAIL » garde sa place.
+    final hasDiscount = p.discount != null && p.discount! > 0;
+    final choiceOnPhoto = !p.isRetail && p.badgeChoice;
+    final discountOnPhoto = !p.isRetail && !p.badgeChoice && hasDiscount;
 
     return ContentDirection(child: GestureDetector(
       onTapDown: (_) => prefetchProduct(context, p.id.toString()),
@@ -92,8 +103,8 @@ class ProductCard extends StatelessWidget {
                 aspectRatio: 1,
                 child: ClipRRect(
                   borderRadius: showTab
-                      ? const BorderRadius.vertical(top: Radius.circular(8))
-                      : BorderRadius.circular(8),
+                      ? const BorderRadius.vertical(top: Radius.circular(12))
+                      : BorderRadius.circular(12),
                   child: Stack(fit: StackFit.expand, children: [
                     // PERF_V117 : photo directe (rupture : la photo reste normale, seule l'étiquette « Rupture » le signale)
                     Container(
@@ -111,6 +122,15 @@ class ProductCard extends StatelessWidget {
                               : const ColoredBox(color: Color(0xFFF7F8FA)),
                     ),
                     if (p.isRetail) const Positioned(top: 0, left: 0, child: _RetailTab()),
+                    if (choiceOnPhoto || discountOnPhoto)
+                      PositionedDirectional(
+                        top: 7,
+                        start: 7,
+                        child: choiceOnPhoto
+                            ? _tag('Choix', _tagChoice, 12.5, plus: true)
+                            : _tag('−${p.discount} %', _tagPhotoDiscount, 12.5),
+                      ),
+                    PositionedDirectional(end: 0, bottom: 0, child: FavoriteHeart(productId: p.id.toString())),
                   ]),
                 ),
               ),
@@ -124,7 +144,7 @@ class ProductCard extends StatelessWidget {
           // ── Nom (2 lignes) : étiquettes pleines DEVANT le nom, comme le web ──
           Text.rich(
             TextSpan(children: [
-              ..._titleBadges(p, showTab),
+              ..._titleBadges(p, showTab, choiceOnPhoto: choiceOnPhoto, discountOnPhoto: discountOnPhoto),
               TextSpan(text: p.name),
             ]),
             maxLines: 2,
@@ -153,14 +173,16 @@ class ProductCard extends StatelessWidget {
           else
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 5, children: [
             Text.rich(TextSpan(
-              text: '${_price(mn)}${p.isPriceRange ? '+' : ''} ',
-              style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink).copyWith(height: 1.1),
+              // CARD_V36 : prix plus grand (19, ou 15,5 pour une fourchette), comme le site
+              text: '${_price(mn)}${p.isPriceRange ? '–${_price(mx)}' : ''} ',
+              style: AppTheme.body(size: p.isPriceRange ? 15.5 : 19, weight: FontWeight.w700, color: _ink)
+                  .copyWith(height: 1.1, letterSpacing: p.isPriceRange ? -0.3 : -0.38),
               children: [TextSpan(text: 'TND', style: AppTheme.body(size: 10.5, weight: FontWeight.w600, color: _ink))],
             )),
             if (p.oldPrice != null && p.oldPrice! > mn)
               Text('${_price(p.oldPrice!)} TND',
                   style: AppTheme.body(size: 11, color: _faint).copyWith(decoration: TextDecoration.lineThrough, height: _lh)),
-            if (p.discount != null && p.discount! > 0) _tag('−${p.discount} %', _tagPromo, 10),
+            if (hasDiscount && !discountOnPhoto) _tag('−${p.discount} %', _tagPromo, 10),
           ]),
 
           // ── Étoiles + note + (avis) ──
@@ -174,22 +196,34 @@ class ProductCard extends StatelessWidget {
                 Text(p.ratingAvg!.toStringAsFixed(1),
                     style: AppTheme.body(size: 11, weight: FontWeight.w600, color: _ink).copyWith(height: _lh)),
                 if (p.reviewCount != null && p.reviewCount! > 0)
-                  Text(' · ${_count(p.reviewCount!)} avis', style: AppTheme.body(size: 10.5, color: _mute).copyWith(height: _lh)),
+                  Flexible(
+                    child: Text(' · ${_count(p.reviewCount!)} avis', maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: AppTheme.body(size: 10.5, color: _mute).copyWith(height: _lh)),
+                  ),
               ]),
             ),
 
-          // ── MOQ + vendus ──
+          // ── MOQ + vendus : pastille « Min. N » (CARD_V36, comme le site) ──
           if (p.moq != null)
             Padding(
-              padding: const EdgeInsets.only(top: _gap),
-              child: Text.rich(TextSpan(
-                text: p.isRetail ? 'Vente au détail' : 'Quantité min. : ${p.moq} ${p.unit}',
-                style: AppTheme.body(size: 11.5, color: _ink).copyWith(height: _lh),
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 3,
                 children: [
-                  if (p.soldCount != null)
-                    TextSpan(text: ' · ${_count(p.soldCount!)} vendus', style: AppTheme.body(size: 11.5, color: _mute)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(color: const Color(0xFFF2F3F6), borderRadius: BorderRadius.circular(999)),
+                    child: Text(p.isRetail ? 'Vente au détail' : 'Min. ${p.moq} ${p.unit}',
+                        maxLines: 1,
+                        style: AppTheme.body(size: 11.5, weight: FontWeight.w500, color: _ink).copyWith(height: _lh)),
+                  ),
+                  if (p.soldCount != null && p.soldCount! > 0)
+                    Text('${_count(p.soldCount!)} vendus',
+                        maxLines: 1, style: AppTheme.body(size: 11.5, color: _mute).copyWith(height: _lh)),
                 ],
-              )),
+              ),
             )
           else if (p.soldCount != null)
             Padding(padding: const EdgeInsets.only(top: _gap),
@@ -268,12 +302,12 @@ class ProductCard extends StatelessWidget {
 
   /// Étiquettes devant le nom : 2 au maximum, dans l'ordre de priorité du web
   /// (Rupture › Promo › Top ventes › Choix+ › Livraison offerte › Tendance).
-  List<InlineSpan> _titleBadges(Product p, bool showTab) {
+  List<InlineSpan> _titleBadges(Product p, bool showTab, {bool choiceOnPhoto = false, bool discountOnPhoto = false}) {
     final list = <Widget>[
       // RUPTURE_LABEL_OFF : plus d'étiquette « Rupture » sur les cartes
-      if (p.badgeFlash && !showTab) _tag('Promo', _tagPromo, 10),
+      if (p.badgeFlash && !showTab && !discountOnPhoto) _tag('Promo', _tagPromo, 10),
       if (p.isTopSeller) _tag('Top ventes', _tagTop, 10),
-      if (p.badgeChoice) _tag('Choix', _tagChoice, 10, plus: true),
+      if (p.badgeChoice && !choiceOnPhoto) _tag('Choix', _tagChoice, 10, plus: true),
       if (p.isFreeShipping) _tag('Livraison offerte', _tagShipping, 10),
       if (showTrendingBadge) _tag('Tendance', _tagTrend, 10),
     ];
@@ -283,6 +317,54 @@ class ProductCard extends StatelessWidget {
         const TextSpan(text: ' '),
       ],
     ];
+  }
+}
+
+/// FAV_HEART_V36 : cœur des favoris en bas de la photo (comme le site).
+/// Visiteur → page de connexion. Caché pour les comptes fournisseurs.
+class FavoriteHeart extends ConsumerWidget {
+  const FavoriteHeart({super.key, required this.productId});
+
+  final String productId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider).valueOrNull;
+    if (auth?.isSupplier ?? false) return const SizedBox.shrink();
+    final logged = auth?.user != null;
+    final on = logged && ref.watch(favoritesProvider).contains(productId);
+    return Semantics(
+      button: true,
+      toggled: on,
+      label: tr('Favori'),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (!logged) {
+            context.push('/login');
+            return;
+          }
+          ref.read(favoritesProvider.notifier).toggle(productId);
+        },
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: Color(0x290F1419), blurRadius: 6, offset: Offset(0, 1))],
+              ),
+              child: Icon(on ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  size: 17, color: on ? _heartOn : _ink),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
