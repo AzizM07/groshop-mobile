@@ -51,6 +51,8 @@ import '../features/supplier/supplier_badge_screen.dart'; // BADGE_APP_V113
 import '../features/supplier/supplier_ads_screen.dart';
 import '../features/supplier/supplier_ads_create_screen.dart';
 import '../features/trending/trending_screen.dart';
+import '../features/resellers/reseller_screen.dart'; // RESELLERS_APP_V1
+import '../features/resellers/pro_verification_screen.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -83,6 +85,7 @@ class _RouterNotifier extends ChangeNotifier {
         loc == '/historique' ||
         loc == '/boutiques-suivies' ||
         loc == '/commandes' ||
+        loc == '/verification-pro' ||
         loc == '/assistance' ||
         loc.startsWith('/parametres');
 
@@ -231,6 +234,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/parametres/notifications', builder: (_, __) => const NotificationPrefsScreen()),
 
       // ── Mon activité ──
+      // ── Espace revendeurs + vérification du compte pro (comme le site) ──
+      GoRoute(
+        path: '/revendeurs',
+        builder: (_, s) => ResellerScreen(initialBrand: s.uri.queryParameters['marque']),
+      ),
+      GoRoute(path: '/verification-pro', builder: (_, __) => const ProVerificationScreen()),
       GoRoute(path: '/favoris', builder: (_, __) => const FavorisScreen()),
       GoRoute(path: '/historique', builder: (_, __) => const HistoriqueScreen()),
       GoRoute(path: '/boutiques-suivies', builder: (_, __) => const BoutiquesSuiviesScreen()),

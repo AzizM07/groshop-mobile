@@ -1,17 +1,26 @@
+// lib/features/account/account_screen.dart — GROSHOP
+// ACCOUNT_CARDS_APP_V35 : page Compte en cartes blanches arrondies, comme le site
+// (components/MobileAccount.jsx, ACCOUNT_CARDS_V35) : profil, compteurs, commande
+// en cours (sinon panier), adresse manquante, mes commandes, Espace revendeurs,
+// raccourcis, favoris, vendre sur GROSHOP, explorer plus (fil infini).
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
 import '../../core/links.dart';
+import '../../core/resellers.dart';
 import '../../core/theme.dart';
 import '../../data/api/account_api.dart';
+import '../../data/api/api_client.dart';
+import '../../data/api/business_api.dart';
 import '../../data/api/orders_api.dart';
 import '../../data/api/products_api.dart';
 import '../../data/api/support_api.dart';
@@ -23,44 +32,46 @@ import '../../state/seen_store.dart';
 import '../../widgets/product_card.dart';
 import '../../widgets/neutral_refresh.dart';
 
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF7A2B);
 const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
 const _line = Color(0xFFE8EAED);
 const _bg = Color(0xFFF4F5F7);
+const _green = Color(0xFF22C55E);
+
+/// Fond orange très clair (icônes, boutons secondaires) et texte lisible dessus.
+const _soft = Color(0xFFFFF1E8);
+const _orangeText = Color(0xFFD4520A);
 
 /// Rouge vif et lumineux des pastilles de notification (jamais foncé).
 const _badgeRed = Color(0xFFFF3B30);
 
-/// Animation Lottie à gauche de « Commencez à vendre sur GROSHOP ».
-/// ⚠️ Mets ici le nom de ton fichier, et déclare-le dans pubspec.yaml.
+/// Animation Lottie à gauche de « Vendre sur GROSHOP ».
 const _sellLottie = 'assets/lottie/sell.json';
 
-String _fmt(num n) => n.toStringAsFixed(2).replaceAll('.', ',');
+/// « Explorer plus » : fil infini, 10 produits par page.
+const _recoPageSize = 10;
 
-/// Couleurs pleines et intenses de l'avatar (toutes lisibles avec une lettre blanche).
-const _avatarColors = <Color>[
-  Color(0xFFFF7F02), // orange GROSHOP
-  Color(0xFFE53935), // rouge
-  Color(0xFFD81B60), // framboise
-  Color(0xFF8E24AA), // violet
-  Color(0xFF5E35B1), // violet profond
-  Color(0xFF3949AB), // indigo
-  Color(0xFF1E88E5), // bleu
-  Color(0xFF00897B), // sarcelle
-  Color(0xFF43A047), // vert
-  Color(0xFFF4511E), // corail
-];
+/// 1234.5 → « 1 234,50 » (espace fine insécable pour les milliers).
+String _fmt(num n) {
+  final parts = n.toStringAsFixed(2).split('.');
+  final int = parts[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '\u202F');
+  return '$int,${parts[1]}';
+}
 
-/// Couleur « aléatoire » mais STABLE pour un même compte : dérivée de son
-/// identifiant, elle reste la même à chaque ouverture et sur tous les appareils.
-Color _avatarColor(String seed) {
-  var h = 0;
-  for (final c in seed.codeUnits) {
-    h = (h * 31 + c) & 0x7fffffff; // hash maison : String.hashCode n'est pas garanti stable
-  }
-  return _avatarColors[h % _avatarColors.length];
+/// Commande à montrer en haut : la plus avancée ; à égalité, la plus récente.
+const _stepOf = {'pending': 0, 'confirmed': 0, 'call_confirmed': 0, 'in_production': 1, 'shipped': 2};
+
+Map<String, dynamic>? _pickActiveOrder(List<Map<String, dynamic>>? orders) {
+  final list = (orders ?? const []).where((o) => _stepOf.containsKey(o['status'])).toList();
+  if (list.isEmpty) return null;
+  DateTime at(Map o) => DateTime.tryParse('${o['created_at'] ?? ''}') ?? DateTime(2000);
+  list.sort((a, b) {
+    final s = _stepOf[b['status']]! - _stepOf[a['status']]!;
+    return s != 0 ? s : at(b).compareTo(at(a));
+  });
+  return list.first;
 }
 
 class AccountScreen extends ConsumerStatefulWidget {
@@ -74,10 +85,17 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
   void onLangChanged() => _load();
 
   List<Map<String, dynamic>>? _orders, _toReview;
-  List<Product>? _favorites, _recommended;
+  List<Product>? _favorites;
   List<FollowedShop>? _shops;
+  int? _addressCount; // null = inconnu (erreur ou chargement)
   SeenStore? _seen;
   int _supportUnread = 0;
+
+  // « Explorer plus » : fil infini
+  List<Product>? _reco; // null = 1er chargement
+  int _recoPage = 0;
+  bool _recoMore = true;
+  bool _recoLoading = false;
 
   // ── Rafraîchissement automatique ────────────────────────────────
   GoRouter? _router;
@@ -117,8 +135,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
 
   bool get _isVisible => _currentPath == _myPath;
 
-  /// Retour sur l'onglet Compte (depuis le panier, le catalogue, ou une page
-  /// poussée comme /commandes) → on recharge les compteurs.
+  /// Retour sur l'onglet Compte → on recharge les compteurs.
   void _onRouteChanged() {
     if (!_isVisible) {
       _away = true;
@@ -140,24 +157,28 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
     if (mounted) setState(fn);
   }
 
-  /// Chargement complet (ouverture + pull-to-refresh). Attend VRAIMENT toutes
-  /// les requêtes : le spinner reste affiché jusqu'à la fin.
-  Future<void> _load() => Future.wait([
-        _loadSeen(),
-        _loadOrders(),
-        _loadFavorites(),
-        _loadShops(),
-        _loadSupportUnread(),
-        _loadRecommended(),
-      ]);
+  /// Chargement complet (ouverture + pull-to-refresh).
+  Future<void> _load() {
+    _reco = null;
+    _recoPage = 0;
+    _recoMore = true;
+    return Future.wait([
+      _loadSeen(),
+      _loadOrders(),
+      _loadFavorites(),
+      _loadShops(),
+      _loadAddresses(),
+      _loadSupportUnread(),
+      _loadMoreReco(),
+    ]);
+  }
 
-  /// Rechargement léger : uniquement ce qui alimente les compteurs et badges
-  /// (pas les recommandations). Ignoré si un rechargement est déjà en cours.
+  /// Rechargement léger : compteurs et badges uniquement.
   Future<void> _refreshCounts() async {
     if (_refreshing) return;
     _refreshing = true;
     try {
-      await Future.wait([_loadOrders(), _loadFavorites(), _loadShops(), _loadSupportUnread()]);
+      await Future.wait([_loadOrders(), _loadFavorites(), _loadShops(), _loadAddresses(), _loadSupportUnread()]);
     } finally {
       _refreshing = false;
     }
@@ -167,12 +188,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
       .read(seenStoreProvider.future)
       .then((s) => _safeSet(() => _seen = s))
       .catchError((_) {});
-
-  Future<void> _loadRecommended() => ref
-      .read(productsApiProvider)
-      .recommended()
-      .then((d) => _safeSet(() => _recommended = d))
-      .catchError((_) => _safeSet(() => _recommended = <Product>[]));
 
   Future<void> _loadOrders() {
     final orders = ref.read(ordersApiProvider);
@@ -204,9 +219,47 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
     }
   }
 
+  /// Nombre d'adresses enregistrées (pour la carte « Ajouter une adresse »).
+  Future<void> _loadAddresses() async {
+    try {
+      final r = await ref.read(dioProvider).get('/auth/addresses/');
+      final code = r.statusCode ?? 0;
+      if (code < 200 || code >= 300) {
+        _safeSet(() => _addressCount = null);
+        return;
+      }
+      final d = r.data;
+      final list = d is List ? d : (d is Map ? (d['results'] ?? d['addresses'] ?? const []) : const []);
+      _safeSet(() => _addressCount = list is List ? list.length : null);
+    } catch (_) {
+      _safeSet(() => _addressCount = null);
+    }
+  }
+
+  /// Page suivante du fil « Explorer plus » (sans doublons).
+  Future<void> _loadMoreReco() async {
+    if (_recoLoading || !_recoMore) return;
+    _recoLoading = true;
+    final next = _recoPage + 1;
+    try {
+      final d = await ref.read(productsApiProvider).recommendedPage(page: next, pageSize: _recoPageSize);
+      _safeSet(() {
+        final seen = {for (final p in _reco ?? const <Product>[]) p.id};
+        _reco = [...?_reco, ...d.items.where((p) => seen.add(p.id))];
+        _recoPage = next;
+        _recoMore = d.hasMore && d.items.isNotEmpty;
+      });
+    } catch (_) {
+      _safeSet(() {
+        _reco ??= <Product>[];
+        _recoMore = false;
+      });
+    } finally {
+      _recoLoading = false;
+    }
+  }
+
   // ── Navigation ──────────────────────────────────────────────────
-  // Au retour, _refreshCounts est appelé ici ET par l'écouteur de route :
-  // le verrou _refreshing garantit qu'une seule série de requêtes part.
 
   /// Ouvre la page Commandes (sur un onglet précis si [tab]).
   Future<void> _openOrders([String? tab]) async {
@@ -215,21 +268,20 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
     if (mounted) _refreshCounts();
   }
 
-  Future<void> _openAssistance() async {
-    await context.push('/assistance');
+  Future<void> _open(String path) async {
+    await context.push(path);
     if (mounted) _refreshCounts();
   }
 
   /// Ouvre la page Favoris (l'utilisateur a pu en retirer là-bas).
   Future<void> _openFavoris() async {
     _markSeen('favoris:promo', _promoFavIds);
-    await context.push('/favoris');
-    if (mounted) _refreshCounts();
+    await _open('/favoris');
   }
 
-  Future<void> _openShops() async {
-    await context.push('/boutiques-suivies');
-    if (mounted) _refreshCounts();
+  Future<void> _openPro() async {
+    await context.push(proVerifyPath);
+    if (mounted) ref.invalidate(proStatusProvider);
   }
 
   // ── Badges « nouveau » ──────────────────────────────────────────
@@ -241,10 +293,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
   Iterable<String> get _promoFavIds =>
       (_favorites ?? const <Product>[]).where((p) => p.oldPrice != null && p.oldPrice! > p.basePrice).map((p) => p.id);
 
-  /// Commandes passées à « Livrée » depuis la dernière visite de l'onglet.
-  int get _newDelivered => (_seen == null || _orders == null) ? 0 : _seen!.unseen('orders:delivered', _deliveredIds);
-
-  /// Favoris passés en promo depuis la dernière visite des Favoris.
   int get _newPromos => (_seen == null || _favorites == null) ? 0 : _seen!.unseen('favoris:promo', _promoFavIds);
 
   /// Nouveaux produits publiés par les boutiques suivies.
@@ -263,269 +311,492 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
     if (user == null) {
       return Scaffold(
         backgroundColor: _bg,
-        body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24),
-            child: Text('Connectez-vous pour accéder à votre compte.', textAlign: TextAlign.center),
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton(onPressed: () => context.go('/login'), child: const Text('Se connecter')),
-        ])),
+        body: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text('Connectez-vous pour accéder à votre compte.', textAlign: TextAlign.center,
+                  style: AppTheme.body(size: 15, color: _ink)),
+            ),
+            const SizedBox(height: 12),
+            _pill('Se connecter', () => context.go('/login')),
+          ]),
+        ),
       );
     }
 
-    final initial = (user.fullName.isNotEmpty ? user.fullName : user.email).characters.first.toUpperCase();
-    // Graine de la couleur : l'id du compte (repli sur l'email s'il est vide).
-    final idSeed = '${user.id}';
-    final avatarBg = _avatarColor(idSeed.isNotEmpty && idSeed != 'null' ? idSeed : user.email);
-    final cartCount = ref.watch(cartProvider).count;
+    final isSupplier = user.isSupplier;
+    final proStatus = isSupplier ? null : ref.watch(proStatusProvider).valueOrNull;
+    final cart = ref.watch(cartProvider);
+    final name = user.fullName.isNotEmpty ? user.fullName : user.email.split('@').first;
+    final accountLabel = isSupplier
+        ? 'Compte fournisseur'
+        : proStatus == 'verified'
+            ? 'Compte pro vérifié'
+            : 'Compte client';
+
+    // Un client qui a déjà commandé a forcément une adresse : on ne la redemande pas.
+    final needsAddress = _orders != null && _addressCount != null && _orders!.isEmpty && _addressCount == 0;
+    final activeOrder = _pickActiveOrder(_orders);
+    final cartImages = <String>{
+      for (final i in cart.items)
+        if ((i.imageUrl ?? '').isNotEmpty) i.imageUrl!,
+    }.take(2).toList();
+
     final statuses = [
       ('En attente', Icons.account_balance_wallet_outlined,
           _countBy((o) => o['status'] == 'pending' || o['status'] == 'confirmed' || o['status'] == 'call_confirmed'), 'pending'),
-      ('En production', Icons.inventory_2_outlined, _countBy((o) => o['status'] == 'in_production'), 'in_production'),
+      ('Production', Icons.inventory_2_outlined, _countBy((o) => o['status'] == 'in_production'), 'in_production'),
       ('Expédiées', Icons.local_shipping_outlined, _countBy((o) => o['status'] == 'shipped'), 'shipped'),
-      ('À évaluer', Icons.star_outline, (_toReview ?? const []).length, 'review'),
-      ('Livrées', Icons.check_circle_outline, _newDelivered, 'delivered'),
+      ('À évaluer', Icons.star_outline_rounded, (_toReview ?? const []).length, 'review'),
+      ('Livrées', Icons.check_circle_outline, _countBy((o) => o['status'] == 'delivered'), 'delivered'),
     ];
 
-    // Police système très agrandie → on plafonne à 1.3× sur cet écran :
-    // lisible, mais aucune mise en page ne peut plus exploser.
+    // Police système très agrandie → on plafonne à 1.3× sur cet écran.
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: Scaffold(
         backgroundColor: _bg,
         body: SafeArea(
           bottom: false,
-          child: NeutralRefresh(
-            onRefresh: _load,
-            child: ListView(
-              // Toujours scrollable : le pull-to-refresh marche même si la page est courte.
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.zero,
-              children: [
-                _header(user.fullName.isNotEmpty ? user.fullName : user.email.split('@').first, initial, avatarBg),
-                _statsRow(cartCount),
-                _ordersSection(statuses),
-                _activitySection(),
-                _favoritesSection(),
-                _sellCta(),
-                _explore(),
-                const SizedBox(height: 12),
-              ],
+          child: Column(children: [
+            _header(name, accountLabel, verified: !isSupplier && proStatus == 'verified'),
+            Expanded(
+              child: NeutralRefresh(
+                onRefresh: () {
+                  ref.invalidate(proStatusProvider);
+                  return _load();
+                },
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (n) {
+                    if (_recoMore && !_recoLoading && _reco != null && n.metrics.extentAfter < 500) _loadMoreReco();
+                    return false;
+                  },
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+                    children: [
+                      // ═══ COMPTEURS ═══
+                      _card(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        child: IntrinsicHeight(
+                          child: Row(children: [
+                            _stat(_orders == null ? '–' : '${_orders!.length}', 'Commandes', () => _openOrders()),
+                            const VerticalDivider(width: 1, thickness: 1, color: _line),
+                            _stat(_favorites == null ? '–' : '${_favorites!.length}', 'Favoris', _openFavoris),
+                            const VerticalDivider(width: 1, thickness: 1, color: _line),
+                            _stat('${cart.count}', 'Panier', () => context.go('/panier')),
+                          ]),
+                        ),
+                      ),
+
+                      // ═══ COMMANDE EN COURS, sinon LE PANIER ═══
+                      if (activeOrder != null)
+                        _gap(_OrderTracking(order: activeOrder, onTrack: () => _openOrders(_tabOf(activeOrder))))
+                      else if (cart.count > 0)
+                        _gap(_card(
+                          child: Row(children: [
+                            if (cartImages.isNotEmpty) ...[
+                              _stackedImages(cartImages),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(child: _rowText('${cart.count} articles', 'dans votre panier')),
+                            const SizedBox(width: 10),
+                            _pill('Commander', () => context.go('/panier')),
+                          ]),
+                        )),
+
+                      // ═══ ADRESSE MANQUANTE ═══
+                      if (needsAddress)
+                        _gap(_card(
+                          child: Row(children: [
+                            const Icon(Icons.location_on_outlined, size: 26, color: _ink),
+                            const SizedBox(width: 12),
+                            Expanded(child: _rowText('Ajouter une adresse', 'Pour la livraison')),
+                            const SizedBox(width: 10),
+                            _pill('Ajouter', () => _open('/adresses'), soft: true),
+                          ]),
+                        )),
+
+                      // ═══ MES COMMANDES ═══
+                      _gap(_card(
+                        child: Column(children: [
+                          _cardTitle('Mes commandes', 'Voir tout', () => _openOrders()),
+                          const SizedBox(height: 12),
+                          Row(children: [
+                            for (final s in statuses)
+                              Expanded(child: _iconTile(s.$2, s.$1, s.$3, () => _openOrders(s.$4))),
+                          ]),
+                        ]),
+                      )),
+
+                      // ═══ ESPACE REVENDEURS ═══
+                      if (!isSupplier) _gap(_resellerCard(proStatus)),
+
+                      // ═══ RACCOURCIS ═══
+                      _gap(Row(children: [
+                        Expanded(child: _shortcut(Icons.history_rounded, 'Historique', () => _open('/historique'))),
+                        const SizedBox(width: 10),
+                        Expanded(child: _shortcut(Icons.storefront_outlined, 'Boutiques', () => _open('/boutiques-suivies'), count: _newShopProducts)),
+                        const SizedBox(width: 10),
+                        Expanded(child: _shortcut(Icons.location_on_outlined, 'Adresses', () => _open('/adresses'))),
+                        const SizedBox(width: 10),
+                        Expanded(child: _shortcut(Icons.headset_mic_outlined, 'Aide', () => _open('/assistance'), count: _supportUnread)),
+                      ])),
+
+                      // ═══ FAVORIS ═══
+                      if (_favorites != null && _favorites!.isNotEmpty)
+                        _gap(_card(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            _cardTitle('Favoris', 'Voir tout', _openFavoris, count: _newPromos),
+                            const SizedBox(height: 12),
+                            LayoutBuilder(builder: (context, c) {
+                              final favs = _favorites!.take(8).toList();
+                              final w = favs.length < 3 ? (c.maxWidth - 12) / 2 : 138.0;
+                              return SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  for (var i = 0; i < favs.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 12),
+                                    _favCard(favs[i], w),
+                                  ],
+                                ]),
+                              );
+                            }),
+                          ]),
+                        )),
+
+                      // ═══ VENDRE SUR GROSHOP (fournisseur : MON ESPACE FOURNISSEUR) ═══
+                      _gap(GestureDetector(
+                        onTap: () => isSupplier ? context.go('/supplier') : openExternal(context, '/devenir-fournisseur'),
+                        behavior: HitTestBehavior.opaque,
+                        child: _card(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                          child: Row(children: [
+                            const _SellLottie(size: 34),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(isSupplier ? 'Mon espace fournisseur' : 'Vendre sur GROSHOP',
+                                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink)),
+                            ),
+                            const _Chevron(size: 20, color: _mute),
+                          ]),
+                        ),
+                      )),
+
+                      // ═══ EXPLORER PLUS (fil infini) ═══
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text('Explorer plus', style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink)),
+                      ),
+                      const SizedBox(height: 10),
+                      if (_reco == null)
+                        const SizedBox(height: 120, child: Center(child: _Spinner()))
+                      else if (_reco!.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child: Center(child: Text('Aucune recommandation', style: AppTheme.body(size: 12, color: _faint))),
+                        )
+                      else ...[
+                        _masonry(_reco!),
+                        if (_recoMore) const SizedBox(height: 48, child: Center(child: _Spinner(size: 18))),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
+          ]),
         ),
       ),
     );
   }
 
-  /// Bloc blanc. Espacement vertical resserré (marge 6, padding 12) pour
-  /// une page moins longue.
-  Widget _block({required Widget child, EdgeInsets? padding}) => Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: 6),
-        padding: padding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        color: Colors.white,
-        child: child,
-      );
+  String _tabOf(Map<String, dynamic> o) => switch (o['status']) {
+        'in_production' => 'in_production',
+        'shipped' => 'shipped',
+        _ => 'pending',
+      };
 
-  /// Avatar : cercle de couleur pleine et intense (propre au compte) + initiale blanche.
-  Widget _header(String name, String initial, Color avatarBg) => Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+  // ── Blocs ──────────────────────────────────────────────────────
+
+  /// Profil : seul en-tête de la page (reste en haut quand on fait défiler).
+  Widget _header(String name, String label, {required bool verified}) => Container(
+        decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: _line))),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(children: [
-          Container(width: 40, height: 40,
-            decoration: BoxDecoration(color: avatarBg, shape: BoxShape.circle),
-            alignment: Alignment.center,
-            child: Text(initial, style: AppTheme.body(size: 17, weight: FontWeight.w700, color: Colors.white))),
-          const SizedBox(width: 11),
-          Expanded(child: Text(name, overflow: TextOverflow.ellipsis,
-              style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink))),
-          // Assistance en orange GROSHOP pour qu'on la repère tout de suite.
-          IconButton(onPressed: _openAssistance, icon: _BadgeIcon(icon: Icons.headset_mic_outlined, count: _supportUnread, color: _orange, size: 24)),
-          IconButton(onPressed: () => context.push('/parametres'), icon: const Icon(Icons.settings_outlined, color: _ink)),
-        ]),
-      );
-
-  Widget _statsRow(int cartCount) => _block(
-        padding: const EdgeInsets.symmetric(vertical: 11),
-        child: Row(children: [
-          _stat('${(_orders ?? const []).length}', 'Commandes', () => _openOrders()),
-          Container(width: 1, height: 28, color: _line),
-          _stat('${(_toReview ?? const []).length}', 'À évaluer', () => _openOrders('review')),
-          Container(width: 1, height: 28, color: _line),
-          _stat('$cartCount', 'Panier', () => context.go('/panier')),
-        ]),
-      );
-
-  Widget _stat(String v, String l, VoidCallback tap) => Expanded(
-        child: GestureDetector(
-          onTap: tap,
-          behavior: HitTestBehavior.opaque,
-          child: Column(children: [
-            FittedBox(fit: BoxFit.scaleDown,
-                child: Text(v, maxLines: 1, style: AppTheme.body(size: 18, weight: FontWeight.w700, color: _ink))),
-            const SizedBox(height: 2),
-            Text(l, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 11.5, color: _mute)),
-          ]),
-        ),
-      );
-
-  Widget _ordersSection(List<(String, IconData, int, String)> statuses) => _block(
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 11),
-            child: Row(children: [
-              Expanded(child: Text('Mes commandes', style: AppTheme.body(size: 16, weight: FontWeight.w600, color: _ink))),
-              GestureDetector(onTap: () => _openOrders(),
-                behavior: HitTestBehavior.opaque,
-                child: Row(children: [Text('Voir tout', style: AppTheme.body(size: 13, color: _mute)),
-                    const Icon(Icons.chevron_right, size: 15, color: _mute)])),
-            ])),
-          Row(children: statuses.map((s) => Expanded(child: GestureDetector(
-            onTap: () => _openOrders(s.$4),
-            behavior: HitTestBehavior.opaque,
-            child: Column(children: [
-              _BadgeIcon(icon: s.$2, count: s.$3),
-              const SizedBox(height: 6),
-              Text(s.$1, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: AppTheme.body(size: 11, color: const Color(0xFF3D4853))),
-            ]),
-          ))).toList()),
-        ]),
-      );
-
-  Widget _activitySection() => _block(
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 11),
-            child: Text('Mon activité', style: AppTheme.body(size: 16, weight: FontWeight.w600, color: _ink))),
-          Row(children: [
-            _activityItem(Icons.favorite_border, 'Favoris', _openFavoris, badge: _newPromos),
-            _activityItem(Icons.history, 'Historique', () => context.push('/historique')),
-            _activityItem(Icons.storefront_outlined, 'Boutiques suivies', _openShops, badge: _newShopProducts),
-          ]),
-        ]),
-      );
-
-  Widget _activityItem(IconData i, String l, VoidCallback onTap, {int badge = 0}) => Expanded(
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Column(children: [
-            _BadgeIcon(icon: i, count: badge),
-            const SizedBox(height: 6),
-            Text(l, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 11, color: const Color(0xFF3D4853))),
-          ]),
-        ),
-      );
-
-  // Favoris : plus d'espace vide en bas du bloc (padding bas 16 → 10, état vide plus compact).
-  Widget _favoritesSection() {
-    return _block(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text('Favoris', style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink))),
-          if ((_favorites?.isNotEmpty ?? false))
-            GestureDetector(onTap: _openFavoris,
-                behavior: HitTestBehavior.opaque,
-                child: Text('Voir tout ›', style: AppTheme.body(size: 12, color: _mute))),
-        ]),
-        const SizedBox(height: 10),
-        if (_favorites == null)
-          const SizedBox(height: 80, child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: _orange)))
-        else if (_favorites!.isEmpty)
           Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(color: const Color(0xFFFAFAFA), borderRadius: BorderRadius.circular(10)),
-            child: Column(children: [
-              const Icon(Icons.inventory_2_outlined, size: 26, color: _faint),
-              const SizedBox(height: 4),
-              Text('Aucun favori', style: AppTheme.body(size: 12.5, color: _mute)),
-            ]),
-          )
-        else
-          // Pas de hauteur imposée : la rangée prend exactement la hauteur de son
-          // contenu → aucun débordement, quelle que soit la taille du texte.
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var i = 0; i < _favorites!.take(8).length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  _favTile(_favorites![i]),
+            width: 46,
+            height: 46,
+            decoration: const BoxDecoration(color: _soft, shape: BoxShape.circle),
+            child: const Icon(Icons.person_outline_rounded, size: 27, color: _orange),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text.raw(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 18.5, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25)),
+              const SizedBox(height: 1),
+              Row(children: [
+                if (verified) ...[
+                  const Icon(Icons.check_circle_outline, size: 15, color: _green),
+                  const SizedBox(width: 5),
                 ],
-              ],
+                Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 14, color: _mute))),
+              ]),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: _bg,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => context.push('/parametres'),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Icon(Icons.settings_outlined, size: 22, color: _ink, semanticLabel: tr('Paramètres')),
+              ),
             ),
           ),
+        ]),
+      );
+
+  Widget _resellerCard(String? status) {
+    final sub = switch (status) {
+      'verified' => 'Vous voyez les prix réservés',
+      'pending' => 'En cours de vérification',
+      'rejected' => 'Demande refusée, à corriger',
+      _ => 'Pour voir les prix réservés',
+    };
+    final Widget action = switch (status) {
+      'verified' => const Icon(Icons.check_circle_outline, size: 26, color: _green),
+      'pending' => _pill('Voir', _openPro, soft: true),
+      'rejected' => _pill('Corriger', _openPro),
+      _ => _pill('Vérifier', _openPro),
+    };
+    return _card(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      child: Column(children: [
+        Row(children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(colors: [Color(0xFFF2466F), Color(0xFFC23BE0)]),
+            ),
+            child: const Icon(Icons.inventory_2_outlined, size: 23, color: Colors.white),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: _rowText('Espace revendeurs', sub, subColor: status == 'rejected' ? const Color(0xFFD92D20) : _mute)),
+          const SizedBox(width: 10),
+          action,
+        ]),
+        const SizedBox(height: 12),
+        const Divider(height: 1, thickness: 1, color: _line),
+        InkWell(
+          onTap: () => context.push(resellerHome),
+          child: SizedBox(
+            height: 44,
+            child: Row(children: [
+              Expanded(child: Text.raw(resellerNames, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 15, color: _mute))),
+              const _Chevron(size: 18, color: _mute),
+            ]),
+          ),
+        ),
       ]),
     );
   }
 
-  Widget _favTile(Product p) => GestureDetector(
+  Widget _favCard(Product p, double w) => GestureDetector(
         onTap: () => context.push('/produit/${p.id}'),
+        behavior: HitTestBehavior.opaque,
         child: SizedBox(
-          width: 82,
+          width: w,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                width: 82,
-                height: 82,
-                child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: p.primaryImage!, fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF4F5F7)))
-                    : const ColoredBox(color: Color(0xFFF4F5F7), child: Icon(Icons.inventory_2_outlined, color: _faint)),
+              borderRadius: BorderRadius.circular(14),
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: Stack(fit: StackFit.expand, children: [
+                  const ColoredBox(color: _bg, child: Icon(Icons.inventory_2_outlined, size: 26, color: _faint)),
+                  if ((p.primaryImage ?? '').isNotEmpty)
+                    CachedNetworkImage(
+                      cacheManager: AppImageCache.instance,
+                      imageUrl: p.primaryImage!,
+                      fit: BoxFit.cover,
+                      errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  PositionedDirectional(
+                    top: 8,
+                    end: 8,
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                      child: const Icon(Icons.favorite_rounded, size: 17, color: _badgeRed),
+                    ),
+                  ),
+                ]),
               ),
             ),
-            const SizedBox(height: 4),
-            // Prix long (« 12 345,00 TND ») : rétrécit au lieu de passer à la ligne.
+            const SizedBox(height: 8),
+            Text.raw(p.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(size: 14.5, color: _ink).copyWith(height: 1.3)),
+            const SizedBox(height: 2),
+            if (p.priceLocked)
+              Text('Prix réservé', style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _orangeText))
+            else
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: _fmt(p.priceRange.$1)),
+                    TextSpan(text: ' TND', style: AppTheme.body(size: 12, weight: FontWeight.w700, color: _ink)),
+                  ]),
+                  maxLines: 1,
+                  style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink),
+                ),
+              ),
+          ]),
+        ),
+      );
+
+  // ── Petits éléments ────────────────────────────────────────────
+
+  Widget _gap(Widget child) => Padding(padding: const EdgeInsets.only(top: 10), child: child);
+
+  /// Carte blanche arrondie.
+  Widget _card({required Widget child, EdgeInsetsGeometry padding = const EdgeInsets.all(16)}) => Container(
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+        child: child,
+      );
+
+  Widget _rowText(String title, String sub, {Color subColor = _mute}) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25)),
+        const SizedBox(height: 2),
+        Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 14, color: subColor).copyWith(height: 1.3)),
+      ]);
+
+  Widget _pill(String label, VoidCallback onTap, {bool soft = false}) => Material(
+        color: soft ? _soft : _orange,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 19),
+            alignment: Alignment.center,
+            child: Text(label, maxLines: 1,
+                style: AppTheme.body(size: 16, weight: FontWeight.w700, color: soft ? _orangeText : Colors.white)),
+          ),
+        ),
+      );
+
+  Widget _cardTitle(String title, String more, VoidCallback onMore, {int count = 0}) => Row(children: [
+        Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25))),
+        if (count > 0) ...[const SizedBox(width: 8), _Badge(count: count)],
+        const Spacer(),
+        GestureDetector(
+          onTap: onMore,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            height: 32,
+            child: Row(children: [
+              Text(more, style: AppTheme.body(size: 15, color: _mute)),
+              const SizedBox(width: 2),
+              const _Chevron(size: 17, color: _mute),
+            ]),
+          ),
+        ),
+      ]);
+
+  Widget _stat(String value, String label, VoidCallback onTap) => Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
             FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text('${_fmt(p.basePrice)} TND', maxLines: 1,
-                  style: AppTheme.body(size: 12, weight: FontWeight.w700, color: _orange)),
+              child: Text.raw(value, maxLines: 1, style: AppTheme.body(size: 25, weight: FontWeight.w700, color: _ink).copyWith(height: 1.15)),
             ),
-            if (p.moq != null)
-              Text('Min. ${p.moq}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: AppTheme.body(size: 10, color: _mute)),
+            const SizedBox(height: 1),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 14, color: _mute)),
           ]),
         ),
       );
 
-  Widget _sellCta() => GestureDetector(
-        onTap: () => openExternal(context, '/devenir-fournisseur'),
-        child: _block(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(children: [
-            const _SellLottie(size: 40), // ⭐ animation à la place de l'icône
-            const SizedBox(width: 12),
-            Expanded(child: Text('Commencez à vendre sur GROSHOP', maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 15, weight: FontWeight.w500, color: _ink))),
-            const Icon(Icons.open_in_new, size: 18, color: _ink),
-          ]),
+  /// Icône dans un carré doux + libellé (2 lignes au plus) + pastille éventuelle.
+  Widget _iconTile(IconData icon, String label, int count, VoidCallback onTap) => GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(color: const Color(0xFFF6F7F9), borderRadius: BorderRadius.circular(16)),
+            alignment: Alignment.center,
+            child: _BadgeIcon(icon: icon, count: count),
+          ),
+          const SizedBox(height: 7),
+          Text(label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: AppTheme.body(size: 12, color: _ink).copyWith(height: 1.2)),
+        ]),
+      );
+
+  Widget _shortcut(IconData icon, String label, VoidCallback onTap, {int count = 0}) => Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 15, 4, 13),
+            child: Column(children: [
+              _BadgeIcon(icon: icon, count: count, size: 25),
+              const SizedBox(height: 8),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 14, weight: FontWeight.w500, color: _ink)),
+            ]),
+          ),
         ),
       );
 
-  Widget _explore() => _block(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text('Explorer plus', style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink))),
-          const SizedBox(height: 10),
-          if (_recommended == null)
-            const SizedBox(height: 120, child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: _orange)))
-          else if (_recommended!.isEmpty)
-            Padding(padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Center(child: Text('Aucune recommandation', style: AppTheme.body(size: 12, color: _faint))))
-          else
-            // 2 colonnes où chaque carte prend sa hauteur naturelle : une grille à
-            // ratio fixe déborde dès qu'un nom fait 2 lignes ou que la police grossit.
-            _masonry(_recommended!.take(10).toList()),
+  Widget _stackedImages(List<String> urls) => SizedBox(
+        width: 46.0 + (urls.length - 1) * 30,
+        height: 46,
+        child: Stack(children: [
+          for (var k = 0; k < urls.length; k++)
+            PositionedDirectional(
+              start: k * 30.0,
+              child: Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: k > 0 ? Border.all(color: Colors.white, width: 2.5) : null,
+                  color: _bg,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: CachedNetworkImage(
+                  cacheManager: AppImageCache.instance,
+                  imageUrl: urls[k],
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
         ]),
       );
 }
@@ -546,67 +817,225 @@ Widget _masonry(List<Product> items) {
   ]);
 }
 
-/// Animation Lottie du bloc « Commencez à vendre ».
-/// [scale] zoome le dessin si le fichier a beaucoup de marge vide (comme la loupe).
-/// Fichier introuvable → icône d'origine (mallette dans un cercle).
-class _SellLottie extends StatelessWidget {
-  final double size;
-  final double scale;
-  const _SellLottie({this.size = 40, this.scale = 1.0});
+/// Commande en cours : photo, étape actuelle, « Suivre », puis 4 étapes.
+class _OrderTracking extends StatefulWidget {
+  final Map<String, dynamic> order;
+  final VoidCallback onTrack;
+  const _OrderTracking({required this.order, required this.onTrack});
+  @override
+  State<_OrderTracking> createState() => _OrderTrackingState();
+}
+
+class _OrderTrackingState extends State<_OrderTracking> with SingleTickerProviderStateMixin {
+  late final AnimationController _wave = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+
+  @override
+  void initState() {
+    super.initState();
+    _wave.repeat();
+  }
+
+  @override
+  void dispose() {
+    _wave.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Transform.scale(
-        scale: scale,
+    final o = widget.order;
+    final waiting = o['status'] == 'pending';
+    final step = _stepOf[o['status']] ?? 0;
+    final items = <Map>[
+      for (final so in (o['sub_orders'] is List ? o['sub_orders'] as List : const []))
+        if (so is Map && so['status'] != 'cancelled')
+          for (final it in (so['items'] is List ? so['items'] as List : const []))
+            if (it is Map) it,
+    ];
+    final first = items.isEmpty ? null : items.first;
+    final img = '${first?['product_image'] ?? ''}';
+    final pname = '${first?['product_name'] ?? ''}';
+    final more = items.length - 1;
+    final steps = [waiting ? 'En attente' : 'Confirmée', 'Production', 'En route', 'Livrée'];
+    final reduce = MediaQuery.of(context).disableAnimations;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+      child: Column(children: [
+        Row(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: SizedBox(
+              width: 58,
+              height: 58,
+              child: Stack(fit: StackFit.expand, children: [
+                const ColoredBox(color: _bg, child: Icon(Icons.inventory_2_outlined, size: 24, color: _faint)),
+                if (img.isNotEmpty)
+                  CachedNetworkImage(
+                    cacheManager: AppImageCache.instance,
+                    imageUrl: img,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(steps[step], style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25)),
+              const SizedBox(height: 2),
+              Text.raw(
+                '${more > 0 ? '+$more · ' : ''}${pname.isNotEmpty ? pname : '${o['reference'] ?? ''}'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(size: 14, color: _mute),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          Material(
+            color: _orange,
+            shape: const StadiumBorder(),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: widget.onTrack,
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 19),
+                alignment: Alignment.center,
+                child: Text('Suivre', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: Colors.white)),
+              ),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (var k = 0; k < steps.length; k++)
+            Expanded(child: _step(k, steps[k], step: step, waiting: waiting, reduce: reduce)),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _step(int k, String label, {required int step, required bool waiting, required bool reduce}) {
+    final reached = !waiting && k <= step;
+    final current = k == step;
+    final color = reached ? _green : const Color(0xFFE3E6EA);
+    final dot = current && waiting ? _orange : color;
+    Color lineOf(int i) => (!waiting && i <= step) ? _green : const Color(0xFFE3E6EA);
+    return Column(children: [
+      SizedBox(
+        height: 24,
+        width: double.infinity,
+        child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+          // traits vers les étapes voisines (la ligne passe derrière les ronds ; Row suit le sens arabe)
+          Row(children: [
+            Expanded(child: k > 0 ? Container(height: 3, color: lineOf(k)) : const SizedBox()),
+            Expanded(child: k < 3 ? Container(height: 3, color: lineOf(k + 1)) : const SizedBox()),
+          ]),
+          if (current && !reduce)
+            AnimatedBuilder(
+              animation: _wave,
+              builder: (_, __) => Transform.scale(
+                scale: 1 + .9 * _wave.value,
+                child: Opacity(
+                  opacity: .45 * (1 - _wave.value),
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: waiting ? _orange : _green),
+                  ),
+                ),
+              ),
+            ),
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: dot),
+            child: reached
+                ? Icon(current && k == 2 ? Icons.local_shipping_rounded : Icons.check_rounded, size: 14, color: Colors.white)
+                : null,
+          ),
+        ]),
+      ),
+      const SizedBox(height: 7),
+      Text(label, textAlign: TextAlign.center, maxLines: 2,
+          style: AppTheme.body(size: 12.5, weight: current ? FontWeight.w700 : FontWeight.w400, color: current ? _ink : _mute)
+              .copyWith(height: 1.2)),
+    ]);
+  }
+}
+
+/// Animation Lottie du bloc « Vendre sur GROSHOP ».
+/// Fichier introuvable → icône boutique.
+class _SellLottie extends StatelessWidget {
+  final double size;
+  const _SellLottie({this.size = 34});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: size,
+        height: size,
         child: Lottie.asset(
           _sellLottie,
           width: size,
           height: size,
           fit: BoxFit.contain,
           repeat: true,
-          errorBuilder: (_, __, ___) => Container(
-            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: _ink, width: 1.5)),
-            child: Icon(Icons.work_outline, size: size * 0.48, color: _ink),
-          ),
+          errorBuilder: (_, __, ___) => Icon(Icons.storefront_outlined, size: size * .75, color: _ink),
         ),
-      ),
-    );
-  }
+      );
+}
+
+/// Flèche « suite », retournée en arabe.
+class _Chevron extends StatelessWidget {
+  final double size;
+  final Color color;
+  const _Chevron({this.size = 18, this.color = _mute});
+  @override
+  Widget build(BuildContext context) =>
+      Icon(I18n.isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, size: size, color: color);
+}
+
+class _Spinner extends StatelessWidget {
+  final double size;
+  const _Spinner({this.size = 20});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: size,
+        height: size,
+        child: const CircularProgressIndicator(strokeWidth: 2, color: _orange),
+      );
+}
+
+class _Badge extends StatelessWidget {
+  final int count;
+  const _Badge({required this.count});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        constraints: const BoxConstraints(minWidth: 17),
+        height: 17,
+        decoration: BoxDecoration(color: _badgeRed, borderRadius: BorderRadius.circular(9)),
+        alignment: Alignment.center,
+        child: Text.raw(count > 99 ? '99+' : '$count',
+            style: AppTheme.body(size: 10, weight: FontWeight.w700, color: Colors.white).copyWith(height: 1)),
+      );
 }
 
 /// Icône avec pastille rouge vif pleine (nombre blanc) en haut à droite ; rien si [count] = 0.
 class _BadgeIcon extends StatelessWidget {
   final IconData icon;
   final int count;
-  final Color color;
   final double size;
-  const _BadgeIcon({required this.icon, required this.count, this.color = const Color(0xFF3D4853), this.size = 25});
+  const _BadgeIcon({required this.icon, required this.count, this.size = 24});
 
   @override
   Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, children: [
-        Icon(icon, size: size, color: color),
-        if (count > 0)
-          Positioned(
-            top: -6,
-            right: -9,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              constraints: const BoxConstraints(minWidth: 17),
-              height: 17,
-              decoration: BoxDecoration(
-                color: _badgeRed,
-                borderRadius: BorderRadius.circular(9),
-                // Pastille 100 % rouge (pas de contour blanc), seul le nombre est blanc.
-                // Léger halo rouge : la pastille « brille » sans foncer la couleur.
-                boxShadow: [BoxShadow(color: _badgeRed.withOpacity(.35), blurRadius: 4, offset: const Offset(0, 1))],
-              ),
-              alignment: Alignment.center,
-              child: Text(count > 99 ? '99+' : '$count',
-                  style: AppTheme.body(size: 9.5, weight: FontWeight.w700, color: Colors.white)),
-            ),
-          ),
+        Icon(icon, size: size, color: _ink),
+        if (count > 0) PositionedDirectional(top: -6, end: -9, child: _Badge(count: count)),
       ]);
 }
