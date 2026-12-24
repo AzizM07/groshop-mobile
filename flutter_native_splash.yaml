@@ -1,4 +1,14 @@
+# flutter_native_splash.yaml — GROSHOP (FAST_SPLASH_V1)
+# Écran natif affiché par Android / iOS AVANT Flutter : tout blanc, sans icône.
+# Il ne dure qu'un instant, puis ton splash animé (Lottie + neige) s'affiche.
+# Après une modification : dart run flutter_native_splash:create
 flutter_native_splash:
-  color: "#ffffff"
+  color: "#FFFFFF"
   android_12:
-    color: "#ffffff"
+    color: "#FFFFFF"
+    icon_background_color: "#FFFFFF"
+    image: assets/images/splash_vide.png
+  android: true
+  ios: true
+  web: false
+  fullscreen: false

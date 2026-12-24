@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/i18n.dart';
@@ -110,7 +111,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
     WidgetsBinding.instance.addObserver(this);
     _load();
     // Notif reçue app ouverte (réponse support, commande expédiée…) → badges à jour.
-    _pushSub = FirebaseMessaging.onMessage.listen((_) => _refreshCounts());
+    // FAST_START_V1 : Firebase démarre en arrière-plan ; on n'écoute que s'il est prêt.
+    if (Firebase.apps.isNotEmpty) _pushSub = FirebaseMessaging.onMessage.listen((_) => _refreshCounts());
   }
 
   @override

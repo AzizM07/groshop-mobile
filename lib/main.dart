@@ -36,37 +36,43 @@ Future<void> main() async {
   // Sans attendre : une pub lente ou en erreur ne doit jamais retarder (ni empêcher) le démarrage.
   AdsService.init();
 
-  // Init des dépendances, puis on lance la vraie racine.
+  // FAST_START_V1 : on n'attend que ce qui est local et rapide (cookies, préférences,
+  // langue), puis le premier écran (ton splash animé) s'affiche tout de suite.
+  // Firebase et les notifications finissent de démarrer EN ARRIÈRE-PLAN :
+  // avant, l'app les attendait et Android gardait son icône à l'écran plusieurs secondes.
   final store = CookieStore();
   final dioF = buildDio(store);
   final prefsF = SharedPreferences.getInstance();
-  final updateF = AppUpdate.init(); // n° de build installé : démarre tout de suite, en parallèle
+  final updateF = AppUpdate.init(); // n° de build installé (très rapide)
   final dio = await dioF;
   final prefs = await prefsF;
   await I18n.init(prefs); // langue choisie (fr / en / ar) + dictionnaires
   await updateF;
-  final firebaseReady = await firebaseF;
 
-  // Conteneur créé ici (au lieu de ProviderScope) pour pouvoir donner le
-  // routeur au service de notifications AVANT le premier écran : un tap sur
-  // une notification qui a lancé l'app ouvre ainsi le bon écran.
+  // Conteneur créé ici (au lieu de ProviderScope) pour donner le routeur
+  // au service de notifications : un tap sur une notification qui a lancé
+  // l'app ouvre ainsi le bon écran.
   final container = ProviderContainer(overrides: [
     cookieStoreProvider.overrideWithValue(store),
     dioProvider.overrideWithValue(dio),
     sharedPreferencesProvider.overrideWithValue(prefs),
   ]);
 
-  if (firebaseReady) {
+  // Notifications prêtes quand Firebase l'est (sans bloquer le premier écran).
+  final pushReady = firebaseF.then((ok) async {
+    if (!ok) return false;
     try {
       await PushService.instance.init(router: container.read(routerProvider));
+      return true;
     } catch (e) {
       debugPrint('🔔 PushService non initialisé : $e');
+      return false;
     }
-  }
+  });
 
   runApp(UncontrolledProviderScope(
     container: container,
-    child: AppPingGate(child: _PushGate(enabled: firebaseReady, child: const GroshopApp())),
+    child: AppPingGate(child: _PushGate(ready: pushReady, child: const GroshopApp())),
   ));
 }
 
@@ -74,9 +80,9 @@ Future<void> main() async {
 /// connecté (au démarrage s'il l'est déjà, ou juste après sa connexion),
 /// et le retire quand il se déconnecte.
 class _PushGate extends ConsumerStatefulWidget {
-  final bool enabled;
+  final Future<bool> ready;
   final Widget child;
-  const _PushGate({required this.enabled, required this.child});
+  const _PushGate({required this.ready, required this.child});
 
   @override
   ConsumerState<_PushGate> createState() => _PushGateState();
@@ -88,7 +94,12 @@ class _PushGateState extends ConsumerState<_PushGate> {
   @override
   void initState() {
     super.initState();
-    if (!widget.enabled) return;
+    widget.ready.then((ok) {
+      if (ok && mounted) _listen();
+    });
+  }
+
+  void _listen() {
     ref.listenManual(authProvider, (prev, next) {
       final loggedIn = next.valueOrNull?.isAuthenticated ?? false;
       if (loggedIn && !_registered) {
