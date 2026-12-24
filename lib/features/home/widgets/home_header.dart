@@ -14,6 +14,7 @@ import '../../../core/theme.dart';
 import '../../../data/models/category.dart';
 import '../../../state/notif_inbox_provider.dart';
 import '../../search/search_screen.dart' show CatalogPrefetch;
+import '../../../widgets/snow_cap.dart'; // SNOW_CAP_V1 : neige sur la barre (15 déc. → 10 janv.)
 
 // ═══════════════ Réglages rapides ═══════════════
 
@@ -180,7 +181,7 @@ class HomeHeader extends ConsumerWidget {
                       ),
                     Padding(
                       padding: EdgeInsets.fromLTRB(12, (showIntro || showLogo) ? 6 : 8, 12, 4),
-                      child: HomeSearchBar(query: initialQuery, branded: true),
+                      child: SnowCap(height: 46, seed: 23, child: HomeSearchBar(query: initialQuery, branded: true)),
                     ),
                     _CategoryTabs(
                       tabs: tabs,
@@ -523,60 +524,56 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
     }
   }
 
-  /// Barre de l'accueil : fond blanc, bordure orange, caméra, bouton « Rechercher ».
+  /// SEARCH_HOME_V36 (comme le site) : contour orange, appareil photo à gauche,
+  /// « Rechercher » + un mot qui change tout seul, bouton rond orange avec la loupe.
   Widget _brandedBar(bool hasQuery) {
+    const muted = Color(0xFF6B7785);
     return Container(
       height: 46,
-      padding: const EdgeInsetsDirectional.only(start: 14, end: 3),
+      padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(23),
-        border: Border.all(color: AppColors.primary, width: 1.8),
+        border: Border.all(color: const Color(0xFFFF7A2B), width: 2),
       ),
       child: Row(children: [
-        const Icon(Icons.search_rounded, size: 22, color: Color(0xFF6B7280)),
-        const SizedBox(width: 8),
+        GestureDetector(
+          onTap: _visualSearch,
+          behavior: HitTestBehavior.opaque,
+          child: const Padding(
+            padding: EdgeInsetsDirectional.only(start: 2, end: 8, top: 8, bottom: 8),
+            child: Icon(Icons.photo_camera_outlined, size: 20, color: muted),
+          ),
+        ),
+        Container(width: 1, height: 18, color: const Color(0xFFDCE0E5)),
+        const SizedBox(width: 10),
         Expanded(
           child: GestureDetector(
             onTap: _openEntry,
             behavior: HitTestBehavior.opaque,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: Text(
-                hasQuery ? widget.query!.trim() : 'Rechercher un produit...',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(
-                  size: 14,
-                  color: hasQuery ? const Color(0xFF0F1419) : const Color(0xFF6B7280),
-                ),
-              ),
+              child: hasQuery
+                  ? Text.raw(widget.query!.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 16, color: const Color(0xFF0F1419)))
+                  : const _RotatingSearchWords(),
             ),
-          ),
-        ),
-        GestureDetector(
-          onTap: _visualSearch,
-          behavior: HitTestBehavior.opaque,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Icon(Icons.photo_camera_outlined, size: 22, color: Color(0xFF374151)),
           ),
         ),
         GestureDetector(
           onTap: _openEntry,
           child: Container(
-            height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            width: 52,
+            height: 36,
+            margin: const EdgeInsetsDirectional.only(start: 6),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(19),
+              color: const Color(0xFFFF7A2B),
+              borderRadius: BorderRadius.circular(999),
             ),
-            child: Text('Rechercher',
-                maxLines: 1,
-                // bouton de hauteur fixe : texte non agrandi (jamais de débordement)
-                textScaler: TextScaler.noScaling,
-                style: AppTheme.body(size: 14, weight: FontWeight.w700, color: Colors.white)),
+            child: const Icon(Icons.search_rounded, size: 20, color: Colors.white),
           ),
         ),
       ]),
@@ -826,6 +823,96 @@ class _CategoryTabsState extends State<_CategoryTabs> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// « Rechercher une valise / un vase / un porte-clés » : le mot change toutes les 3 s
+/// (mêmes mots et même rythme que le site). Immobile si le téléphone a coupé les animations.
+class _RotatingSearchWords extends StatefulWidget {
+  const _RotatingSearchWords();
+
+  @override
+  State<_RotatingSearchWords> createState() => _RotatingSearchWordsState();
+}
+
+class _RotatingSearchWordsState extends State<_RotatingSearchWords> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 9));
+
+  static const _words = {
+    'fr': ('Rechercher', ['une valise', 'un vase', 'un porte-clés']),
+    'en': ('Search for', ['a suitcase', 'a vase', 'a key ring']),
+    'ar': ('ابحث عن', ['حقيبة سفر', 'مزهرية', 'حمّالة مفاتيح']),
+  };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final still = MediaQuery.of(context).disableAnimations;
+    if (still) {
+      _c.stop();
+      _c.value = 0;
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  /// Position du mot (0, 1, 2, puis 3 = retour au premier), comme les étapes du site.
+  static double _step(double t) {
+    const curve = Cubic(.6, 0, .2, 1);
+    double move(double from, double a, double b) =>
+        t <= a ? from : (t >= b ? from + 1 : from + curve.transform((t - a) / (b - a)));
+    if (t < .33) return move(0, .28, .33);
+    if (t < .66) return move(1, .61, .66);
+    return move(2, .94, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String>(
+      valueListenable: I18n.lang,
+      builder: (context, lang, _) {
+        final (prefix, words) = _words[lang] ?? _words['fr']!;
+        final list = [...words, words.first];
+        return Row(children: [
+          Text.raw(prefix, maxLines: 1, style: AppTheme.body(size: 16, color: const Color(0xFF6B7785))),
+          const SizedBox(width: 5),
+          Expanded(
+            child: ClipRect(
+              child: SizedBox(
+                height: 22,
+                child: AnimatedBuilder(
+                  animation: _c,
+                  builder: (context, _) {
+                    final dy = -22 * _step(_c.value);
+                    return Stack(clipBehavior: Clip.hardEdge, children: [
+                      for (var i = 0; i < list.length; i++)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: dy + 22 * i,
+                          height: 22,
+                          child: Text.raw(list[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textDirection: lang == 'ar' ? TextDirection.rtl : null,
+                              style: AppTheme.body(size: 16, color: const Color(0xFF6B7785)).merge(
+                                  const TextStyle(height: 22 / 16))),
+                        ),
+                    ]);
+                  },
+                ),
+              ),
+            ),
+          ),
+        ]);
+      },
     );
   }
 }

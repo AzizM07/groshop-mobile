@@ -21,6 +21,7 @@ import '../../data/models/product.dart';
 import '../../data/models/product_detail.dart';
 import '../../widgets/page_tracker.dart';
 import '../../widgets/product_card.dart';
+import '../../widgets/snow_cap.dart'; // SNOW_CAP_V1
 import '../../widgets/native_ad_tile.dart'; // ⚠️ adapte le chemin si NativeAdTile est ailleurs
 import '../messages/draft_chat_screen.dart';
 import '../safety/safety_ui.dart';
@@ -939,7 +940,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             icon: const Icon(Icons.chevron_left_rounded, color: _ink, size: 28),
             onPressed: () => context.canPop() ? context.pop() : context.go('/'),
           ),
-          Expanded(child: _searchPill(context)),
+          Expanded(child: SnowCap(height: 42, seed: 41, child: _searchPill(context))),
           const SizedBox(width: 12),
           Consumer(builder: (ctx, ref, _) {
             final n = ref.watch(cartProvider).count;
@@ -2177,20 +2178,23 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
           decoration: const BoxDecoration(color: Colors.white,
               border: Border(top: BorderSide(color: Color(0xFFEAEAE6)))),
           child: SafeArea(top: false, child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            padding: const EdgeInsetsDirectional.fromSTEB(6, 6, 12, 6),
             child: Row(children: children),
           )),
         );
 
+    // CHAT_BAR_V37 (comme le site) : Boutique · Chat · bouton principal en pilule.
+    final shop = _barIcon(Icons.storefront_outlined, 'Boutique', () => _openSupplier(p));
+    final chat = _barIcon(Icons.chat_bubble_outline_rounded, 'Chat', _contactSupplier, busy: _contacting);
     if (p.priceLocked) {
-      return bar([Expanded(child: _mainBtn(_contacting ? 'Ouverture…' : 'Contacter la boutique',
-          Icons.chat_bubble_outline, _contactSupplier, enabled: !_contacting))]);
+      return bar([shop, Expanded(child: _mainBtn(_contacting ? 'Ouverture…' : 'Contacter la boutique',
+          Icons.chat_bubble_outline, _contactSupplier, enabled: !_contacting, pill: true))]);
     }
     if (mustCustomize) {
       return bar([
-        _contactIcon(),
-        const SizedBox(width: 10),
-        Expanded(child: _mainBtn(isQuote ? 'Demander un devis' : 'Personnaliser', Icons.auto_awesome, _openCustomize)),
+        shop,
+        chat,
+        Expanded(child: _mainBtn(isQuote ? 'Demander un devis' : 'Personnaliser', Icons.auto_awesome, _openCustomize, pill: true)),
       ]);
     }
 
@@ -2206,17 +2210,38 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     }
 
     return bar([
-      _contactIcon(),
-      const SizedBox(width: 10),
+      shop,
+      chat,
       Expanded(child: _mainBtn(
         label,
         Icons.shopping_cart_outlined,
         _onAddTap,
         enabled: p.inStock && _qtyValid && !_busy,
         color: _added ? _green : (!p.inStock ? const Color(0xFFB9BEC7) : _orange),
+        pill: true,
       )),
     ]);
   }
+
+  /// Icône + petit texte dessous (Boutique, Chat), comme la barre du site.
+  Widget _barIcon(IconData icon, String label, VoidCallback onTap, {bool busy = false}) => InkResponse(
+        onTap: busy ? null : onTap,
+        radius: 30,
+        child: SizedBox(
+          width: 54,
+          height: 50,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            busy
+                ? const SizedBox(width: 20, height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: _orange))
+                : Icon(icon, size: 23, color: _ink),
+            const SizedBox(height: 2),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                textScaler: TextScaler.noScaling,
+                style: AppTheme.body(size: 11.5, color: _mute)),
+          ]),
+        ),
+      );
 
   Widget _contactIcon() => Material(
         color: Colors.white,
@@ -2238,12 +2263,13 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         ),
       );
 
-  Widget _mainBtn(String t, IconData i, VoidCallback onTap, {bool enabled = true, Color color = _orange}) => GestureDetector(
+  Widget _mainBtn(String t, IconData i, VoidCallback onTap, {bool enabled = true, Color color = _orange, bool pill = false}) => GestureDetector(
         onTap: enabled ? onTap : null,
         child: Opacity(opacity: enabled ? 1 : 0.6, child: Container(
-          height: 46,
+          height: pill ? 50 : 46,
+          margin: pill ? const EdgeInsetsDirectional.only(start: 6) : null,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(pill ? 25 : 12)),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(i, size: 19, color: Colors.white),
             const SizedBox(width: 8),
