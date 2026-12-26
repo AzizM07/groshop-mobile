@@ -42,6 +42,12 @@ class ProductFormApi {
     return (d is Map) ? d.cast<String, dynamic>() : <String, dynamic>{};
   }
 
+  // GET /products/mine/{id}/review/  (motif de refus + document de l'équipe)
+  Future<Map<String, dynamic>> review(String id) async {
+    final d = _decode((await _dio.get('/products/mine/$id/review/')).data);
+    return (d is Map) ? d.cast<String, dynamic>() : <String, dynamic>{};
+  }
+
   // POST /products/create/
   Future<void> create(Map<String, dynamic> payload) => _dio.post('/products/create/', data: payload);
 

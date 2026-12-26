@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -277,10 +278,68 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
 
   final _picker = ImagePicker();
 
+  Map<String, dynamic>? _review;   // retour de l'équipe GROSHOP (refus / brouillon)
+
+  Future<void> _loadReview() async {
+    try {
+      final r = await ref.read(productFormApiProvider).review(widget.productId!);
+      if (mounted) setState(() => _review = r);
+    } catch (_) {}
+  }
+
+  Widget _rejectionBanner() {
+    final r = _review;
+    if (r == null) return const SizedBox.shrink();
+    final status = '${r['status'] ?? ''}';
+    final reason = '${r['reason'] ?? ''}'.trim();
+    final docUrl = '${r['document_url'] ?? ''}';
+    final docName = '${r['document_name'] ?? ''}';
+    if (status == 'approved' || (status != 'rejected' && reason.isEmpty)) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(status == 'rejected' ? "Produit refusé par l'équipe GROSHOP" : "Message de l'équipe GROSHOP",
+              style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: const Color(0xFF7F1D1D))),
+          if (reason.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(reason, style: AppTheme.body(size: 13.5, color: const Color(0xFF7F1D1D))),
+          ],
+          if (docUrl.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: () async {
+                final u = Uri.tryParse(docUrl);
+                if (u != null) await launchUrl(u, mode: LaunchMode.externalApplication);
+              },
+              child: Row(children: [
+                const Icon(Icons.attach_file_rounded, size: 16, color: Color(0xFFB91C1C)),
+                const SizedBox(width: 4),
+                Flexible(child: Text(docName.isNotEmpty ? docName : 'Document joint',
+                    style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: const Color(0xFFB91C1C)))),
+              ]),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text("Corrigez le produit puis touchez « Soumettre » pour le renvoyer en validation.",
+              style: AppTheme.body(size: 12.5, color: const Color(0xFF7F1D1D))),
+        ],
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     if (_isEdit) _loadProduct();
+    if (_isEdit) _loadReview();
     _loadStoreForfait();
   }
 
@@ -949,6 +1008,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
       body = ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
+          if (_isEdit) _rejectionBanner(),
           if (_errors.isNotEmpty) _errorBanner(),
           _mediaSection(),
           _generalSection(),
