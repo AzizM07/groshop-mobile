@@ -53,6 +53,7 @@ import '../features/supplier/supplier_ads_create_screen.dart';
 import '../features/trending/trending_screen.dart';
 import '../features/resellers/reseller_screen.dart'; // RESELLERS_APP_V1
 import '../features/resellers/pro_verification_screen.dart';
+import '../widgets/page_tracker.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -129,7 +130,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: '/', builder: (_, __) => const HomeScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/categories', builder: (_, __) => const CategoriesScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/dashboard/messages', builder: (_, __) => const MessagesScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/panier', builder: (_, __) => const CartScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/panier', builder: (_, __) => const PageTracker(pageType: 'cart', child: CartScreen()))]),
           StatefulShellBranch(routes: [GoRoute(path: '/dashboard', builder: (_, __) => const AccountScreen())]),
         ],
       ),
@@ -193,7 +194,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                         quantity: it.quantity,
                       ))
                   .toList();
-          return CheckoutScreen(lines: lines);
+          return PageTracker(pageType: 'checkout', child: CheckoutScreen(lines: lines));
         },
       ),
       // Appelées par CheckoutScreen — écrans encore à construire.

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/cart.dart';
 import 'api_client.dart';
+import 'analytics_api.dart';
 
 final cartApiProvider = Provider<CartApi>((ref) => CartApi(ref.read(dioProvider)));
 
@@ -22,6 +23,7 @@ class CartApi {
   Future<bool> add(String productId, int quantity, {String? variantId, List<String>? variantIds}) async {
     final r = await _dio.post('/cart/', data: {
       'product_id': productId,
+      'session_id': AnalyticsApi.sessionId, // suivi : relie l'ajout à la visite
       'quantity': quantity,
       'variant_id': variantId,
       if (variantIds != null && variantIds.isNotEmpty) 'variant_ids': variantIds,

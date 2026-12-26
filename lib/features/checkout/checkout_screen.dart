@@ -22,6 +22,7 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' hide Path; // latlong2 a aussi une classe Path → conflit avec dart:ui
 
 import '../../core/theme.dart';
+import '../../data/api/analytics_api.dart';
 import '../../core/tn_phone.dart';
 import '../../data/api/api_client.dart' show dioProvider; // Dio de l'app (cookies + CSRF + refresh)
 import '../../data/models/cart.dart';
@@ -391,6 +392,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     const paymentMethod = 'cod';
     final payload = {
       'address_id': a.id,
+      'session_id': AnalyticsApi.sessionId, // suivi : relie la commande à la visite
       'payment_method': paymentMethod,
       'notes': _notes.text.trim(),
       // ⚠️ cart_item_id pour chaque ligne : sinon le backend recalcule les prix
