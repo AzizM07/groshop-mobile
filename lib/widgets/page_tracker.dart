@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/analytics_api.dart';
+import '../data/storage/recent_activity.dart';
 
 /// Équivalent Flutter du hook `usePageTracking` : on enveloppe l'écran,
 /// et le suivi se fait tout seul.
@@ -69,6 +70,8 @@ class _PageTrackerState extends ConsumerState<PageTracker> with WidgetsBindingOb
     _watch
       ..reset()
       ..start();
+    final viewedId = widget.productId;
+    if (widget.pageType == 'product_detail' && viewedId != null) RecentActivity.recordView(viewedId);
     _analytics.pageview(
       pageType: widget.pageType,
       clientViewId: id,

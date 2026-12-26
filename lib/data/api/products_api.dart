@@ -5,6 +5,7 @@ import '../models/product_detail.dart';
 import '../models/category.dart';
 import '../../core/image_warmup.dart';
 import 'api_client.dart';
+import '../storage/recent_activity.dart';
 
 final productsApiProvider = Provider<ProductsApi>((ref) => ProductsApi(ref.read(dioProvider)));
 
@@ -71,8 +72,9 @@ class ProductsApi {
 
   /// Une page du fil « Pour vous » (même API paginée que le web : page, page_size, has_more).
   Future<({List<Product> items, bool hasMore})> recommendedPage({int page = 1, int pageSize = 30}) async {
+    final extra = await RecentActivity.feedParams();
     final d = (await _dio.get('/products/recommended/',
-            queryParameters: {'page': page, 'page_size': pageSize}))
+            queryParameters: {'page': page, 'page_size': pageSize, ...extra}))
         .data;
     return (items: _parseList(d), hasMore: d is Map && d['has_more'] == true);
   }
