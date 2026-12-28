@@ -1,7 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'widgets/native_ad_pool.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/app_ping.dart';
@@ -31,10 +30,6 @@ Future<void> main() async {
     debugPrint('🔔 Firebase non initialisé : $e');
     return false;
   });
-
-  // Ads (nécessite google_mobile_ads dans pubspec.yaml).
-  // Sans attendre : une pub lente ou en erreur ne doit jamais retarder (ni empêcher) le démarrage.
-  AdsService.init();
 
   // FAST_START_V1 : on n'attend que ce qui est local et rapide (cookies, préférences,
   // langue), puis le premier écran (ton splash animé) s'affiche tout de suite.

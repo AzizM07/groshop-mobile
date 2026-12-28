@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -7,7 +8,6 @@ import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/resellers.dart'; // PRODUCTPAGE_APP_V29
@@ -23,26 +23,27 @@ import '../../data/models/product.dart';
 import '../../data/models/product_detail.dart';
 import '../../widgets/page_tracker.dart';
 import '../../widgets/product_card.dart';
-import '../../widgets/snow_cap.dart'; // SNOW_CAP_V1
-import '../../widgets/native_ad_tile.dart'; // ⚠️ adapte le chemin si NativeAdTile est ailleurs
-import '../messages/draft_chat_screen.dart';
+import '../../widgets/search_header.dart';
+import '../../data/models/messaging_models.dart' show ChatProduct;
+import '../messages/chat_screen.dart' show ChatDraft;
 import '../safety/safety_ui.dart';
+import '../search/pick_search_image.dart';
 import 'widgets/customization_sheet.dart';
 import 'widgets/questions_section.dart';
 
 // ── Palette lumineuse (orange GROSHOP + accents vifs) ──
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF7A2B);
 const _orangeTint = Color(0xFFFFF6EE);
-const _ink = Color(0xFF17171A);
+const _ink = Color(0xFF121826);
 const _sub = Color(0xFF3A3A40);
-const _mute = Color(0xFF5C5C62);
+const _mute = Color(0xFF667085);
 const _faint = Color(0xFF8A8A90);
 const _line = Color(0xFFEFEFEC);
 const _border = Color(0xFFDEDEDA);
 const _chipBg = Color(0xFFF5F6F8);
 const _green = Color(0xFF12B84F);
 const _star = Color(0xFFFFB800);
-const _pageBg = Color(0xFFF2F2EF);
+const _pageBg = Color(0xFFF1F3F5);
 /// Violet réservé à la personnalisation (comme le web).
 const _purple = Color(0xFF6D3EF5);
 const _purpleTint = Color(0xFFF3EEFF);
@@ -57,10 +58,6 @@ const _valueOrange = Color(0xFFFF5E00);
 
 /// Rangées horizontales : largeur d'une carte produit.
 const _cardW = 150.0;
-/// Native ad insérée après chaque groupe de N produits dans les rangées.
-const _adEvery = 15;
-/// Ratio largeur / hauteur de la cellule pub (≈ hauteur d'une ProductCard).
-const _adAspect = 0.62;
 
 String _fmt(num n) {
   final s = n.toStringAsFixed(2);
@@ -140,6 +137,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   bool _descOpen = false;
   bool _allReviews = false;
   String _revFilter = 'all'; // all · 5 · 4 · photo
+  int _questions = 0;
   final GlobalKey _reviewsKey = GlobalKey();
   final GlobalKey _techKey = GlobalKey();
   final GlobalKey _qaKey = GlobalKey();
@@ -217,7 +215,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     _videoPoster = p.videoPoster;
     _wishlisted = p.isFavorited;
     if (!keepChoices) {
-      _qty = _moqOf(p);
+      _qty = _bestQtyOf(p); // comme le site : le palier le moins cher est choisi
       _selected.clear();
       for (final g in p.choiceGroups) {
         if (g.variants.isNotEmpty) _selected[g.id] = g.variants.first;
@@ -293,9 +291,13 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     return p.priceTiers;
   }
 
-  int _moqOf(ProductDetail p) {
-    if (p.priceTiers.isNotEmpty) return p.priceTiers.first.minQty;
-    return p.moq;
+  int _bestQtyOf(ProductDetail p) {
+    if (p.priceTiers.isEmpty) return p.moq < 1 ? 1 : p.moq;
+    var best = p.priceTiers.first;
+    for (final t in p.priceTiers) {
+      if (t.price < best.price) best = t;
+    }
+    return best.minQty < 1 ? 1 : best.minQty;
   }
 
   int get _moq => _tiers.isNotEmpty ? _tiers.first.minQty : _p!.moq;
@@ -380,13 +382,15 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     final old = _oldPrice;
     context.push('/messages/new', extra: ChatDraft(
       supplierSlug: slug,
-      productId: p.id,
       supplierName: p.supplierName,
-      productName: p.name,
-      productImage: _imgOverride ?? (p.images.isNotEmpty ? p.images.first : null),
-      price: _unitPrice,
-      oldPrice: old > _unitPrice ? old : null,
-      disc: _disc,
+      product: ChatProduct(
+        id: p.id,
+        name: p.name,
+        image: _imgOverride ?? (p.images.isNotEmpty ? p.images.first : null),
+        inMedical: p.inMedical,
+        price: p.priceLocked ? 0 : _unitPrice,
+        oldPrice: old > _unitPrice ? old : 0,
+      ),
     ));
   }
 
@@ -520,7 +524,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.close_rounded, color: _ink),
+                      icon: const Icon(GsIcons.x, color: _ink),
                       onPressed: () => Navigator.of(ctx).pop(),
                     ),
                   ]),
@@ -577,7 +581,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          _stepBtn(Icons.remove_rounded,
+                          _stepBtn(GsIcons.minus,
                               enabled: _qty > _moq,
                               onTap: () => both(() => _qty = (_qty - 1).clamp(_moq, 1 << 30))),
                           SizedBox(
@@ -589,7 +593,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                                   style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
                             ),
                           ),
-                          _stepBtn(Icons.add_rounded, enabled: true, onTap: () => both(() => _qty += 1)),
+                          _stepBtn(GsIcons.plus, enabled: true, onTap: () => both(() => _qty += 1)),
                         ]),
                       ),
                     ]),
@@ -621,7 +625,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                   Expanded(
                     child: _mainBtn(
                       'Ajouter au panier',
-                      Icons.shopping_cart_outlined,
+                      GsIcons.shoppingCart,
                       () {
                         Navigator.of(ctx).pop();
                         _addToCart();
@@ -697,9 +701,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       );
 
   Widget _content(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator(color: _orange)));
-    }
+    if (_loading) return _preview();
     if (_error != null || _p == null) {
       return Scaffold(
         body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -714,19 +716,22 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     final isQuote = canCustomize && p.customizationMode == 'quote';
     final mustCustomize = canCustomize && (isQuote || (p.customizationMode == 'fixed' && p.customizationRequired));
 
-    final topPad = MediaQuery.paddingOf(context).top;
-    final w = MediaQuery.sizeOf(context).width;
-    _collapseAt = (w - kToolbarHeight - topPad - 8).clamp(80.0, double.infinity);
+    _collapseAt = (MediaQuery.sizeOf(context).width * .75).clamp(80.0, double.infinity);
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (_collapsed ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light)
-          .copyWith(statusBarColor: Colors.transparent),
-      child: Scaffold(
-        backgroundColor: _pageBg,
-        body: CustomScrollView(
+    return Scaffold(
+      backgroundColor: _pageBg,
+      body: Column(children: [
+        // Retour · recherche · panier : toujours visibles, comme sur le site.
+        SearchHeader(
+          hint: p.inMedical ? 'Rechercher dans GROSHOP Médical' : 'Rechercher des produits en gros',
+          onTap: p.inMedical ? () => context.push('/medical?recherche=1') : null,
+          onCamera: p.inMedical ? () => pickSearchImage(context, medical: true) : null,
+        ),
+        Expanded(
+          child: CustomScrollView(
           controller: _scroll,
           slivers: [
-            _imageAppBar(context, p),
+            SliverToBoxAdapter(child: _gallery(p)),
             if (_galleryCount > 1) SliverToBoxAdapter(child: _thumbs(p)),
             SliverToBoxAdapter(
               child: Padding(
@@ -738,156 +743,95 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                   _presentation(p),
                   _caracBlock(p),
                   KeyedSubtree(key: _techKey, child: _techFold(p)),
-                  if (_similar.isNotEmpty) _row('Produits similaires', _similar, adKey: 'similar-ad'),
+                  if (_similar.isNotEmpty) _row('Produits similaires', _similar),
                   _reviewsSection(p),
                   KeyedSubtree(key: _qaKey, child: _qaSection(p)),
                   if (p.supplierName != null) _supplierCard(p),
-                  if (_reco.isNotEmpty) _row('Produits qui peuvent vous plaire', _reco, adKey: 'reco-ad'),
+                  if (_reco.isNotEmpty) _row('Produits qui peuvent vous plaire', _reco),
                 ]),
               ),
             ),
           ],
         ),
-        bottomNavigationBar: _bottomBar(p, isQuote: isQuote, mustCustomize: mustCustomize),
-      ),
+        ),
+      ]),
+      bottomNavigationBar: _bottomBar(p, isQuote: isQuote, mustCustomize: mustCustomize),
     );
   }
 
-  // ── En-tête image plein cadre (style AliExpress) ──────────────────
-  Widget _imageAppBar(BuildContext context, ProductDetail p) {
-    final topPad = MediaQuery.paddingOf(context).top;
-    final w = MediaQuery.sizeOf(context).width;
-    final expanded = w; // hauteur de la galerie = largeur écran (carré plein cadre)
-    const toolbar = 56.0;
-
-    return SliverAppBar(
-      pinned: true,
+  /// Pendant le chargement : la photo, le nom et le prix de la carte touchée, déjà en mémoire.
+  Widget _preview() {
+    final t = ProductCard.tapped?.id == widget.id ? ProductCard.tapped : null;
+    Widget bone(double w, double h) => Container(
+          width: w, height: h, margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(color: const Color(0xFFF1F3F5), borderRadius: BorderRadius.circular(8)),
+        );
+    return Scaffold(
       backgroundColor: Colors.white,
-      surfaceTintColor: Colors.white,
-      elevation: 0,
-      scrolledUnderElevation: 0,
-      automaticallyImplyLeading: false,
-      toolbarHeight: toolbar,
-      expandedHeight: expanded,
-      flexibleSpace: LayoutBuilder(
-        builder: (context, c) {
-          final maxH = expanded;
-          final minH = toolbar + topPad;
-          final t = ((c.maxHeight - minH) / (maxH - minH)).clamp(0.0, 1.0);
-          return _appBarContent(context, p, t, topPad);
-        },
-      ),
+      body: Column(children: [
+        const SearchHeader(hint: 'Rechercher des produits en gros'),
+        Expanded(
+          child: ListView(padding: EdgeInsets.zero, children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: (t?.primaryImage ?? '').isEmpty ? const ColoredBox(color: Color(0xFFF4F5F7)) : _img(t!.primaryImage!),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (t == null) ...[bone(260, 22), bone(180, 22)] else ...[
+                  Text(t.name,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 21, weight: FontWeight.w700, color: _ink).copyWith(height: 1.28, letterSpacing: -0.4)),
+                  const SizedBox(height: 14),
+                  if (!t.priceLocked)
+                    Text.raw('${_fmt(t.priceRange.$1)} TND',
+                        style: AppTheme.body(size: 32, weight: FontWeight.w700, color: _ink).copyWith(letterSpacing: -.8)),
+                  const SizedBox(height: 18),
+                ],
+                bone(double.infinity, 46),
+                bone(double.infinity, 46),
+              ]),
+            ),
+          ]),
+        ),
+      ]),
     );
   }
 
-  String _counterLabel(ProductDetail p) {
-    final onVideo = _hasVideo && _imgIndex == 0;
-    final base = onVideo ? 'Vidéo · 1/$_galleryCount' : '${_imgIndex + 1} / $_galleryCount';
-    return p.choiceGroups.isNotEmpty ? '$base  |  ${p.choiceGroups.first.name}' : base;
-  }
-
-  Widget _appBarContent(BuildContext context, ProductDetail p, double t, double topPad) {
-    final showFloat = t > 0.5; // état déplié actif ?
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Positioned.fill(child: _galleryFullBleed(p)),
-        Positioned(
-          top: 0, left: 0, right: 0, height: topPad + 64,
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: t,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x33000000), Color(0x00000000)],
+  // ── Galerie : photo carrée bord à bord, partage et favori posés dessus ──
+  Widget _gallery(ProductDetail p) => AspectRatio(
+        aspectRatio: 1,
+        child: Stack(fit: StackFit.expand, children: [
+          _galleryFullBleed(p),
+          PositionedDirectional(
+              top: 12, end: 12, child: _glassCircle(GsIcons.share2, 19, _share, label: 'Partager')),
+          if (_imgOverride == null && _galleryCount > 1)
+            PositionedDirectional(
+              bottom: 16,
+              start: 12,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xF2FFFFFF),
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 4, offset: Offset(0, 1))],
                   ),
+                  child: Text.raw('${_imgIndex + 1} / $_galleryCount',
+                      style: AppTheme.body(size: 12, weight: FontWeight.w500, color: _ink).copyWith(height: 1.2)),
                 ),
               ),
             ),
+          PositionedDirectional(
+            bottom: 12,
+            end: 12,
+            child: _glassCircle(_wishlisted ? Icons.favorite_rounded : GsIcons.heart, 20, _toggleWishlist,
+                color: _wishlisted ? _orangeWeb : _ink, label: 'Favori'),
           ),
-        ),
-        Positioned(
-          top: topPad + 6, left: 12, right: 12,
-          child: Opacity(
-            opacity: t,
-            child: IgnorePointer(
-              ignoring: !showFloat,
-              child: Row(children: [
-                _glassCircle(Icons.chevron_left_rounded, 26,
-                    () => context.canPop() ? context.pop() : context.go('/')),
-                const Spacer(),
-                _glassCircle(Icons.search_rounded, 21, () => context.push('/recherche')),
-                const SizedBox(width: 8),
-                _glassCircle(Icons.share_outlined, 20, _share),
-              ]),
-            ),
-          ),
-        ),
-        Positioned(
-          bottom: 12, left: 12, right: 12,
-          child: Opacity(
-            opacity: t,
-            child: IgnorePointer(
-              ignoring: !showFloat,
-              child: Row(children: [
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: (_imgOverride == null && _galleryCount > 0)
-                        ? Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.92),
-                              borderRadius: BorderRadius.circular(999),
-                              boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 4, offset: Offset(0, 1))],
-                            ),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              if (_hasVideo && _imgIndex == 0) ...[
-                                const Icon(Icons.videocam_rounded, size: 14, color: _orange),
-                                const SizedBox(width: 5),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  _counterLabel(p),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTheme.body(size: 12, weight: FontWeight.w600, color: _ink),
-                                ),
-                              ),
-                            ]),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                _glassCircle(
-                  _wishlisted ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  21,
-                  _toggleWishlist,
-                  color: _wishlisted ? _orange : _ink,
-                ),
-              ]),
-            ),
-          ),
-        ),
-        Opacity(
-          opacity: 1 - t,
-          child: IgnorePointer(
-            ignoring: showFloat,
-            child: Container(
-              color: Colors.white,
-              padding: EdgeInsets.only(top: topPad),
-              child: Align(alignment: Alignment.topCenter, child: _collapsedBar(context, p)),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+        ]),
+      );
 
   /// Galerie : vidéo en premier (si présente), puis les photos.
   Widget _galleryFullBleed(ProductDetail p) {
@@ -915,7 +859,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   }
 
   /// Bouton rond blanc 44 px avec ombre douce (galerie).
-  Widget _glassCircle(IconData icon, double size, VoidCallback onTap, {Color color = _ink}) => Container(
+  Widget _glassCircle(IconData icon, double size, VoidCallback onTap, {Color color = _ink, required String label}) => Container(
         decoration: BoxDecoration(
           color: Colors.white.withOpacity(0.92),
           shape: BoxShape.circle,
@@ -926,125 +870,10 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onTap,
-            child: SizedBox(width: 44, height: 44, child: Icon(icon, size: size, color: color)),
+            child: SizedBox(width: 44, height: 44, child: Icon(icon, size: size, color: color, semanticLabel: tr(label))),
           ),
         ),
       );
-
-  Widget _collapsedBar(BuildContext context, ProductDetail p) => Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 14, 8),
-        child: Row(children: [
-          IconButton(
-            icon: const Icon(Icons.chevron_left_rounded, color: _ink, size: 28),
-            onPressed: () => context.canPop() ? context.pop() : context.go('/'),
-          ),
-          Expanded(child: SnowCap(height: 42, seed: 41, child: _searchPill(context))),
-          const SizedBox(width: 12),
-          Consumer(builder: (ctx, ref, _) {
-            final n = ref.watch(cartProvider).count;
-            return _cartIcon(ctx, n);
-          }),
-        ]),
-      );
-
-  /// Pastille de recherche comme sur le web : bordure dégradée orange → rose,
-  /// loupe orange, texte, appareil photo (recherche par image).
-  Widget _searchPill(BuildContext context) => Container(
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          gradient: const LinearGradient(colors: [Color(0xFFFF9F43), Color(0xFFFF6F61), Color(0xFFEC4F9C)]),
-        ),
-        child: Container(
-          height: 38,
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
-          child: Row(children: [
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => context.push('/recherche'),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 12),
-                  child: Row(children: [
-                    const Icon(Icons.search_rounded, size: 18, color: _orange),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text('Rechercher des produits en gros',
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: AppTheme.body(size: 13.5, color: _faint)),
-                    ),
-                  ]),
-                ),
-              ),
-            ),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _pickImageSearch,
-              child: const SizedBox(
-                width: 40, height: 38,
-                child: Icon(Icons.photo_camera_outlined, size: 18, color: Color(0xFF6B7785)),
-              ),
-            ),
-          ]),
-        ),
-      );
-
-  Widget _cartIcon(BuildContext context, int n) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => context.go('/panier'),
-        child: SizedBox(
-          width: 34, height: 40,
-          child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
-            const Icon(Icons.shopping_cart_outlined, size: 23, color: _ink),
-            if (n > 0)
-              Positioned(
-                top: 2, right: -4,
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(9)),
-                  child: Text(n > 99 ? '99+' : '$n',
-                      style: AppTheme.body(size: 10, weight: FontWeight.w800, color: Colors.white)),
-                ),
-              ),
-          ]),
-        ),
-      );
-
-  /// Recherche par image : galerie ou appareil photo, puis /visual-search.
-  Future<void> _pickImageSearch() async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      useSafeArea: true,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const SizedBox(height: 6),
-          ListTile(
-            leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('Choisir dans la galerie'),
-            onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-          ),
-          ListTile(
-            leading: const Icon(Icons.photo_camera_outlined),
-            title: const Text('Prendre une photo'),
-            onTap: () => Navigator.pop(ctx, ImageSource.camera),
-          ),
-          const SizedBox(height: 6),
-        ]),
-      ),
-    );
-    if (source == null) return;
-    try {
-      final x = await ImagePicker().pickImage(source: source, imageQuality: 85);
-      if (x == null || !mounted) return;
-      context.push('/visual-search', extra: x.path);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible d’ouvrir l’image.')));
-      }
-    }
-  }
 
   // ═══════════════════ ZONE SOUS L'IMAGE ═══════════════════
   // Nom → note · ventes · avis · stock → badges → prix (texte, sans carte)
@@ -1061,7 +890,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(p.name,
+        Text.raw(p.name,
             maxLines: 4,
             overflow: TextOverflow.ellipsis,
             style: AppTheme.body(size: 21, weight: FontWeight.w700, color: _ink).copyWith(height: 1.28, letterSpacing: -0.4)),
@@ -1084,7 +913,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             ])
           else
             Text("Pas encore d'avis", style: AppTheme.body(size: 14, color: _mute)),
-          GestureDetector(onTap: () => _scrollToKey(_qaKey), child: Text('Poser une question', style: underline)),
+          GestureDetector(onTap: () => _scrollToKey(_qaKey), child: Text(_questions > 0 ? '$_questions question${_questions > 1 ? 's' : ''}' : 'Poser une question', style: underline)),
           if (p.reference != null && p.reference!.isNotEmpty)
             Text.rich(TextSpan(children: [
               TextSpan(text: '${tr('Réf.')} '),
@@ -1127,7 +956,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             width: 30,
             height: 30,
             decoration: const BoxDecoration(color: Color(0xFF6D3EF5), shape: BoxShape.circle),
-            child: const Icon(Icons.storefront_outlined, size: 16, color: Colors.white),
+            child: const Icon(GsIcons.store, size: 16, color: Colors.white),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1246,7 +1075,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(color: _purpleTint, borderRadius: BorderRadius.circular(10)),
         child: Row(children: [
-          const Icon(Icons.auto_awesome, size: 14, color: _purple),
+          const Icon(GsIcons.sparkles, size: 14, color: _purple),
           const SizedBox(width: 6),
           Expanded(
             child: Text('Personnalisation obligatoire${_extraLabel(p)}',
@@ -1260,7 +1089,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         width: double.infinity,
         child: OutlinedButton.icon(
           onPressed: _openCustomize,
-          icon: const Icon(Icons.auto_awesome, size: 16, color: _purple),
+          icon: const Icon(GsIcons.sparkles, size: 16, color: _purple),
           label: Text('Personnaliser${_extraLabel(p)}',
               style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _purple)),
           style: OutlinedButton.styleFrom(
@@ -1279,7 +1108,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(color: _purpleTint, borderRadius: BorderRadius.circular(12)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.request_quote_outlined, size: 20, color: _purple),
+          const Icon(GsIcons.fileText, size: 20, color: _purple),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1302,10 +1131,21 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       const SizedBox(height: 8),
       LayoutBuilder(builder: (context, c) {
         final perRow = (c.maxWidth / 112).floor().clamp(1, rows.length);
-        final w = (c.maxWidth - 8 * (perRow - 1)) / perRow;
-        return Wrap(spacing: 8, runSpacing: 8, children: [
-          for (var i = 0; i < rows.length; i++)
-            SizedBox(width: w, child: _tierChip(p, rows[i], rows.length > i + 1 ? rows[i + 1] : null)),
+        final w = ((c.maxWidth - 8 * (perRow - 1)) / perRow).floorToDouble();
+        // Lignes de même hauteur, même si un libellé passe sur 2 lignes.
+        return Column(children: [
+          for (var i = 0; i < rows.length; i += perRow)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+              child: IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (var j = i; j < i + perRow && j < rows.length; j++) ...[
+                    if (j > i) const SizedBox(width: 8),
+                    SizedBox(width: w, child: _tierChip(p, rows[j], rows.length > j + 1 ? rows[j + 1] : null)),
+                  ],
+                ]),
+              ),
+            ),
         ]);
       }),
     ]);
@@ -1336,7 +1176,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
           border: Border.all(color: on ? _orangeWeb : const Color(0xFFDDE1E6), width: on ? 2 : 1),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text.raw(range, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+          Text.raw(range, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
               style: AppTheme.body(size: 12.5, color: _mute)),
           const SizedBox(height: 3),
           FittedBox(
@@ -1354,7 +1194,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
         Text('Quantité', style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
         const Spacer(),
-        Text(p.isRetail ? 'Vente à la pièce' : 'Min. $_moq ${_u(p, _moq)}',
+        Text(p.isRetail ? 'Vente à la pièce' : 'Minimum $_moq ${_u(p, _moq)}',
             style: AppTheme.body(size: 13, color: _qtyValid ? _mute : _valueOrange)),
       ]),
       const SizedBox(height: 8),
@@ -1366,7 +1206,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
           border: Border.all(color: const Color(0xFFC9CED6)),
         ),
         child: Row(children: [
-          _stepBtn(Icons.remove_rounded, enabled: _qty > _moq,
+          _stepBtn(GsIcons.minus, enabled: _qty > _moq,
               onTap: () => setState(() => _qty = (_qty - 1).clamp(_moq, 1 << 30))),
           Expanded(
             child: FittedBox(
@@ -1379,7 +1219,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
               ]),
             ),
           ),
-          _stepBtn(Icons.add_rounded, enabled: true, onTap: () => setState(() => _qty = (_qty < _moq ? _moq : _qty) + 1)),
+          _stepBtn(GsIcons.plus, enabled: true, onTap: () => setState(() => _qty = (_qty < _moq ? _moq : _qty) + 1)),
         ]),
       ),
     ]);
@@ -1422,7 +1262,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
           const SizedBox(height: 12),
         ],
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.lock_outline_rounded, size: 18, color: _orangeWeb),
+          const Icon(GsIcons.lock, size: 18, color: _orangeWeb),
           const SizedBox(width: 8),
           Flexible(
             child: Text('Prix réservé aux revendeurs', textAlign: TextAlign.center,
@@ -1470,69 +1310,139 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   }
 
   // ── Variantes : vignettes 52 px (images) ou pastilles plates (texte) ──
+  static const _maxTiles = 12; // au-delà : « Voir les N choix »
+  final Set<String> _openGroups = {};
+
+  /// Prix de départ d'une variante (avec les autres choix en cours) ; null si inconnu.
+  double? _variantPrice(ChoiceGroup g, Variant v) {
+    final p = _p!;
+    if (p.priceLocked || p.variantCombos.isEmpty) return null;
+    final ids = [
+      for (final x in p.choiceGroups)
+        if (x.id == g.id) v.id else if (_selected[x.id] != null) _selected[x.id]!.id,
+    ]..sort();
+    final key = ids.join('|');
+    for (final c in p.variantCombos) {
+      if (c.key == key && c.priceTiers.isNotEmpty) return c.priceTiers.first.price;
+    }
+    return null;
+  }
+
+  /// Choix d'une variante : cartes avec photo et nom, ou pilules (comme le site).
   Widget _variantGroup(ChoiceGroup g) {
+    if (g.variants.isEmpty) return const SizedBox.shrink();
+    final sel = _selected[g.id];
+    final withPhotos = g.variants.any((v) => v.imageUrl != null);
+    final more = g.variants.length > _maxTiles;
+    final open = _openGroups.contains(g.id);
+    final shown = !more || open
+        ? g.variants
+        : [for (var i = 0; i < g.variants.length; i++) if (i < _maxTiles || g.variants[i].id == sel?.id) g.variants[i]];
+    final prices = {for (final v in g.variants) v.id: _variantPrice(g, v)};
+    final showPrices = prices.values.every((x) => x != null && x > 0) && prices.values.toSet().length > 1;
+
+    void pick(Variant v) => setState(() {
+          HapticFeedback.selectionClick();
+          _trackEvent('select_variant');
+          _selected[g.id] = v;
+          if (_qty < _moq) _qty = _moq;
+          if (v.imageUrl != null) _showVariantPhoto(v.imageUrl!);
+        });
+
+    BoxDecoration ring(bool on, double radius) => BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: on ? _orangeWeb : const Color(0xFFDDE1E6), width: on ? 2 : 1),
+        );
+
     return Padding(
-      padding: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.only(top: 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Text.rich(
-              TextSpan(text: '${g.name} : ',
-                  style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink),
-                  children: [TextSpan(text: _selected[g.id]?.name ?? '', style: AppTheme.body(size: 14, color: _sub))]),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (g.variants.length > 1)
-            Text('${g.variants.length} options', style: AppTheme.body(size: 12, color: _mute)),
-        ]),
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: g.variants.map((v) {
-            final on = _selected[g.id]?.id == v.id;
-            void pick() => setState(() {
-                  HapticFeedback.selectionClick();
-                  _trackEvent('select_variant');
-                  _selected[g.id] = v;
-                  if (v.imageUrl != null) _showVariantPhoto(v.imageUrl!);
-                });
-            if (v.imageUrl != null) {
-              return GestureDetector(
-                onTap: pick,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  margin: const EdgeInsetsDirectional.only(end: 8),
-                  width: 54,
-                  height: 54,
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: on ? _orange : _border, width: on ? 1.8 : 1),
-                  ),
-                  child: ClipRRect(borderRadius: BorderRadius.circular(7), child: _img(v.imageUrl!)),
-                ),
-              );
-            }
-            return GestureDetector(
-              onTap: pick,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                margin: const EdgeInsetsDirectional.only(end: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: on ? _orangeTint : _chipBg,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: on ? _orange : Colors.transparent, width: 1.5),
-                ),
-                child: Text(v.name,
-                    style: AppTheme.body(size: 13, weight: on ? FontWeight.w700 : FontWeight.w500,
-                        color: on ? _orange : _sub)),
-              ),
-            );
-          }).toList()),
+        Text.rich(
+          TextSpan(
+              text: '${tr(g.name)} : ',
+              style: AppTheme.body(size: 15, color: const Color(0xFF475467)),
+              children: [TextSpan(text: sel?.name ?? '', style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink))]),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
         ),
+        const SizedBox(height: 10),
+        if (withPhotos)
+          LayoutBuilder(builder: (_, c) {
+            final n = ((c.maxWidth + 8) / (96 + 8)).floor().clamp(2, 8);
+            final w = ((c.maxWidth - 8 * (n - 1)) / n).floorToDouble();
+            return Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final v in shown)
+                GestureDetector(
+                  onTap: () => pick(v),
+                  child: Container(
+                    width: w,
+                    padding: const EdgeInsets.fromLTRB(5, 8, 5, 9),
+                    decoration: ring(sel?.id == v.id, 14),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          width: 68,
+                          height: 68,
+                          child: v.imageUrl == null
+                              ? const ColoredBox(color: Color(0xFFF4F5F7))
+                              : CachedNetworkImage(
+                                  cacheManager: AppImageCache.instance,
+                                  imageUrl: v.imageUrl!,
+                                  fit: BoxFit.contain,
+                                  memCacheWidth: 240,
+                                  fadeInDuration: Duration.zero,
+                                  errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF4F5F7)),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(v.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: AppTheme.body(size: 12.5, color: _ink).copyWith(height: 1.25)),
+                      if (showPrices)
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text.raw('${_fmt(prices[v.id]!)} TND',
+                              style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink)),
+                        ),
+                    ]),
+                  ),
+                ),
+            ]);
+          })
+        else
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final v in shown)
+              GestureDetector(
+                onTap: () => pick(v),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44, minWidth: 56),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: ring(sel?.id == v.id, 999),
+                  child: Text.rich(
+                      TextSpan(text: v.name, children: [
+                        if (showPrices)
+                          TextSpan(
+                              text: '  ${_fmt(prices[v.id]!)} TND',
+                              style: const TextStyle(fontWeight: FontWeight.w500, color: Color(0xFF475467))),
+                      ]),
+                      textAlign: TextAlign.center,
+                      style: AppTheme.body(size: 14.5, weight: FontWeight.w600, color: _ink).copyWith(height: 1.4)),
+                ),
+              ),
+          ]),
+        if (more)
+          TextButton(
+            onPressed: () => setState(() => open ? _openGroups.remove(g.id) : _openGroups.add(g.id)),
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 8), foregroundColor: _ink),
+            child: Text(open ? 'Réduire' : 'Voir les ${g.variants.length} choix',
+                style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: _ink)
+                    .copyWith(decoration: TextDecoration.underline)),
+          ),
       ]),
     );
   }
@@ -1574,7 +1484,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             child: Container(
               width: 56, height: 56,
               decoration: BoxDecoration(borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: on ? _orange : Colors.transparent, width: 2)),
+                  border: Border.all(color: on ? _ink : _line, width: on ? 2 : 1)),
               clipBehavior: Clip.antiAlias,
               child: isVideo
                   ? Stack(fit: StackFit.expand, children: [
@@ -1629,11 +1539,11 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     return _section(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       child: Column(children: [
-        _serviceRow(Icons.local_shipping_outlined, title, 'Chez vous dès ${_frDate(eta)} · $city',
+        _serviceRow(GsIcons.truck, title, 'Chez vous dès ${_frDate(eta)} · $city',
             color: (!locked && free) ? _green : _sub, border: true),
         if (p.returnsAccepted)
-          _serviceRow(Icons.replay_rounded, 'Retours possibles', 'Selon les conditions du fournisseur', border: true),
-        _serviceRow(Icons.lock_outline_rounded, 'Paiement sécurisé', 'Paiement à la livraison ou en ligne'),
+          _serviceRow(GsIcons.rotateCcw, 'Retours possibles', 'Selon les conditions du fournisseur', border: true),
+        _serviceRow(GsIcons.lock, 'Paiement sécurisé', 'Paiement à la livraison ou en ligne'),
       ]),
     );
   }
@@ -1742,10 +1652,10 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                               cacheManager: AppImageCache.instance,
                               imageUrl: logo,
                               fit: BoxFit.contain,
-                              errorWidget: (_, __, ___) => const Icon(Icons.storefront_outlined, size: 30, color: Color(0xFF344054)),
+                              errorWidget: (_, __, ___) => const Icon(GsIcons.store, size: 30, color: Color(0xFF344054)),
                             ),
                           )
-                        : const Icon(Icons.storefront_outlined, size: 30, color: Color(0xFF344054)),
+                        : const Icon(GsIcons.store, size: 30, color: Color(0xFF344054)),
                     ),
                   ),
                 ),
@@ -1785,9 +1695,9 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
               ]),
               const SizedBox(height: 2),
               Row(children: [
-                btn(Icons.storefront_outlined, 'Voir la boutique', () => _openSupplier(p)),
+                btn(GsIcons.store, 'Voir la boutique', () => _openSupplier(p)),
                 const SizedBox(width: 8),
-                btn(Icons.chat_bubble_outline_rounded, _contacting ? 'Ouverture…' : 'Contacter',
+                btn(GsIcons.messageCircle, _contacting ? 'Ouverture…' : 'Contacter',
                     _contacting ? null : _contactSupplier),
               ]),
             ]),
@@ -1815,12 +1725,12 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         ? Text.raw(desc, maxLines: 4, overflow: TextOverflow.ellipsis, style: base)
         : Text.rich(
             TextSpan(children: [
-              TextSpan(text: shortName, style: const TextStyle(fontWeight: FontWeight.w700, color: _ink)),
+              TextSpan(text: shortName, style: const TextStyle(fontWeight: FontWeight.w600, color: _ink)),
               for (final s in items) ...[
                 TextSpan(text: ' - ${s.k}\u00a0: '),
                 TextSpan(
                   text: s.v,
-                  style: TextStyle(fontWeight: FontWeight.w700, color: RegExp(r'\d').hasMatch(s.v) ? _valueOrange : _ink),
+                  style: const TextStyle(fontWeight: FontWeight.w600, color: _valueOrange),
                 ),
               ],
             ]),
@@ -1868,7 +1778,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Text('Voir toute la fiche technique', style: AppTheme.body(size: 15, weight: FontWeight.w700, color: _ink)),
                   const SizedBox(width: 4),
-                  const Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: _orangeWeb),
+                  const Icon(GsIcons.chevronDown, size: 20, color: _orangeWeb),
                 ]),
               ),
             ),
@@ -1900,7 +1810,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                 Text(_descOpen ? 'Réduire' : 'Lire la suite',
                     style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
                 const SizedBox(width: 4),
-                Icon(_descOpen ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                Icon(_descOpen ? GsIcons.chevronUp : GsIcons.chevronDown,
                     size: 18, color: _ink),
               ]),
             ),
@@ -1989,7 +1899,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   Widget _stars(int n, double size) => Row(
         mainAxisSize: MainAxisSize.min,
         children: List.generate(5, (i) => Icon(
-              i < n ? Icons.star_rounded : Icons.star_outline_rounded,
+              i < n ? Icons.star_rounded : GsIcons.star,
               size: size,
               color: _star,
             )),
@@ -2020,7 +1930,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     }).toList();
     final shown = _allReviews ? filtered : filtered.take(3).toList();
     final hasVerified = _reviews.any((r) => r.verified);
-    const chips = [['all', 'Tous'], ['5', '★ 5'], ['4', '★ 4'], ['photo', 'Avec photo']];
+    const chips = [['all', 'Tous'], ['5', '5'], ['4', '4'], ['photo', 'Avec photo']];
 
     return _section(
       key: _reviewsKey,
@@ -2029,7 +1939,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         const SizedBox(height: 10),
         Row(children: [
           Text(p.ratingAvg.toStringAsFixed(1).replaceAll('.', ','),
-              style: AppTheme.body(size: 30, weight: FontWeight.w900, color: _ink)),
+              style: AppTheme.body(size: 30, weight: FontWeight.w800, color: _ink)),
           const SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _stars(p.ratingAvg.round(), 15),
@@ -2059,11 +1969,17 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: _revFilter == c[0] ? _ink : const Color(0xFFD0D5DD), width: 1.5),
                       ),
-                      child: Text(c[1],
-                          style: AppTheme.body(
-                              size: 13.5,
-                              weight: FontWeight.w600,
-                              color: _revFilter == c[0] ? Colors.white : const Color(0xFF344054))),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (c[0] == '5' || c[0] == '4') ...[
+                          Icon(Icons.star_rounded, size: 15, color: _revFilter == c[0] ? Colors.white : const Color(0xFF344054)),
+                          const SizedBox(width: 3),
+                        ],
+                        Text(c[1],
+                            style: AppTheme.body(
+                                size: 13.5,
+                                weight: FontWeight.w600,
+                                color: _revFilter == c[0] ? Colors.white : const Color(0xFF344054))),
+                      ]),
                     ),
                   ),
                 ),
@@ -2096,13 +2012,17 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                         style: AppTheme.body(size: 15, weight: FontWeight.w800, color: const Color(0xFF1E7BD8))),
                   ),
                   const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(r.reviewerName, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
+                  Expanded(
+                    child: Row(children: [
+                      Flexible(
+                        child: Text.raw(r.reviewerName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
+                      ),
+                      const SizedBox(width: 8),
+                      _stars(r.rating.round(), 12),
+                    ]),
                   ),
-                  const SizedBox(width: 8),
-                  _stars(r.rating.round(), 12),
-                  const Spacer(),
+                  const SizedBox(width: 6),
                   Text(_dmy(r.createdAt), style: AppTheme.body(size: 12.5, color: _faint)),
                   // ⭐ Déc. 2026 : signaler un avis (App Store 1.2)
                   GestureDetector(
@@ -2110,7 +2030,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                     onTap: () => _reportReview(r.id),
                     child: const Padding(
                       padding: EdgeInsets.fromLTRB(10, 4, 0, 4),
-                      child: Icon(Icons.flag_outlined, size: 18, color: _faint),
+                      child: Icon(GsIcons.flag, size: 18, color: _faint),
                     ),
                   ),
                 ]),
@@ -2156,7 +2076,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                 Text('Voir les ${filtered.length} avis',
                     style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
                 const SizedBox(width: 4),
-                const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: _ink),
+                const Icon(GsIcons.chevronDown, size: 18, color: _ink),
               ]),
             ),
           ),
@@ -2168,31 +2088,28 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   Widget _qaSection(ProductDetail p) => _section(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _h('Questions et réponses'),
-          QuestionsSection(productId: p.id),
+          Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            Expanded(child: _h('Questions et réponses')),
+            if (_questions > 0)
+              Text('$_questions question${_questions > 1 ? 's' : ''}', style: AppTheme.body(size: 13, color: _mute)),
+          ]),
+          QuestionsSection(
+            productId: p.id,
+            onCount: (n) {
+              if (n != _questions && mounted) setState(() => _questions = n);
+            },
+          ),
         ]),
       );
 
   /// Rangée horizontale sans hauteur imposée → plus d'overflow selon la taille des cartes.
-  /// Une native ad est insérée après chaque groupe de [_adEvery] produits
-  /// (jamais en fin de rangée). Si aucune pub n'est dispo, la cellule se referme.
-  Widget _hScroll(List<Product> items, {required String adKey}) {
+  Widget _hScroll(List<Product> items) {
     final children = <Widget>[];
     for (var i = 0; i < items.length; i++) {
       children.add(Padding(
         padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 12),
-        child: SizedBox(width: _cardW, child: ProductCard(product: items[i])),
+        child: SizedBox(width: _cardW, child: ProductCard(product: items[i], orderButton: true)),
       ));
-      final endOfGroup = (i + 1) % _adEvery == 0;
-      final notLast = i < items.length - 1;
-      if (endOfGroup && notLast) {
-        children.add(NativeAdTile(
-          key: ValueKey('$adKey-$i'),
-          width: _cardW,
-          height: _cardW / _adAspect,
-          margin: const EdgeInsets.only(left: 12),
-        ));
-      }
     }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -2201,7 +2118,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     );
   }
 
-  Widget _row(String title, List<Product> items, {required String adKey, bool sponsored = false}) => Container(
+  Widget _row(String title, List<Product> items, {bool sponsored = false}) => Container(
         width: double.infinity,
         margin: const EdgeInsets.only(top: _gap),
         padding: const EdgeInsets.symmetric(vertical: 16),
@@ -2212,7 +2129,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             child: Text(title, style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
           ),
           const SizedBox(height: 12),
-          _hScroll(items, adKey: adKey),
+          _hScroll(items),
           if (sponsored) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Text('Sponsorisé', style: AppTheme.body(size: 11, color: _faint))),
         ]),
@@ -2230,17 +2147,17 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
         );
 
     // CHAT_BAR_V37 (comme le site) : Boutique · Chat · bouton principal en pilule.
-    final shop = _barIcon(Icons.storefront_outlined, 'Boutique', () => _openSupplier(p));
-    final chat = _barIcon(Icons.chat_bubble_outline_rounded, 'Chat', _contactSupplier, busy: _contacting);
+    final shop = _barIcon(GsIcons.store, 'Boutique', () => _openSupplier(p));
+    final chat = _barIcon(GsIcons.messageCircle, 'Chat', _contactSupplier, busy: _contacting);
     if (p.priceLocked) {
       // Prix réservé aux revendeurs : Boutique · Chat · « Voir le prix » (vérification du compte pro)
-      return bar([shop, chat, Expanded(child: _mainBtn('Voir le prix', Icons.lock_open_rounded, _openProVerification, pill: true))]);
+      return bar([shop, chat, Expanded(child: _mainBtn('Voir le prix', GsIcons.lockOpen, _openProVerification, pill: true))]);
     }
     if (mustCustomize) {
       return bar([
         shop,
         chat,
-        Expanded(child: _mainBtn(isQuote ? 'Demander un devis' : 'Personnaliser', Icons.auto_awesome, _openCustomize, pill: true)),
+        Expanded(child: _mainBtn(isQuote ? 'Demander un devis' : 'Personnaliser', GsIcons.sparkles, _openCustomize, pill: true)),
       ]);
     }
 
@@ -2260,7 +2177,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       chat,
       Expanded(child: _mainBtn(
         label,
-        Icons.shopping_cart_outlined,
+        GsIcons.shoppingCart,
         _onAddTap,
         enabled: p.inStock && _qtyValid && !_busy,
         color: _added ? _green : (!p.inStock ? const Color(0xFFB9BEC7) : _orange),
@@ -2304,7 +2221,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                 ? const Center(
                     child: SizedBox(width: 18, height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2, color: _orange)))
-                : const Icon(Icons.chat_bubble_outline_rounded, size: 22, color: _ink),
+                : const Icon(GsIcons.messageCircle, size: 22, color: _ink),
           ),
         ),
       );
@@ -2460,7 +2377,7 @@ class _VideoSlideState extends State<_VideoSlide> {
                   width: 34,
                   height: 34,
                   decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
-                  child: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 18, color: Colors.white),
+                  child: Icon(_muted ? GsIcons.volumeX : GsIcons.volume2, size: 18, color: Colors.white),
                 ),
               ),
             ),
@@ -2518,7 +2435,7 @@ class _FoldState extends State<_Fold> {
                 AnimatedRotation(
                   turns: _open ? 0.5 : 0,
                   duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.keyboard_arrow_down_rounded, size: 22, color: _mute),
+                  child: const Icon(GsIcons.chevronDown, size: 22, color: _mute),
                 ),
               ]),
             ),
@@ -2576,7 +2493,7 @@ class _PhotoLightboxState extends State<_PhotoLightbox> {
                 imageUrl: widget.photos[i],
                 fit: BoxFit.contain,
                 placeholder: (_, __) => const CircularProgressIndicator(color: Colors.white),
-                errorWidget: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 40),
+                errorWidget: (_, __, ___) => const Icon(GsIcons.imageOff, color: Colors.white54, size: 40),
               ),
             ),
           ),
@@ -2592,7 +2509,7 @@ class _PhotoLightboxState extends State<_PhotoLightbox> {
           top: top + 4, right: 8,
           child: IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded, color: Colors.white, size: 26),
+            icon: const Icon(GsIcons.x, color: Colors.white, size: 26),
           ),
         ),
       ]),

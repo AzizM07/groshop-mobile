@@ -98,12 +98,14 @@ class AuthApi {
 
   Future<User> me() async {
     final r = await _dio.get('/auth/me/');
-    return User.fromJson(r.data);
+    if (r.statusCode != 200 || r.data is! Map) _throwFrom(r, fallback: 'Session expirée');
+    return User.fromJson((r.data as Map).cast<String, dynamic>());
   }
 
   Future<Supplier> supplierMe() async {
     final r = await _dio.get('/auth/supplier/me/');
-    return Supplier.fromJson(r.data);
+    if (r.statusCode != 200 || r.data is! Map) _throwFrom(r, fallback: 'Session expirée');
+    return Supplier.fromJson((r.data as Map).cast<String, dynamic>());
   }
 
   Future<void> logout() async {

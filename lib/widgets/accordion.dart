@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import '../core/theme.dart';
@@ -35,7 +36,7 @@ class _AccordionState extends State<Accordion> {
                 AnimatedRotation(
                   turns: _open ? 0.5 : 0,
                   duration: const Duration(milliseconds: 180),
-                  child: const Icon(Icons.keyboard_arrow_down, size: 24, color: _ink),
+                  child: const Icon(GsIcons.chevronDown, size: 24, color: _ink),
                 ),
               ]),
             ),

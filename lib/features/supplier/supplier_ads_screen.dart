@@ -1,7 +1,9 @@
 // Publicités du fournisseur — reprend la page « Publicité » du site (SupplierAdsPage.jsx) :
 // KPI des 30 derniers jours, campagnes par onglet, paiement D17 d'une campagne réservée,
 // annulation, et bouton « Créer une campagne » (assistant /supplier/ads/new).
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/widgets/page_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/i18n.dart';
@@ -13,12 +15,12 @@ import '../../data/api/ads_api.dart';
 import '../../data/api/subscriptions_api.dart';
 import '../../widgets/neutral_refresh.dart';
 
-const _bg = Color(0xFFF7F8FA);
+const _bg = Colors.white;
 const _ink = Color(0xFF141414);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
 const _line = Color(0xFFE8EAEF);
-const _orange = Color(0xFFFF7A2B);
+const _orange = Color(0xFFFF8A00);
 const _orangeSoft = Color(0xFFFFF3EC);
 const _green = Color(0xFF16A34A);
 const _greenSoft = Color(0xFFECFDF3);
@@ -158,18 +160,12 @@ class _SupplierAdsScreenState extends ConsumerState<SupplierAdsScreen> {
 
     return Scaffold(
       backgroundColor: _bg,
-      appBar: AppBar(
-        backgroundColor: _bg,
-        surfaceTintColor: _bg,
-        elevation: 0,
-        foregroundColor: _ink,
-        title: Text('Publicité', style: AppTheme.body(size: 18, weight: FontWeight.w800, color: _ink)),
-      ),
+      appBar: const PageAppBar('Publicité'),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _create,
         backgroundColor: _orange,
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_rounded),
+        icon: const Icon(GsIcons.plus),
         label: Text('Créer une campagne', style: AppTheme.body(size: 14, weight: FontWeight.w700, color: Colors.white)),
       ),
       body: NeutralRefresh(
@@ -231,18 +227,18 @@ class _SupplierAdsScreenState extends ConsumerState<SupplierAdsScreen> {
               )
             else if (campAsync.hasError && !campAsync.hasValue)
               _Empty(
-                icon: Icons.error_outline_rounded,
+                icon: GsIcons.circleAlert,
                 title: 'Impossible de charger vos campagnes',
                 text: 'Tirez vers le bas pour réessayer.',
               )
             else if (shown.isEmpty)
               _Empty(
-                icon: Icons.campaign_outlined,
+                icon: GsIcons.megaphone,
                 title: list.isEmpty ? 'Aucune annonce en ligne' : 'Rien dans cet onglet',
                 text: list.isEmpty
                     ? 'Sponsorisez un produit ou une bannière pour attirer plus d’acheteurs.'
                     : 'Vos autres campagnes sont dans les autres onglets.',
-                action: list.isEmpty ? _create : null,
+                action: null,
               )
             else
               for (final c in shown)
@@ -276,7 +272,7 @@ class _Kpi extends StatelessWidget {
           ),
           if (sub.isNotEmpty) ...[
             const SizedBox(height: 2),
-            Text.raw(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 11, color: _faint)),
+            Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 11, color: _faint)),
           ],
         ]),
       );
@@ -340,11 +336,11 @@ class _CampaignCard extends StatelessWidget {
               width: isBanner ? 96 : 60,
               height: 60,
               child: c.imageUrl.isEmpty
-                  ? Container(color: _grey, child: const Icon(Icons.image_outlined, color: _faint))
+                  ? Container(color: _grey, child: const Icon(GsIcons.image, color: _faint))
                   : Image.network(c.imageUrl,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) =>
-                          Container(color: _grey, child: const Icon(Icons.image_outlined, color: _faint))),
+                          Container(color: _grey, child: const Icon(GsIcons.image, color: _faint))),
             ),
           ),
           const SizedBox(width: 12),
@@ -373,11 +369,11 @@ class _CampaignCard extends StatelessWidget {
         if (c.status == 'active' || c.status == 'ended' || c.status == 'expired') ...[
           const SizedBox(height: 10),
           Row(children: [
-            const Icon(Icons.visibility_outlined, size: 15, color: _faint),
+            const Icon(GsIcons.eye, size: 15, color: _faint),
             const SizedBox(width: 4),
             Text.raw('${_fmtInt(c.impressions)} ${tr('impressions')}', style: AppTheme.body(size: 12, color: _mute)),
             const SizedBox(width: 14),
-            const Icon(Icons.ads_click_rounded, size: 15, color: _faint),
+            const Icon(GsIcons.mousePointerClick, size: 15, color: _faint),
             const SizedBox(width: 4),
             Text.raw('${_fmtInt(c.clicks)} ${tr('clics')}', style: AppTheme.body(size: 12, color: _mute)),
           ]),
@@ -507,7 +503,7 @@ class _AdPaySheetState extends ConsumerState<AdPaySheet> {
                         style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: _ink)),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.copy_rounded, size: 19, color: _orange),
+                    icon: const Icon(GsIcons.copy, size: 19, color: _orange),
                     onPressed: () => Clipboard.setData(ClipboardData(text: d17)),
                   ),
                 ]),
@@ -542,7 +538,7 @@ class _AdPaySheetState extends ConsumerState<AdPaySheet> {
                 onPressed: _busy ? null : _submit,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _orange,
-                  disabledBackgroundColor: const Color(0xFFFFB98F),
+                  disabledBackgroundColor: const Color(0xFFFFD9AC),
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: const StadiumBorder(),

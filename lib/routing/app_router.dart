@@ -32,7 +32,6 @@ import '../features/orders/order_confirmation_screen.dart';
 import '../features/account/account_screen.dart';
 import '../features/messages/messages_screen.dart';
 import '../features/messages/chat_screen.dart';
-import '../features/messages/draft_chat_screen.dart';
 import '../features/splash/splash_screen.dart';
 import '../features/favoris/favoris_screen.dart';
 import '../features/historique/historique_screen.dart';
@@ -40,6 +39,7 @@ import '../features/boutiques/boutiques_suivies_screen.dart';
 import '../features/orders/commandes_screen.dart';
 import '../features/assistance/assistance_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../widgets/page_kit.dart' show TabFrame;
 import '../features/settings/notification_prefs_screen.dart';
 import '../features/notifications/notifications_screen.dart';
 import '../features/addresses/addresses_screen.dart';
@@ -52,6 +52,10 @@ import '../features/supplier/supplier_ads_screen.dart';
 import '../features/supplier/supplier_ads_create_screen.dart';
 import '../features/trending/trending_screen.dart';
 import '../features/resellers/reseller_screen.dart'; // RESELLERS_APP_V1
+import '../core/after_login.dart';
+import '../features/medical/medical_screen.dart';
+import '../features/services/services_screen.dart';
+import '../features/wanted/wanted_screen.dart';
 import '../features/resellers/pro_verification_screen.dart';
 import '../widgets/page_tracker.dart';
 
@@ -100,11 +104,20 @@ class _RouterNotifier extends ChangeNotifier {
     if (loc.startsWith('/supplier')) {
       if (!isSupplier) return '/';
       final sup = st.supplier;
-      if (sup == null || !sup.isApproved) return '/pending';
+      if (sup == null) return '/pending';
+      // Comme le site : dossier pas encore validé = espace ouvert (produits, dossier…), sans formule à payer ;
+      // validé sans formule active = seulement la page Abonnement.
+      if (!sup.isApproved) return loc == '/supplier/plan' ? '/supplier/verification' : null;
       if (!sup.hasActiveSubscription && loc != '/supplier/plan') return '/supplier/plan';
     }
 
-    if (onAuthPage) return isSupplier ? '/supplier' : '/';
+    if (loc == '/pending' && isSupplier && st.supplier != null) return '/supplier';
+
+    if (onAuthPage) {
+      final back = AfterLogin.take(); // panier, « Je cherche »… (pas l'espace acheteur pour un fournisseur)
+      if (back != null && (!isSupplier || back.startsWith('/je-cherche'))) return back;
+      return isSupplier ? '/supplier' : '/';
+    }
     return null;
   }
 }
@@ -156,11 +169,48 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => VisualSearchScreen(
           imagePath: s.extra is String ? s.extra as String : '',
           imageUrl: s.uri.queryParameters['url'],
+          medical: s.uri.queryParameters['medical'] == '1',
         ),
       ),
       // Best Sellers plein écran (titre de la section sur l'accueil).
       GoRoute(path: '/tendances', builder: (_, __) => const TrendingScreen()),
       GoRoute(path: '/produit/:id', builder: (_, s) => ProductScreen(id: s.pathParameters['id']!)),
+      // ── Espaces (comme le site) ──
+      GoRoute(
+        path: '/medical',
+        builder: (_, s) => TabFrame(
+          index: 0,
+          medical: true,
+          child: MedicalScreen(
+            key: ValueKey('${s.uri}'),
+            category: s.uri.queryParameters['cat'] ?? '',
+            query: s.uri.queryParameters['q'] ?? '',
+            typing: s.uri.queryParameters['recherche'] == '1',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/medical/produit/:id',
+        builder: (_, s) => ProductScreen(id: s.pathParameters['id']!),
+      ),
+      GoRoute(path: '/services', builder: (_, __) => const TabFrame(index: -1, child: ServicesScreen())),
+      GoRoute(
+        path: '/je-cherche',
+        builder: (_, s) {
+          final q = s.uri.queryParameters;
+          return TabFrame(
+            index: -1,
+            child: WantedScreen(
+              key: ValueKey('${s.uri}'),
+              open: q['d'] ?? '',
+              offerToken: q['offre'] ?? '',
+              requestToken: q['demande'] ?? '',
+              writing: q['nouveau'] == '1',
+              name: q['q'] ?? '',
+            ),
+          );
+        },
+      ),
       // Vitrine publique fournisseur (par slug).
       GoRoute(path: '/fournisseur/:slug', builder: (_, s) => SupplierProfileScreen(slug: s.pathParameters['slug']!)),
 
@@ -170,11 +220,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       // rien n'est créé en base avant le 1er message.
       GoRoute(
         path: '/messages/new',
-        builder: (_, s) => DraftChatScreen(draft: s.extra is ChatDraft ? s.extra as ChatDraft : null),
+        builder: (_, s) => ChatScreen(draft: s.extra is ChatDraft ? s.extra as ChatDraft : null),
       ),
       GoRoute(path: '/messages/:id', builder: (_, s) => ChatScreen(
           conversationId: s.pathParameters['id']!,
-          hint: s.extra is ChatHint ? s.extra as ChatHint : null)),
+          hint: s.extra is ChatHint ? s.extra as ChatHint : null,
+          // Un fournisseur répond à ses clients (sauf s'il parcourt GROSHOP comme acheteur)
+          supplierSide: ref.read(authProvider).valueOrNull?.isSupplier ?? false)),
 
       // ── Checkout : livraison (adresse + mode) ──
       // Les lignes cochées arrivent du panier via `extra`. Sans extra (lien
@@ -198,7 +250,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       // Appelées par CheckoutScreen — écrans encore à construire.
-      GoRoute(path: '/checkout/paiement', builder: (_, __) => const _Stub('Paiement')),
       // Confirmation : commande passée via `extra` (juste après le POST)…
       GoRoute(
         path: '/commande/confirmation',
@@ -211,8 +262,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/commande/:id/confirmation',
         builder: (_, s) => OrderConfirmationScreen(orderId: s.pathParameters['id']),
       ),
-      GoRoute(path: '/dashboard/addresses', builder: (_, __) => const AddressesScreen()),
-      GoRoute(path: '/adresses', builder: (_, __) => const AddressesScreen()),
+      GoRoute(path: '/dashboard/addresses', builder: (_, __) => const TabFrame(child: AddressesScreen())),
+      GoRoute(path: '/adresses', builder: (_, __) => const TabFrame(child: AddressesScreen())),
       GoRoute(
         path: '/avis',
         builder: (_, s) => SubmitReviewScreen(item: s.extra is Map ? Map<String, dynamic>.from(s.extra as Map) : null),
@@ -225,25 +276,25 @@ final routerProvider = Provider<GoRouter>((ref) {
       // ── Commandes acheteur (?tab=pending|in_production|shipped|delivered|review) ──
       GoRoute(
         path: '/commandes',
-        builder: (_, s) => CommandesScreen(initialTab: s.uri.queryParameters['tab']),
+        builder: (_, s) => TabFrame(child: CommandesScreen(initialTab: s.uri.queryParameters['tab'])),
       ),
 
       // ── Assistance (chat centre d'aide) & paramètres ──
       GoRoute(path: '/assistance', builder: (_, __) => const AssistanceScreen()),
-      GoRoute(path: '/parametres', builder: (_, __) => const SettingsScreen()),
+      GoRoute(path: '/parametres', builder: (_, __) => const TabFrame(child: SettingsScreen())),
       GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
-      GoRoute(path: '/parametres/notifications', builder: (_, __) => const NotificationPrefsScreen()),
+      GoRoute(path: '/parametres/notifications', builder: (_, __) => const TabFrame(child: NotificationPrefsScreen())),
 
       // ── Mon activité ──
       // ── Espace revendeurs + vérification du compte pro (comme le site) ──
       GoRoute(
         path: '/revendeurs',
-        builder: (_, s) => ResellerScreen(initialBrand: s.uri.queryParameters['marque']),
+        builder: (_, s) => TabFrame(index: -1, child: ResellerScreen(initialBrand: s.uri.queryParameters['marque'])),
       ),
-      GoRoute(path: '/verification-pro', builder: (_, __) => const ProVerificationScreen()),
-      GoRoute(path: '/favoris', builder: (_, __) => const FavorisScreen()),
-      GoRoute(path: '/historique', builder: (_, __) => const HistoriqueScreen()),
-      GoRoute(path: '/boutiques-suivies', builder: (_, __) => const BoutiquesSuiviesScreen()),
+      GoRoute(path: '/verification-pro', builder: (_, __) => const TabFrame(child: ProVerificationScreen())),
+      GoRoute(path: '/favoris', builder: (_, __) => const TabFrame(child: FavorisScreen())),
+      GoRoute(path: '/historique', builder: (_, __) => const TabFrame(child: HistoriqueScreen())),
+      GoRoute(path: '/boutiques-suivies', builder: (_, __) => const TabFrame(child: BoutiquesSuiviesScreen())),
 
       // ── Espace fournisseur (coque avec barre du bas) ──
       GoRoute(path: '/supplier', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 0, child: SupplierDashboardScreen()))),
@@ -253,14 +304,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/supplier/orders/:id',
         builder: (_, s) => SupplierOrderDetailScreen(orderId: s.pathParameters['id'] ?? ''),
       ),
-      GoRoute(path: '/supplier/products', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 2, child: SupplierProductsScreen()))),
+      GoRoute(path: '/supplier/products', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: SupplierShell(index: 2, child: SupplierProductsScreen(key: ValueKey(st.uri.query), filter: st.uri.queryParameters['statut'])))),
       GoRoute(path: '/supplier/messages', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 3, child: SupplierMessagesScreen()))),
-      GoRoute(path: '/supplier/settings', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 4, child: SupplierSettingsScreen()))),
+      GoRoute(path: '/supplier/settings', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: -1, child: SupplierSettingsScreen()))),
 
       // ── Espace fournisseur (plein écran, sans barre du bas) ──
-      GoRoute(path: '/supplier/stats', builder: (_, __) => const SupplierStatsScreen()),
-      GoRoute(path: '/supplier/reviews', builder: (_, __) => const SupplierReviewsScreen()),
-      GoRoute(path: '/supplier/access', builder: (_, __) => const SupplierAccessScreen()),
+      GoRoute(path: '/supplier/stats', pageBuilder: (_, st) => NoTransitionPage(key: st.pageKey, child: const SupplierShell(index: 4, child: SupplierStatsScreen()))),
+      GoRoute(path: '/supplier/reviews', builder: (_, __) => const SupplierShell(index: -1, child: SupplierReviewsScreen())),
+      GoRoute(path: '/supplier/access', builder: (_, __) => const SupplierShell(index: -1, child: SupplierAccessScreen())),
       // Formulaire produit : ajout…
       GoRoute(
         path: '/supplier/products/new',
@@ -269,23 +320,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       // …et modification d'un produit existant.
       GoRoute(
         path: '/supplier/products/:id/edit',
-        builder: (_, s) => SupplierProductFormScreen(productId: s.pathParameters['id']),
+        builder: (_, s) => SupplierProductFormScreen(productId: s.pathParameters['id'], field: s.uri.queryParameters['champ']),
       ),
-      GoRoute(path: '/supplier/plan', builder: (_, __) => const SupplierPlanScreen()),
-      GoRoute(path: '/supplier/verification', builder: (_, __) => const SupplierVerificationScreen()),
-      GoRoute(path: '/supplier/badge', builder: (_, __) => const SupplierBadgeScreen()),
-      GoRoute(path: '/supplier/ads', builder: (_, __) => const SupplierAdsScreen()),
+      GoRoute(path: '/supplier/plan', builder: (_, __) => Consumer(
+          // Sans formule active, l'espace est fermé : pas de menu.
+          builder: (_, ref, __) => (ref.watch(authProvider).valueOrNull?.supplier?.hasActiveSubscription ?? false)
+              ? const SupplierShell(index: -1, child: SupplierPlanScreen())
+              : const SupplierPlanScreen())),
+      GoRoute(path: '/supplier/verification', builder: (_, __) => const SupplierShell(index: -1, child: SupplierVerificationScreen())),
+      GoRoute(path: '/supplier/badge', builder: (_, __) => const SupplierShell(index: -1, child: SupplierBadgeScreen())),
+      GoRoute(path: '/supplier/ads', builder: (_, __) => const SupplierShell(index: -1, child: SupplierAdsScreen())),
       GoRoute(path: '/supplier/ads/new', builder: (_, __) => const SupplierAdsCreateScreen()),
     ],
   );
 });
-
-class _Stub extends StatelessWidget {
-  final String title;
-  const _Stub(this.title);
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: Center(child: Text('$title — à construire')),
-      );
-}

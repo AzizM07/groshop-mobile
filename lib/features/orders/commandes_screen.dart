@@ -1,14 +1,19 @@
+import 'dart:async';
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../data/api/orders_api.dart';
-import '../../widgets/saved_list_kit.dart';
+import '../../widgets/page_kit.dart';
+import '../../widgets/saved_list_kit.dart' show RowSkeleton, fmtTnd;
+import '../messages/chat_parts.dart' show ChatLoadError;
+import '../messages/open_shop_chat.dart';
 import '../../widgets/neutral_refresh.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
@@ -18,51 +23,51 @@ const _blue = Color(0xFF1F8EFF);
 
 /// Onglets : (id, libellé). `review` = commandes avec au moins un article à noter.
 const _tabs = <(String, String)>[
-  ('all', 'Tout'),
+  ('all', 'Toutes'),
   ('pending', 'En attente'),
-  ('in_production', 'En production'),
+  ('in_production', 'En préparation'),
   ('shipped', 'Expédiées'),
   ('delivered', 'Livrées'),
   ('review', 'À évaluer'),
 ];
+
+Color _statusColor(String s) => switch (s) {
+      'shipped' => _blue,
+      'delivered' => _green,
+      'cancelled' => kFaint,
+      _ => kOrange,
+    };
+
+const _green = Color(0xFF0E9F6E);
 
 const _pendingStatuses = {'pending', 'confirmed', 'call_confirmed'};
 
 String _statusLabel(String s) => switch (s) {
       'pending' => 'En attente',
       'confirmed' || 'call_confirmed' => 'Confirmée',
-      'in_production' => 'En production',
-      'shipped' => 'En cours de livraison',
+      'in_production' => 'En préparation',
+      'shipped' => 'Expédiée',
       'delivered' => 'Livrée',
       'cancelled' => 'Annulée',
       _ => s,
     };
 
-const _months = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-
 DateTime? _parse(dynamic v) => DateTime.tryParse('${v ?? ''}')?.toLocal();
 
 String _date(dynamic v) {
   final d = _parse(v);
-  return d == null ? '' : '${d.day} ${_months[d.month - 1]} ${d.year}';
+  return d == null ? '' : shortDateYear(d);
 }
 
 String _dateTime(dynamic v) {
   final d = _parse(v);
   if (d == null) return '';
   String two(int n) => n.toString().padLeft(2, '0');
-  return '${_date(v)}, ${two(d.hour)}:${two(d.minute)}';
+  return '${shortDate(d)}, ${two(d.hour)}:${two(d.minute)}';
 }
 
 double _num(dynamic v) => v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
 int _int(dynamic v) => v is num ? v.toInt() : (int.tryParse('${v ?? ''}') ?? 1);
-
-String _ref(Json o) {
-  final r = o['reference'];
-  if (r != null && '$r'.isNotEmpty) return '$r'.toUpperCase();
-  final id = '${o['id'] ?? ''}';
-  return (id.length > 8 ? id.substring(0, 8) : id).toUpperCase();
-}
 
 List<Json> _items(dynamic v) =>
     v is List ? v.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList() : const [];
@@ -111,20 +116,30 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> with LangRelo
   List<Json>? _orders;
   Map<String, Json> _reviewable = {}; // order_item_id → ligne to-review
   late String _tab;
-  String _q = '';
   String? _busy;
-  final _search = TextEditingController();
+  bool _failed = false;
+  final _open = <String>{}; // suivis dépliés
+  Timer? _poll;
+  final _tabKeys = {for (final t in _tabs) t.$1: GlobalKey()};
 
   @override
   void initState() {
     super.initState();
     _tab = _tabs.any((t) => t.$1 == widget.initialTab) ? widget.initialTab! : 'all';
     _load();
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) _load();
+    });
+  }
+
+  void _showTab() {
+    final c = _tabKeys[_tab]?.currentContext;
+    if (c != null) Scrollable.ensureVisible(c, alignment: .5, duration: const Duration(milliseconds: 200));
   }
 
   @override
   void dispose() {
-    _search.dispose();
+    _poll?.cancel();
     super.dispose();
   }
 
@@ -137,101 +152,85 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> with LangRelo
       ]);
       if (!mounted) return;
       setState(() {
+        _failed = false;
         _orders = res[0];
         _reviewable = {for (final r in res[1]) '${r['order_item_id']}': r};
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showTab());
     } catch (_) {
-      if (mounted) setState(() => _orders = <Json>[]);
+      if (mounted && _orders == null) setState(() => _failed = true); // jamais « aucune commande » sur une panne
     }
   }
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
-  bool _matches(Json o) {
+  bool _matches(Json o, String tab) {
     final s = '${o['status'] ?? ''}';
-    final okTab = switch (_tab) {
+    return switch (tab) {
       'all' => true,
       'pending' => _pendingStatuses.contains(s),
       'review' => _groups(o).any((g) => g.items.any((it) => _reviewable.containsKey('${it['id']}'))),
-      _ => s == _tab,
+      _ => s == tab,
     };
-    if (!okTab) return false;
-    if (_q.isEmpty) return true;
-    final q = _q.toLowerCase();
-    if (_ref(o).toLowerCase().contains(q)) return true;
-    return _groups(o).any((g) =>
-        (g.name ?? '').toLowerCase().contains(q) ||
-        g.items.any((it) => '${it['product_name'] ?? ''}'.toLowerCase().contains(q)));
   }
 
-  Future<void> _cancel(Json o) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Annuler la commande ?'),
-        content: Text('La commande ${_ref(o)} sera annulée.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Retour')),
-          TextButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Annuler la commande', style: TextStyle(color: SavedColors.danger)),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+  Future<void> _act(Json o, Future<void> Function(OrdersApi, String) run, String done, String error) async {
     final id = '${o['id']}';
     setState(() => _busy = id);
     try {
-      await ref.read(ordersApiProvider).cancel(id);
+      await run(ref.read(ordersApiProvider), id);
       await _load();
-      _snack('Commande annulée.');
+      if (mounted) _snack(done);
+    } on OrderRefused catch (e) {
+      if (mounted) _snack(e.reason.isEmpty ? error : e.reason);
     } catch (_) {
-      _snack("Impossible d'annuler la commande.");
-    } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) _snack(error);
     }
+    if (mounted) setState(() => _busy = null);
   }
 
-  void _openTracker(Json o) => showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.white,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-        builder: (_) => _TrackerSheet(order: o),
-      );
+  Future<void> _cancel(Json o) async {
+    if (!await askSheet(context,
+        title: 'Annuler cette commande ?', confirm: 'Annuler la commande', back: 'Garder la commande')) return;
+    if (!mounted) return;
+    await _act(o, (api, id) => api.cancel(id), 'Commande annulée', "Impossible d'annuler la commande.");
+  }
+
+  Future<void> _confirm(Json o) async {
+    if (!await askSheet(context,
+        title: 'Avez-vous bien reçu votre commande ?', confirm: 'Confirmer la réception', back: 'Pas encore', danger: false)) return;
+    if (!mounted) return;
+    await _act(o, (api, id) => api.confirmReceipt(id), 'Réception confirmée. Merci !', 'Impossible de confirmer. Réessayez.');
+  }
 
   // ─────────────── Build ───────────────
 
   @override
   Widget build(BuildContext context) {
-    final loading = _orders == null;
-    final list = (_orders ?? const <Json>[]).where(_matches).toList();
-
+    final all = _orders;
+    final list = (all ?? const <Json>[]).where((o) => _matches(o, _tab)).toList();
     return Scaffold(
-      backgroundColor: SavedColors.bg,
+      backgroundColor: kPage,
       body: SafeArea(
         bottom: false,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            color: Colors.white,
-            child: Column(children: [
-              _searchBar(),
-              _tabBar(),
-            ]),
-          ),
+          const PageBar('Mes commandes', border: false),
+          _tabBar(),
           Expanded(
             child: NeutralRefresh(
               onRefresh: _load,
-              child: loading
-                  ? const RowSkeleton(imageSize: 88)
+              child: all == null
+                  ? _failed
+                      ? ChatLoadError(onRetry: () {
+                          setState(() => _failed = false);
+                          _load();
+                        })
+                      : const RowSkeleton(imageSize: 68)
                   : list.isEmpty
-                      ? SavedEmpty(
-                          icon: Icons.receipt_long_outlined,
-                          message: _q.isNotEmpty ? 'Aucune commande ne correspond à « $_q ».' : 'Aucune commande dans cet onglet.',
-                        )
+                      ? _empty(all.isNotEmpty)
                       : ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(8, 0, 8, 16 + MediaQuery.viewPaddingOf(context).bottom),
                           itemCount: list.length,
                           itemBuilder: (_, i) => _orderCard(list[i]),
                         ),
@@ -242,347 +241,262 @@ class _CommandesScreenState extends ConsumerState<CommandesScreen> with LangRelo
     );
   }
 
-  Widget _searchBar() => Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 14, 4),
-        child: Row(children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back, color: SavedColors.ink),
-            onPressed: () => context.canPop() ? context.pop() : context.go('/dashboard'),
-          ),
-          Expanded(
-            child: Container(
-              height: 42,
-              padding: const EdgeInsetsDirectional.only(start: 14, end: 4),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: SavedColors.ink, width: 1.5),
-              ),
-              child: Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _search,
-                    onChanged: (v) => setState(() => _q = v.trim()),
-                    textInputAction: TextInputAction.search,
-                    style: AppTheme.body(size: 14, color: SavedColors.ink),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      hintText: tr('N° de commande, produit…'),
-                      hintStyle: AppTheme.body(size: 14, color: SavedColors.faint),
-                    ),
-                  ),
-                ),
-                if (_q.isNotEmpty)
-                  GestureDetector(
-                    onTap: () => setState(() {
-                      _search.clear();
-                      _q = '';
-                    }),
-                    child: const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Icon(Icons.close, size: 18, color: SavedColors.mute),
-                    ),
-                  ),
-                Container(
-                  width: 44, height: 32,
-                  decoration: BoxDecoration(color: SavedColors.ink, borderRadius: BorderRadius.circular(999)),
-                  child: const Icon(Icons.search, size: 19, color: Colors.white),
-                ),
-              ]),
-            ),
-          ),
-        ]),
-      );
-
-  Widget _tabBar() => SizedBox(
-        height: 48,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          children: [
-            for (final t in _tabs)
-              GestureDetector(
-                onTap: () => setState(() => _tab = t.$1),
-                behavior: HitTestBehavior.opaque,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 22, top: 12),
-                  child: IntrinsicWidth(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Text(t.$2,
-                          style: AppTheme.body(
-                            size: 15,
-                            weight: _tab == t.$1 ? FontWeight.w700 : FontWeight.w400,
-                            color: _tab == t.$1 ? SavedColors.ink : SavedColors.mute,
-                          )),
-                      const SizedBox(height: 8),
-                      Container(
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: _tab == t.$1 ? SavedColors.ink : Colors.transparent,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ]),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-
-  Widget _orderCard(Json o) {
-    final status = '${o['status'] ?? ''}';
-    final groups = _groups(o);
-    final ref = _ref(o);
-    final count = groups.fold<int>(0, (a, g) => a + g.items.fold<int>(0, (b, it) => b + _int(it['quantity'])));
-    final cancelled = status == 'cancelled';
-    // Règle du serveur : l'acheteur annule seulement tant qu'AUCUN fournisseur n'a accepté sa commande.
-    final canCancel = o['can_cancel'] is bool
-        ? o['can_cancel'] as bool
-        : status == 'pending' &&
-            groups.every((g) => g.status == null || g.status == 'pending' || g.status == 'cancelled');
-    final showTrackBox = !cancelled && status != 'delivered';
-    final busy = _busy == '${o['id']}';
-
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // En-tête : statut · date · réf.
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Expanded(
-            child: Text(_statusLabel(status),
-                style: AppTheme.body(size: 17, weight: FontWeight.w700,
-                    color: cancelled ? SavedColors.faint : SavedColors.ink)),
-          ),
-          Text(_date(o['created_at']), style: AppTheme.body(size: 13, color: SavedColors.mute)),
-        ]),
-        const SizedBox(height: 4),
-        GestureDetector(
-          onTap: () {
-            Clipboard.setData(ClipboardData(text: ref));
-            _snack('N° $ref copié.');
-          },
-          child: Text.rich(TextSpan(children: [
-            TextSpan(text: 'N° $ref · ', style: AppTheme.body(size: 12, color: SavedColors.faint)),
-            TextSpan(text: 'Copier', style: AppTheme.body(size: 12, color: _blue)),
-          ])),
-        ),
-        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider(height: 1, color: SavedColors.line)),
-
-        // Produits groupés par fournisseur
-        if (groups.every((g) => g.items.isEmpty))
-          Text('Commande $ref', style: AppTheme.body(size: 14, color: SavedColors.mute))
-        else
-          for (final g in groups) _groupBlock(g, status),
-
-        if (showTrackBox) _trackBox(o, status),
-
-        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider(height: 1, color: SavedColors.line)),
-
-        // Total + actions
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: Text.rich(TextSpan(children: [
-            TextSpan(
-              text: 'Total pour $count article${count > 1 ? 's' : ''} : ',
-              style: AppTheme.body(size: 14, weight: FontWeight.w600, color: SavedColors.ink),
-            ),
-            TextSpan(
-              text: '${fmtTnd(_num(o['total_tnd']))} TND',
-              style: AppTheme.body(size: 15, weight: FontWeight.w800, color: SavedColors.ink),
-            ),
-          ])),
-        ),
-        if (!cancelled) ...[
-          const SizedBox(height: 12),
-          Opacity(
-            opacity: busy ? 0.5 : 1,
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (!cancelled) _btn('Suivre', onTap: () => _openTracker(o)),
-                if (canCancel)
-                  _btn('Annuler', fg: SavedColors.danger, border: SavedColors.danger,
-                      onTap: busy ? null : () => _cancel(o)),
-              ],
-            ),
-          ),
-        ],
-      ]),
-    );
-  }
-
-  Widget _groupBlock(_Group g, String orderStatus) {
-    final delivered = (g.status ?? orderStatus) == 'delivered';
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (g.name != null && g.name!.isNotEmpty)
-        GestureDetector(
-          onTap: (g.slug ?? '').isNotEmpty ? () => context.push('/fournisseur/${g.slug}') : null,
-          behavior: HitTestBehavior.opaque,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Row(children: [
-              const Icon(Icons.storefront_outlined, size: 18, color: SavedColors.ink),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(g.name!, overflow: TextOverflow.ellipsis,
-                    style: AppTheme.body(size: 15.5, weight: FontWeight.w700, color: SavedColors.ink)),
-              ),
-              if ((g.slug ?? '').isNotEmpty) const Icon(Icons.chevron_right, size: 20, color: SavedColors.ink),
-            ]),
-          ),
-        ),
-      for (final it in g.items) _itemRow(it, delivered),
-    ]);
-  }
-
-  Widget _itemRow(Json it, bool delivered) {
-    final pid = it['product_id'];
-    final removed = pid == null || '$pid'.isEmpty;
-    final review = _reviewable['${it['id']}'];
-    final qty = _int(it['quantity']);
-    final unit = _num(it['unit_price_tnd']);
-    final img = it['product_image'] as String?;
-    final variant = it['variant'];
-    const noImage = ColoredBox(color: SavedColors.bg, child: Icon(Icons.inventory_2_outlined, color: SavedColors.faint));
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        GestureDetector(
-          onTap: removed ? null : () => context.push('/produit/$pid'),
-          behavior: HitTestBehavior.opaque,
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: 88, height: 88,
-                child: (img != null && img.isNotEmpty)
-                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
-                        imageUrl: img, fit: BoxFit.cover,
-                        placeholder: (_, __) => const ColoredBox(color: SavedColors.bg),
-                        errorWidget: (_, __, ___) => noImage)
-                    : noImage,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Expanded(
-                    child: Text('${it['product_name'] ?? 'Article'}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 14.5, color: removed ? SavedColors.faint : SavedColors.ink)),
-                  ),
-                  if (!removed) const Icon(Icons.chevron_right, size: 18, color: SavedColors.mute),
-                ]),
-                if (variant != null && '$variant'.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text('$variant', maxLines: 2, overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 13, color: SavedColors.faint)),
-                  ),
-                if (removed)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text('Article supprimé', style: AppTheme.body(size: 12.5, color: SavedColors.danger)),
-                  ),
-                const SizedBox(height: 10),
-                Row(children: [
-                  Text('${fmtTnd(unit)} TND',
-                      style: AppTheme.body(size: 15.5, weight: FontWeight.w800, color: SavedColors.ink)),
-                  const Spacer(),
-                  Text('x$qty', style: AppTheme.body(size: 14, weight: FontWeight.w600, color: SavedColors.ink)),
-                ]),
-              ]),
-            ),
+  Widget _empty(bool others) => ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(8), children: [
+        Container(
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+          padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 18),
+          child: Column(children: [
+            Icon(_tab == 'review' ? GsIcons.star : GsIcons.package, size: 36, color: kFaint),
+            const SizedBox(height: 10),
+            Text(_tab == 'review' ? 'Aucun avis à laisser pour le moment.' : 'Aucune commande dans cette catégorie',
+                textAlign: TextAlign.center, style: AppTheme.body(size: 15, weight: FontWeight.w500, color: kInk)),
+            const SizedBox(height: 16),
+            if (_tab != 'all' && others)
+              PillButton('Voir toutes les commandes', onTap: () => setState(() => _tab = 'all'))
+            else
+              PillButton('Découvrir les produits', tone: PillTone.primary, onTap: () => context.go('/')),
           ]),
         ),
-        if (delivered && !removed)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
-              if (review != null)
-                _btn('Laisser un avis',
-                    bg: SavedColors.orange, fg: Colors.white, border: SavedColors.orange,
-                    onTap: () async {
-                      final ok = await context.push<bool>('/avis', extra: review);
-                      if (ok == true) _load();
-                    }),
-              if (review == null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  child: Text('✓ Avis laissé', style: AppTheme.body(size: 13, color: SavedColors.green)),
-                ),
-              _btn('Racheter', onTap: () => context.push('/produit/$pid')),
-            ]),
-          ),
-      ]),
-    );
-  }
+      ]);
 
-  Widget _trackBox(Json o, String status) {
-    final carrier = o['carrier_name'];
-    final tracking = o['tracking_number'];
-    final sub = [
-      if (carrier != null && '$carrier'.isNotEmpty) '$carrier',
-      if (tracking != null && '$tracking'.isNotEmpty) '$tracking',
-    ].join(' · ');
-    final fallback = switch (status) {
-      'shipped' => 'Votre colis est en route.',
-      'in_production' => 'Le fournisseur prépare votre commande.',
-      _ => 'En attente de confirmation du fournisseur.',
-    };
+  Widget _tabBar() => Container(
+        decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: kLine))),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(children: [
+            for (final t in _tabs)
+              // « À évaluer » reste caché tant qu'il est vide
+              if (t.$1 != 'review' || _tab == 'review' || (_orders ?? const []).any((o) => _matches(o, 'review')))
+                _tabItem(t, (_orders ?? const []).where((o) => _matches(o, t.$1)).length),
+          ]),
+        ),
+      );
+
+  Widget _tabItem((String, String) t, int n) {
+    final on = _tab == t.$1;
     return GestureDetector(
-      onTap: () => _openTracker(o),
+      key: _tabKeys[t.$1],
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        setState(() => _tab = t.$1);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showTab());
+      },
       child: Container(
-        margin: const EdgeInsets.only(top: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(color: const Color(0xFFF7F8FA), borderRadius: BorderRadius.circular(10)),
+        margin: const EdgeInsetsDirectional.only(end: 18),
+        padding: const EdgeInsets.fromLTRB(0, 8, 0, 9),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: on ? kOrange : Colors.transparent, width: 2.5))),
         child: Row(children: [
-          const Icon(Icons.local_shipping_outlined, size: 22, color: SavedColors.ink),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Suivre la livraison', style: AppTheme.body(size: 14.5, color: SavedColors.ink)),
-              const SizedBox(height: 3),
-              Text(sub.isNotEmpty ? sub : fallback, style: AppTheme.body(size: 12.5, color: SavedColors.mute)),
-            ]),
-          ),
-          const Icon(Icons.chevron_right, size: 20, color: SavedColors.ink),
+          Text(t.$2, style: AppTheme.body(size: 13.5, weight: on ? FontWeight.w600 : FontWeight.w400, color: on ? kInk : kMute)),
+          if (n > 0) ...[
+            const SizedBox(width: 4),
+            Text.raw('$n', style: AppTheme.body(size: 12, color: on ? kOrange : kFaint)),
+          ],
         ]),
       ),
     );
   }
 
-  Widget _btn(String label, {VoidCallback? onTap, Color fg = SavedColors.ink, Color border = SavedColors.ink, Color? bg}) =>
-      GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-          decoration: BoxDecoration(
-            color: bg ?? Colors.white,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: border, width: 1.3),
+  Widget _orderCard(Json o) {
+    final id = '${o['id']}';
+    final status = '${o['status'] ?? ''}';
+    final groups = _groups(o);
+    final count = groups.fold<int>(0, (a, g) => a + g.items.fold<int>(0, (b, it) => b + _int(it['quantity'])));
+    // Règle du serveur : l'acheteur annule seulement tant qu'AUCUN fournisseur n'a accepté sa commande.
+    final canCancel = o['can_cancel'] is bool
+        ? o['can_cancel'] as bool
+        : status == 'pending' &&
+            groups.every((g) => g.status == null || g.status == 'pending' || g.status == 'cancelled');
+    final openStatus = _pendingStatuses.contains(status) || status == 'in_production';
+    final shipped = status == 'shipped';
+    final tracking = _open.contains(id);
+    final busy = _busy == id;
+    final first = groups.where((g) => (g.slug ?? '').isNotEmpty).firstOrNull;
+    final returnUntil = status == 'delivered'
+        ? _parse(o['delivered_at'] ?? o['updated_at'] ?? o['created_at'])?.add(const Duration(days: 7))
+        : null;
+    void toggle() => setState(() => tracking ? _open.remove(id) : _open.add(id));
+    void contact() => openShopChat(context, ref, first?.slug, name: first?.name);
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, g) in groups.indexed) ...[
+          if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider(height: 1, color: kLine)),
+          Row(children: [
+            const Icon(GsIcons.store, size: 14, color: kMute),
+            const SizedBox(width: 5),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: (g.slug ?? '').isEmpty ? null : () => context.push('/fournisseur/${g.slug}'),
+                child: Row(children: [
+                  Flexible(
+                    child: Text.raw(g.name ?? tr('Fournisseur'), maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: kInk)),
+                  ),
+                  if ((g.slug ?? '').isNotEmpty) const Icon(GsIcons.chevronRight, size: 14, color: kFaint),
+                ]),
+              ),
+            ),
+            if (i == 0) ...[
+              const SizedBox(width: 8),
+              Text(_statusLabel(status), style: AppTheme.body(size: 12.5, color: _statusColor(status))),
+            ],
+          ]),
+          const SizedBox(height: 9),
+          if (i == 0 && shipped) _onTheWay(o, tracking, toggle),
+          for (final it in g.items) _itemRow(it, (g.status ?? status) == 'delivered'),
+        ],
+        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Expanded(
+              child: Text(_date(o['created_at']), maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 12, color: kFaint))),
+          const SizedBox(width: 8),
+          Text('Total ($count article${count > 1 ? 's' : ''})', style: AppTheme.body(size: 12.5, color: kMute)),
+          const SizedBox(width: 4),
+          Text.raw('${fmtTnd(_num(o['total_tnd']))} TND', style: AppTheme.body(size: 14, weight: FontWeight.w600, color: kInk)),
+        ]),
+        if (returnUntil != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text("Éligible jusqu'au ${shortDateYear(returnUntil)}", style: AppTheme.body(size: 12, color: _green)),
           ),
-          child: Text(label, style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: fg)),
+        const SizedBox(height: 10),
+        Wrap(alignment: WrapAlignment.end, spacing: 7, runSpacing: 7, children: [
+          if (openStatus && canCancel) PillButton('Annuler', tone: PillTone.danger, onTap: busy ? null : () => _cancel(o)),
+          if ((openStatus && !canCancel) || shipped) PillButton('Contacter', onTap: contact),
+          if (status != 'cancelled' && !shipped)
+            PillButton(tracking ? 'Masquer le suivi' : 'Suivre', active: tracking, onTap: toggle),
+          PillButton('Détails', onTap: () => context.push('/commande/$id/confirmation')),
+          if (shipped) PillButton('Confirmer la réception', tone: PillTone.primary, onTap: busy ? null : () => _confirm(o)),
+        ]),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          alignment: Alignment.topCenter,
+          child: tracking && status != 'cancelled' ? _Tracker(order: o) : const SizedBox(width: double.infinity),
         ),
-      );
+      ]),
+    );
+  }
+
+  /// Bandeau « En route » d'une commande expédiée (déplie le suivi).
+  Widget _onTheWay(Json o, bool open, VoidCallback toggle) {
+    final eta = _parse(o['estimated_delivery_at'] ?? o['estimated_delivery_date'] ?? o['estimated_delivery']);
+    final carrier = '${o['carrier_name'] ?? ''}'.trim();
+    final more = eta != null
+        ? ' · ${tr('arrivée prévue')} ${shortDate(eta)}'
+        : carrier.isEmpty
+            ? ''
+            : ' · $carrier ${o['tracking_number'] ?? ''}'.trimRight();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: const Color(0xFFF6F7F9),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: toggle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+            child: Row(children: [
+              const Icon(GsIcons.truck, size: 15, color: _blue),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text.raw('${tr('En route')}$more', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: AppTheme.body(size: 12.5, color: kInk)),
+              ),
+              Icon(open ? GsIcons.chevronDown : GsIcons.chevronRight, size: 14, color: kFaint),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _itemRow(Json it, bool delivered) {
+    final pid = '${it['product_id'] ?? ''}';
+    final removed = pid.isEmpty;
+    final review = _reviewable['${it['id']}'];
+    final img = '${it['product_image'] ?? ''}';
+    final variant = '${it['variant'] ?? ''}';
+    void open() => context.push('/produit/$pid');
+    const noImage = Icon(GsIcons.package, size: 20, color: kFaint);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: removed ? null : open,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 68, height: 68,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+                color: kPage, borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFEFF1F4))),
+            child: img.isEmpty
+                ? noImage
+                : CachedNetworkImage(
+                    cacheManager: AppImageCache.instance, imageUrl: img, fit: BoxFit.cover, memCacheWidth: 204,
+                    placeholder: (_, __) => const SizedBox.shrink(),
+                    errorWidget: (_, __, ___) => noImage),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${it['product_name'] ?? 'Article'}', maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 13.5, color: removed ? kFaint : kInk).copyWith(height: 1.35)),
+              if (variant.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(variant, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 12, color: kMute)),
+                ),
+              const SizedBox(height: 4),
+              Row(children: [
+                Expanded(
+                    child: Text.raw('${fmtTnd(_num(it['unit_price_tnd']))} TND',
+                        style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: kInk))),
+                Text.raw('×${_int(it['quantity'])}', style: AppTheme.body(size: 12.5, color: kFaint)),
+              ]),
+              const SizedBox(height: 7),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, spacing: 7, runSpacing: 7, children: [
+                  if (removed)
+                    Text('Article supprimé', style: AppTheme.body(size: 12, color: kFaint))
+                  else
+                    PillButton('Racheter', onTap: open),
+                  if (delivered && review != null)
+                    PillButton('Laisser un avis', tone: PillTone.primary, onTap: () async {
+                      final ok = await context.push<bool>('/avis', extra: review);
+                      if (ok == true) _load();
+                    }),
+                  if (delivered && review == null && !removed)
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(GsIcons.check, size: 13, color: _green),
+                      const SizedBox(width: 4),
+                      Text('Avis laissé', style: AppTheme.body(size: 12, color: _green)),
+                    ]),
+                ]),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
-// ─────────────────────────── Suivi (bottom sheet) ───────────────────────────
-
-class _TrackerSheet extends StatelessWidget {
+/// Suivi vertical déplié dans la carte (étapes et dates du site).
+class _Tracker extends StatelessWidget {
   final Json order;
-  const _TrackerSheet({required this.order});
+  const _Tracker({required this.order});
 
   static const _steps = <(String, String, String)>[
-    ('pending', 'Commande passée', 'created_at'),
+    ('pending', 'Commandée', 'created_at'),
     ('confirmed', 'Confirmée', 'confirmed_at'),
-    ('in_production', 'En production', 'production_at'),
+    ('in_production', 'Préparée', 'production_at'),
     ('shipped', 'Expédiée', 'shipped_at'),
     ('delivered', 'Livrée', 'delivered_at'),
   ];
@@ -592,81 +506,60 @@ class _TrackerSheet extends StatelessWidget {
     var status = '${order['status'] ?? 'pending'}';
     if (status == 'call_confirmed') status = 'confirmed';
     final idx = _steps.indexWhere((s) => s.$1 == status).clamp(0, _steps.length - 1);
-    final carrier = order['carrier_name'];
-    final tracking = order['tracking_number'];
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Center(
-            child: Container(width: 36, height: 4,
-                decoration: BoxDecoration(color: SavedColors.line, borderRadius: BorderRadius.circular(2))),
-          ),
-          const SizedBox(height: 16),
-          Text('Suivi de la commande', style: AppTheme.body(size: 17, weight: FontWeight.w700, color: SavedColors.ink)),
-          const SizedBox(height: 4),
-          Text('N° ${_ref(order)}', style: AppTheme.body(size: 12.5, color: SavedColors.faint)),
-          const SizedBox(height: 18),
-          for (var i = 0; i < _steps.length; i++)
-            IntrinsicHeight(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Column(children: [
-                  _dot(done: i < idx, current: i == idx),
-                  if (i < _steps.length - 1)
-                    Expanded(child: Container(width: 2, color: i < idx ? _blue : SavedColors.line)),
-                ]),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 18),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(_steps[i].$2,
-                          style: AppTheme.body(
-                            size: 14.5,
-                            weight: i <= idx ? FontWeight.w600 : FontWeight.w400,
-                            color: i <= idx ? SavedColors.ink : SavedColors.faint,
-                          )),
-                      const SizedBox(height: 2),
-                      Text(
-                        _dateTime(order[_steps[i].$3]).isNotEmpty
-                            ? _dateTime(order[_steps[i].$3])
-                            : (i == idx ? 'En cours' : '—'),
-                        style: AppTheme.body(size: 12, color: SavedColors.faint),
-                      ),
-                    ]),
-                  ),
+    final carrier = '${order['carrier_name'] ?? ''}', number = '${order['tracking_number'] ?? ''}';
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 12),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: kLine))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (i, s) in _steps.indexed)
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Column(children: [
+                Container(
+                  width: 14, height: 14,
+                  margin: const EdgeInsets.only(top: 2),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: i < idx ? _blue : Colors.white,
+                      border: Border.all(color: i <= idx ? _blue : const Color(0xFFD5DAE1), width: 2)),
+                  child: i < idx
+                      ? const Icon(GsIcons.check, size: 8, color: Colors.white)
+                      : i == idx
+                          ? const CircleAvatar(radius: 2.5, backgroundColor: _blue)
+                          : null,
                 ),
+                if (i < _steps.length - 1)
+                  Expanded(
+                      child: Container(
+                          width: 2, margin: const EdgeInsets.symmetric(vertical: 2), color: i < idx ? _blue : const Color(0xFFE5E9EF))),
               ]),
-            ),
-          if ((carrier != null && '$carrier'.isNotEmpty) || (tracking != null && '$tracking'.isNotEmpty))
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: const Color(0xFFF7F8FA), borderRadius: BorderRadius.circular(10)),
-              child: Text.rich(TextSpan(style: AppTheme.body(size: 12.5, color: SavedColors.mute), children: [
-                if (carrier != null && '$carrier'.isNotEmpty) ...[
-                  const TextSpan(text: 'Transporteur '),
-                  TextSpan(text: '$carrier', style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: SavedColors.ink)),
-                ],
-                if (tracking != null && '$tracking'.isNotEmpty) ...[
-                  const TextSpan(text: '   ·   Suivi '),
-                  TextSpan(text: '$tracking', style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: SavedColors.ink)),
-                ],
-              ])),
-            ),
-        ]),
-      ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: i == _steps.length - 1 ? 0 : 12),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: Text(s.$2,
+                          style: AppTheme.body(
+                              size: 13, weight: i == idx ? FontWeight.w600 : FontWeight.w400, color: i <= idx ? kInk : kFaint)),
+                    ),
+                    Text(_dateTime(order[s.$3]).isNotEmpty ? _dateTime(order[s.$3]) : (i == idx ? 'En cours' : ''),
+                        style: AppTheme.body(size: 11.5, color: kFaint)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        if (carrier.isNotEmpty || number.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text.raw(
+                [if (carrier.isNotEmpty) '${tr('Transporteur')} : $carrier', if (number.isNotEmpty) '${tr('Suivi')} : $number'].join('  |  '),
+                style: AppTheme.body(size: 12, color: kMute)),
+          ),
+      ]),
     );
   }
-
-  Widget _dot({required bool done, required bool current}) => Container(
-        width: 20, height: 20,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: done ? _blue : Colors.white,
-          border: Border.all(color: (done || current) ? _blue : SavedColors.line, width: current ? 3 : 2),
-        ),
-        child: done ? const Icon(Icons.check, size: 12, color: Colors.white) : null,
-      );
 }

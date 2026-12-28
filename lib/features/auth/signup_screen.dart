@@ -5,6 +5,7 @@
 // carte blanche arrondie avec le formulaire, force du mot de passe,
 // CGU, connexion sociale et encart « devenir fournisseur ».
 
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -14,7 +15,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../data/api/auth_api.dart';
-import '../../pages/auth/_shared/social_buttons.dart';
+import '../settings/settings_screen.dart' show pickAppLanguage;
 import '../../state/auth_provider.dart';
 import 'auth_widgets.dart';
 import 'package:groshop/core/i18n/i18n.dart';
@@ -79,13 +80,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   }
 
   String? _validate() {
-    if (_name.text.trim().length < 2) return 'Entre ton nom complet.';
+    if (_name.text.trim().length < 2) return 'Entrez votre nom complet.';
     if (!authEmailRe.hasMatch(_email.text.trim())) {
       return 'Adresse email invalide.';
     }
     if (_phone.text.length != 8) return 'Le numéro doit faire 8 chiffres.';
     if (_pass.text.length < 8) return 'Mot de passe : 8 caractères minimum.';
-    if (!_cgu) return 'Tu dois accepter les conditions d’utilisation.';
+    if (!_cgu) return 'Acceptez les conditions d’utilisation pour continuer.';
     return null;
   }
 
@@ -120,9 +121,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     }
     final pass = first('password');
     if (pass != null) return pass;
-    if (first('full_name') != null) return 'Entre ton nom complet.';
+    if (first('full_name') != null) return 'Entrez votre nom complet.';
     if (e.statusCode == 429) {
-      return 'Trop de tentatives. Réessaie dans quelques minutes.';
+      return 'Trop de tentatives. Réessayez dans quelques minutes.';
     }
     return e.message.isEmpty ? 'Inscription impossible.' : e.message;
   }
@@ -153,7 +154,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       if (mounted) setState(() => _error = _mapSignupError(e));
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Pas de connexion au serveur. Réessaie.');
+        setState(() => _error = 'Pas de connexion au serveur. Réessayez.');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -197,6 +198,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               // « continue » jusqu'en bas même si le formulaire est court.
               const Positioned.fill(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(child: ColoredBox(color: AppColors.primary)),
                     Expanded(child: ColoredBox(color: Colors.white)),
@@ -223,42 +225,27 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
   // ── Panneau haut coloré ──
   Widget _topPanel() {
+    final title = authText(21, weight: FontWeight.w500, color: Colors.white, height: 1.35);
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 28, 24),
-        child: Column(
+        padding: const EdgeInsetsDirectional.fromSTEB(6, 10, 16, 20),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             IconButton(
               onPressed: _handleBack,
               tooltip: tr('Retour'),
-              icon: const Icon(Icons.arrow_back_ios_new,
-                  size: 20, color: Colors.white),
+              icon: const Icon(GsIcons.chevronLeft, size: 24, color: Colors.white),
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 22, top: 6),
-              child: Text.rich(
-                TextSpan(
-                  style: authText(24,
-                      weight: FontWeight.w800,
-                      color: Colors.white,
-                      height: 1.2,
-                      letterSpacing: -0.3),
-                  children: [
-                    const TextSpan(text: 'Rejoignez GROSHOP\n'),
-                    TextSpan(
-                      text: 'Achetez en gros, simplement.',
-                      style: authText(24,
-                          weight: FontWeight.w800,
-                          color: Colors.white.withOpacity(0.85),
-                          height: 1.2,
-                          letterSpacing: -0.3),
-                    ),
-                  ],
-                ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 9),
+                child: Text('Créez votre compte et rejoignez la marketplace.', style: title),
               ),
             ),
+            const SizedBox(width: 10),
+            AuthLangPill(light: true, onTap: () => pickAppLanguage(context, ref)),
           ],
         ),
       ),
@@ -291,21 +278,16 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Créer un compte',
-                    textAlign: TextAlign.center,
-                    style: authText(20,
-                        weight: FontWeight.w800, letterSpacing: -0.2)),
-                const SizedBox(height: 4),
+                Text('Inscription', textAlign: TextAlign.center, style: authText(21, weight: FontWeight.w500)),
+                const SizedBox(height: 6),
                 Text.rich(
                   TextSpan(
                     text: 'Déjà un compte ? ',
-                    style: authText(13, color: AuthUI.sub),
+                    style: authText(14, color: AuthUI.sub),
                     children: [
                       TextSpan(
                         text: 'Se connecter',
-                        style: authText(13,
-                            weight: FontWeight.w700,
-                            color: AppColors.primary),
+                        style: authText(14, weight: FontWeight.w600, color: AppColors.primary),
                         recognizer: _loginTap,
                       ),
                     ],
@@ -316,38 +298,52 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
                 if (_error != null) _SignupErrorBox(_error!),
 
-                AuthTextField(
-                  controller: _name,
-                  hint: 'Nom complet',
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.name],
-                ),
-                const SizedBox(height: 10),
+                LayoutBuilder(builder: (_, box) {
+                  final name = AuthTextField(
+                    controller: _name,
+                    label: 'Nom complet',
+                    hint: 'Nom complet',
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.name],
+                  );
+                  final phone = AuthTextField(
+                    controller: _phone,
+                    label: 'Téléphone',
+                    hint: 'XX XXX XXX',
+                    prefixText: '+216',
+                    keyboardType: TextInputType.phone,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.telephoneNumberNational],
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(8),
+                    ],
+                  );
+                  // Côte à côte comme le site ; l'un sous l'autre sur un petit écran ou en grand texte.
+                  final wide = box.maxWidth >= 330 && MediaQuery.textScalerOf(context).scale(10) <= 11.5;
+                  return wide
+                      ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Expanded(child: name),
+                          const SizedBox(width: 10),
+                          Expanded(child: phone),
+                        ])
+                      : Column(children: [name, const SizedBox(height: 12), phone]);
+                }),
+                const SizedBox(height: 12),
                 AuthTextField(
                   controller: _email,
-                  hint: 'Adresse email',
+                  label: 'E-mail',
+                  hint: 'votre@email.com',
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.email],
                 ),
-                const SizedBox(height: 10),
-                AuthTextField(
-                  controller: _phone,
-                  hint: 'Téléphone',
-                  prefixText: '🇹🇳 +216',
-                  keyboardType: TextInputType.phone,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.telephoneNumberNational],
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(8),
-                  ],
-                ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 AuthTextField(
                   controller: _pass,
-                  hint: 'Mot de passe (8 caractères min.)',
+                  label: 'Mot de passe',
+                  hint: 'Mot de passe (min. 8 caractères)',
                   obscure: _obscure,
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.newPassword],
@@ -413,9 +409,6 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   label: 'Créer mon compte',
                   loading: _loading,
                   onPressed: _submit,
-                  radius: 999,
-                  height: 52,
-                  glow: true,
                 ),
 
                 const AuthOrDivider(
@@ -423,7 +416,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
                 IgnorePointer(
                   ignoring: _socialBusy,
-                  child: SocialButtons(onSelect: _social),
+                  child: Row(children: [
+                    Expanded(child: AuthOutlineButton(icon: const GoogleLogo(), label: 'Google', onPressed: () => _social('google'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: AuthOutlineButton(icon: const FacebookLogo(), label: 'Facebook', onPressed: () => _social('facebook'))),
+                  ]),
                 ),
 
                 const SizedBox(height: 16),
@@ -452,8 +449,11 @@ class _SignupErrorBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
         border: Border.all(color: AppColors.primary.withOpacity(0.35)),
       ),
-      child: Text('⚠️ $message',
-          style: authText(12, color: AppColors.primaryDark, height: 1.4)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(padding: EdgeInsets.only(top: 1), child: Icon(GsIcons.circleAlert, size: 16, color: AppColors.primary)),
+        const SizedBox(width: 8),
+        Expanded(child: Text(message, style: authText(13, height: 1.4))),
+      ]),
     );
   }
 }
@@ -478,23 +478,25 @@ class _SupplierCta extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
-              const Text('🏭', style: TextStyle(fontSize: 20)),
-              const SizedBox(width: 10),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(color: AuthUI.primarySoft, borderRadius: BorderRadius.circular(8)),
+                child: const Icon(GsIcons.store, size: 18, color: AppColors.primary),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Vous êtes fournisseur ?',
-                        style: authText(13, weight: FontWeight.w700)),
+                        style: authText(14, weight: FontWeight.w600)),
                     const SizedBox(height: 1),
-                    Text('Vendez vos produits en gros sur GROSHOP',
-                        style: authText(11, color: AuthUI.sub)),
+                    Text('Vendez vos produits en gros sur GROSHOP', style: authText(12.5, color: AuthUI.sub)),
                   ],
                 ),
               ),
-              Text('→',
-                  style: authText(18,
-                      weight: FontWeight.w700, color: AppColors.primary)),
+              const Icon(GsIcons.chevronRight, size: 18, color: AppColors.primary),
             ],
           ),
         ),

@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -6,10 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/links.dart';
+import '../../core/resellers.dart';
 import '../../core/theme.dart';
 import '../../data/api/account_api.dart';
+import '../../data/api/business_api.dart' show proStatusProvider;
+import '../../data/models/user.dart';
 import '../../state/auth_provider.dart';
-import '../../widgets/saved_list_kit.dart';
+import '../../widgets/page_kit.dart';
+import '../../widgets/saved_list_kit.dart' show SavedColors;
+import 'profile_pages.dart';
 import '../safety/safety_ui.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
@@ -49,49 +55,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  // La langue courante vient du système i18n (déjà chargée au démarrage).
-  String get _lang => I18n.lang.value;
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-
-  Future<void> _pickLanguage() async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const SizedBox(height: 10),
-          Container(width: 36, height: 4,
-              decoration: BoxDecoration(color: SavedColors.line, borderRadius: BorderRadius.circular(2))),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Text('Langue', style: AppTheme.body(size: 17, weight: FontWeight.w700, color: SavedColors.ink)),
-            ),
-          ),
-          for (final l in _langs)
-            ListTile(
-              title: Text(l.$2, style: AppTheme.body(size: 15, color: SavedColors.ink)),
-              trailing: l.$1 == _lang ? const Icon(Icons.check, color: SavedColors.orange) : null,
-              onTap: () => Navigator.pop(c, l.$1),
-            ),
-          const SizedBox(height: 8),
-        ]),
-      ),
-    );
-    if (picked == null || picked == _lang) return;
-    // Applique la langue tout de suite (textes + sens de lecture) et la mémorise.
-    await I18n.setLang(picked, await SharedPreferences.getInstance());
-    if (mounted) setState(() {});
-    try {
-      await ref.read(accountApiProvider).setLanguage(picked);
-      if (mounted) _snack('Langue enregistrée.');
-    } catch (_) {
-      if (mounted) _snack('Langue enregistrée sur cet appareil.');
-    }
-  }
 
   /// ⭐ Suppression définitive du compte, depuis l'app (App Store 5.1.1(v)).
   Future<void> _deleteAccount() async {
@@ -112,19 +77,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _logout() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Se déconnecter ?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
-          TextButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Se déconnecter', style: TextStyle(color: SavedColors.danger)),
-          ),
-        ],
-      ),
-    );
+    final ok = await askSheet(context, title: 'Se déconnecter de GROSHOP ?', confirm: 'Se déconnecter');
     if (ok != true || !mounted) return;
     try {
       await ref.read(authProvider.notifier).logout();
@@ -143,139 +96,148 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider).valueOrNull?.user;
-    final name = user == null
-        ? ''
-        : (user.fullName.isNotEmpty ? user.fullName : user.email.split('@').first);
-    final langLabel = _langs.firstWhere((l) => l.$1 == _lang).$2;
+    final buyer = user != null && !user.isSupplier;
+    final biz = buyer ? ref.watch(proStatusProvider).valueOrNull : null;
+    final addresses = user == null ? null : ref.watch(addressCountProvider).valueOrNull;
+    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TabFrame(child: page)));
 
     return Scaffold(
-      backgroundColor: SavedColors.bg,
+      backgroundColor: kPage,
       body: SafeArea(
         bottom: false,
-        child: ListView(padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom), children: [
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 14, 8),
-            child: Row(children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back, color: SavedColors.ink),
-                onPressed: () => context.canPop() ? context.pop() : context.go('/dashboard'),
-              ),
-              Text('Paramètres', style: AppTheme.body(size: 21, weight: FontWeight.w700, color: SavedColors.ink)),
-            ]),
-          ),
-
-          if (user != null)
-            _group([
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(children: [
-                  Container(
-                    width: 46, height: 46,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(color: SavedColors.soft, shape: BoxShape.circle),
-                    child: Text(name.isNotEmpty ? name.characters.first.toUpperCase() : '?',
-                        style: AppTheme.body(size: 19, weight: FontWeight.w700, color: SavedColors.orange)),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(name, overflow: TextOverflow.ellipsis,
-                          style: AppTheme.body(size: 16, weight: FontWeight.w700, color: SavedColors.ink)),
-                      const SizedBox(height: 2),
-                      Text(user.email, overflow: TextOverflow.ellipsis,
-                          style: AppTheme.body(size: 13, color: SavedColors.mute)),
-                    ]),
-                  ),
+        child: Column(children: [
+          const PageBar('Paramètres'),
+          Expanded(
+            child: ListView(padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom), children: [
+              if (user != null) _profile(user, () => push(const ProfileScreen())),
+              if (user != null)
+                _group('Informations du compte', [
+                  _row(GsIcons.user, 'Mon profil', onTap: () => push(const ProfileScreen())),
+                  _row(GsIcons.mapPin, 'Adresses de livraison',
+                      value: (addresses ?? 0) > 0 ? '$addresses' : null,
+                      onTap: () => context.push('/adresses').then((_) => ref.invalidate(addressCountProvider))),
+                  if (buyer)
+                    _row(GsIcons.badgeCheck, 'Vérification professionnelle',
+                        value: switch (biz) { 'verified' => 'Vérifié', 'pending' => 'En attente', 'rejected' => 'À corriger', _ => null },
+                        onTap: () => context.push(proVerifyPath).then((_) => ref.invalidate(proStatusProvider))),
                 ]),
-              ),
-            ]),
-
-          _group([
-            _row(Icons.lock_outline, 'Changer le mot de passe', onTap: () => showDialog(
-                  context: context,
-                  barrierDismissible: false,
-                  builder: (_) => const _PasswordDialog(),
-                )),
-            _row(Icons.location_on_outlined, 'Adresses de livraison', onTap: () => context.push('/adresses')),
-            _row(Icons.translate, 'Langue', value: langLabel, onTap: _pickLanguage),
-            _row(Icons.notifications_none, 'Notifications', onTap: () => context.push('/parametres/notifications'), last: true),
-          ]),
-
-          // ⭐ Déc. 2026 (App Store 1.2 + 5.1.1(v)) : utilisateurs bloqués + suppression du compte
-          if (user != null)
-            _group([
-              _row(Icons.block_outlined, 'Utilisateurs bloqués',
-                  onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const BlockedUsersScreen()),
-                      )),
-              _row(Icons.delete_outline, 'Supprimer mon compte',
-                  danger: true, onTap: _deleteAccount, last: true),
-            ]),
-
-          _group([
-            _row(Icons.headset_mic_outlined, 'Aide et assistance', onTap: () => context.push('/assistance')),
-            _row(Icons.work_outline, 'Devenir fournisseur', external: true,
-                onTap: () => openExternal(context, '/devenir-fournisseur')),
-            _row(Icons.menu_book_outlined, 'Blog GROSHOP', external: true,
-                onTap: () => openExternal(context, '/blogs')),
-            _row(Icons.description_outlined, 'Conditions générales', external: true,
-                onTap: () => openExternal(context, '/cgu')),
-            _row(Icons.privacy_tip_outlined, 'Confidentialité', external: true,
-                onTap: () => openExternal(context, '/confidentialite')),
-            _row(Icons.info_outline, 'À propos de GROSHOP', external: true,
-                onTap: () => openExternal(context, '/a-propos'), last: true),
-          ]),
-
-          if (user != null)
-            Container(
-              margin: const EdgeInsets.only(top: 8),
-              color: Colors.white,
-              child: InkWell(
-                onTap: _logout,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Center(
-                    child: Text('Se déconnecter',
+              if (user != null)
+                _group('Sécurité du compte', [
+                  _row(GsIcons.lock, 'Modifier le mot de passe', onTap: () => showChangePasswordDialog(context)),
+                  _row(GsIcons.mail, "Changer l'adresse e-mail", value: maskEmail(user.email), onTap: () => showChangeEmailDialog(context)),
+                  _row(GsIcons.phone, 'Changer de numéro de téléphone', onTap: () => showPhoneSheet(context, ref)),
+                  // ⭐ Déc. 2026 (App Store 1.2 + 5.1.1(v)) : utilisateurs bloqués + suppression du compte
+                  _row(GsIcons.ban, 'Utilisateurs bloqués', onTap: () => push(const BlockedUsersScreen())),
+                  _row(GsIcons.trash2, 'Supprimer le compte', danger: true, onTap: _deleteAccount),
+                ]),
+              _group('Préférences', [
+                _row(GsIcons.languages, 'Langue', value: appLanguageLabel(), onTap: () async {
+                  await pickAppLanguage(context, ref);
+                  if (mounted) setState(() {});
+                }),
+                _row(GsIcons.bell, 'Notifications', onTap: () => context.push('/parametres/notifications')),
+                if (user != null) ...[
+                  _row(GsIcons.eye, 'Paramètres de confidentialité', onTap: () => push(const PrefsScreen(PrefsKind.privacy))),
+                  _row(GsIcons.bellRing, "Préférences d'e-mails", onTap: () => push(const PrefsScreen(PrefsKind.emails))),
+                  _row(GsIcons.megaphone, 'Préférences publicitaires', onTap: () => push(const PrefsScreen(PrefsKind.ads))),
+                ],
+              ]),
+              _group('Aide et informations', [
+                _row(GsIcons.headphones, 'Aide et assistance', onTap: () => context.push('/assistance')),
+                _row(GsIcons.fileText, 'Conditions générales', external: true, onTap: () => openExternal(context, '/cgu')),
+                _row(GsIcons.shieldCheck, 'Confidentialité', external: true, onTap: () => openExternal(context, '/confidentialite')),
+                _row(GsIcons.info, 'À propos de GROSHOP', external: true, onTap: () => openExternal(context, '/a-propos')),
+              ]),
+              if (user != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+                  child: OutlinedButton.icon(
+                    onPressed: _logout,
+                    style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        minimumSize: const Size.fromHeight(48),
+                        side: const BorderSide(color: Color(0xFFE8EAED)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                    icon: const Icon(GsIcons.logOut, size: 17, color: SavedColors.danger),
+                    label: Text('Se déconnecter',
                         style: AppTheme.body(size: 15, weight: FontWeight.w600, color: SavedColors.danger)),
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 20),
+                child: Center(child: Text.raw('GROSHOP.tn', style: AppTheme.body(size: 12, color: kFaint))),
               ),
-            ),
-
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: Text('GROSHOP.tn', style: AppTheme.body(size: 12, color: SavedColors.faint))),
+            ]),
           ),
         ]),
       ),
     );
   }
 
-  Widget _group(List<Widget> children) => Container(
+  Widget _profile(User user, VoidCallback edit) => Container(
+        color: Colors.white,
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          ProfileAvatar(user: user, size: 60),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text.raw(user.fullName.isNotEmpty ? user.fullName : user.email.split('@').first,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(size: 16.5, weight: FontWeight.w600, color: kInk)),
+              const SizedBox(height: 2),
+              Text.raw(maskEmail(user.email), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 13, color: kMute)),
+              const SizedBox(height: 2),
+              MemberIdLine(id: user.id),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: edit,
+            style: OutlinedButton.styleFrom(
+                foregroundColor: kOrange,
+                side: const BorderSide(color: kOrange),
+                shape: const StadiumBorder(),
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 13)),
+            icon: const Icon(GsIcons.pencil, size: 14),
+            label: Text('Modifier', style: AppTheme.body(size: 13.5, weight: FontWeight.w500, color: kOrange)),
+          ),
+        ]),
+      );
+
+  Widget _group(String title, List<Widget> children) => Container(
         margin: const EdgeInsets.only(top: 8),
         color: Colors.white,
-        child: Column(children: children),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+              child: Text(title, style: AppTheme.body(size: 13, color: kMute))),
+          for (final (i, w) in children.indexed) ...[
+            if (i > 0) const Divider(height: 1, thickness: 1, color: Color(0xFFF0F1F3)),
+            w,
+          ],
+        ]),
       );
 
   Widget _row(IconData icon, String label,
-          {String? value, required VoidCallback onTap, bool external = false, bool last = false, bool danger = false}) =>
+          {String? value, required VoidCallback onTap, bool external = false, bool danger = false}) =>
       InkWell(
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-          decoration: BoxDecoration(
-            border: last ? null : const Border(bottom: BorderSide(color: SavedColors.line)),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(children: [
-            Icon(icon, size: 21, color: danger ? SavedColors.danger : SavedColors.ink),
-            const SizedBox(width: 14),
-            Expanded(child: Text(label, style: AppTheme.body(size: 15, color: danger ? SavedColors.danger : SavedColors.ink))),
-            if (value != null) ...[
-              Text(value, style: AppTheme.body(size: 14, color: SavedColors.mute)),
-              const SizedBox(width: 4),
-            ],
-            Icon(external ? Icons.open_in_new : Icons.chevron_right, size: external ? 17 : 20, color: SavedColors.faint),
+            Icon(icon, size: 19, color: danger ? SavedColors.danger : const Color(0xFF3D4853)),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Text(label, style: AppTheme.body(size: 15, color: danger ? SavedColors.danger : kInk).copyWith(height: 1.25))),
+            if (value != null)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .32),
+                child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 13, color: kFaint)),
+              ),
+            const SizedBox(width: 5),
+            Icon(external ? GsIcons.externalLink : GsIcons.chevronRight, size: external ? 15 : 17, color: const Color(0xFFC4C9D0)),
           ]),
         ),
       );
@@ -347,7 +309,7 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
                 border: const OutlineInputBorder(),
                 isDense: true,
                 suffixIcon: IconButton(
-                  icon: Icon(_show ? Icons.visibility_off : Icons.visibility, size: 20),
+                  icon: Icon(_show ? GsIcons.eyeOff : GsIcons.eye, size: 20),
                   onPressed: () => setState(() => _show = !_show),
                 ),
               ),
@@ -467,7 +429,7 @@ class _PasswordDialogState extends ConsumerState<_PasswordDialog> {
         child: Wrap(spacing: 12, runSpacing: 4, children: [
           for (final r in _pwdRules)
             Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(r.$3(_new.text) ? Icons.check : Icons.circle_outlined,
+              Icon(r.$3(_new.text) ? GsIcons.check : GsIcons.circle,
                   size: r.$3(_new.text) ? 15 : 10,
                   color: r.$3(_new.text) ? _green : SavedColors.faint),
               const SizedBox(width: 4),
@@ -581,7 +543,7 @@ Future<void> pickAppLanguage(BuildContext context, WidgetRef ref) async {
         for (final l in _langs)
           ListTile(
             title: Text.raw(l.$2, style: AppTheme.body(size: 15, color: SavedColors.ink)),
-            trailing: l.$1 == current ? const Icon(Icons.check, color: SavedColors.orange) : null,
+            trailing: l.$1 == current ? const Icon(GsIcons.check, color: SavedColors.orange) : null,
             onTap: () => Navigator.pop(c, l.$1),
           ),
         const SizedBox(height: 8),

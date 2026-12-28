@@ -6,6 +6,7 @@
 // Bannière : assets/images/order-confirmation-banner.jpg (même image que le web,
 // à déclarer dans pubspec.yaml). Sans fichier → bandeau orange de secours.
 
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
@@ -21,7 +22,7 @@ import '../../data/api/api_client.dart' show dioProvider;
 import '../../state/auth_provider.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF7A2B);
 const _orangeSoft = Color(0xFFFFF1E3);
 const _ink = Color(0xFF14171A);
 const _mute = Color(0xFF6B7280);
@@ -226,7 +227,7 @@ class _Hero extends StatelessWidget {
                   height: 64,
                   margin: const EdgeInsets.symmetric(vertical: 8),
                   decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFFF0EF)),
-                  child: const Icon(Icons.close_rounded, size: 30, color: Color(0xFFFF3B30)),
+                  child: const Icon(GsIcons.x, size: 30, color: Color(0xFFFF3B30)),
                 )
               : SizedBox(
                   width: 200,
@@ -240,7 +241,7 @@ class _Hero extends StatelessWidget {
                         width: 64,
                         height: 64,
                         decoration: const BoxDecoration(shape: BoxShape.circle, color: _orange),
-                        child: const Icon(Icons.check_rounded, size: 34, color: Colors.white),
+                        child: const Icon(GsIcons.check, size: 34, color: Colors.white),
                       ),
                     ),
                   ),
@@ -283,7 +284,7 @@ class _Hero extends StatelessWidget {
                     style: AppTheme.body(size: 14.5, weight: FontWeight.w600, color: Colors.white)),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.arrow_forward_rounded, size: 18, color: Colors.white),
+              const Icon(GsIcons.arrowRight, size: 18, color: Colors.white),
             ]),
           ),
         ),
@@ -338,7 +339,7 @@ class _Tracking extends StatelessWidget {
                 boxShadow: active ? [BoxShadow(color: _orange.withOpacity(.28), spreadRadius: 5)] : null,
               ),
               child: done
-                  ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                  ? const Icon(GsIcons.check, size: 16, color: Colors.white)
                   : Container(
                       width: 8,
                       height: 8,
@@ -371,7 +372,7 @@ class _Tracking extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.local_shipping_outlined, size: 17, color: _orange),
+              const Icon(GsIcons.truck, size: 17, color: _orange),
               const SizedBox(width: 7),
               Flexible(
                 child: Text.rich(
@@ -421,7 +422,7 @@ class _Items extends StatelessWidget {
                 width: 24,
                 height: 24,
                 decoration: BoxDecoration(color: _tint, borderRadius: BorderRadius.circular(7)),
-                child: const Icon(Icons.storefront_outlined, size: 14, color: _orange),
+                child: const Icon(GsIcons.store, size: 14, color: _orange),
               ),
               const SizedBox(width: 7),
               Flexible(
@@ -501,7 +502,7 @@ class _ImgFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const ColoredBox(
         color: Color(0xFFF6F6F8),
-        child: Center(child: Icon(Icons.inventory_2_outlined, color: _faint)),
+        child: Center(child: Icon(GsIcons.package, color: _faint)),
       );
 }
 
@@ -549,7 +550,7 @@ class _Summary extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(color: _tint, borderRadius: BorderRadius.circular(10)),
           child: Row(children: [
-            Icon(isCod ? Icons.payments_outlined : Icons.credit_card_outlined, size: 18, color: _orange),
+            Icon(isCod ? GsIcons.banknote : GsIcons.creditCard, size: 18, color: _orange),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -586,7 +587,7 @@ class _Details extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            dot(Icons.location_on_outlined),
+            dot(GsIcons.mapPin),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -605,7 +606,7 @@ class _Details extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            dot(Icons.headset_mic_outlined),
+            dot(GsIcons.headphones),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -639,7 +640,7 @@ class _NotFound extends StatelessWidget {
                 width: 88,
                 height: 88,
                 decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(24)),
-                child: const Icon(Icons.receipt_long_outlined, size: 40, color: _orange),
+                child: const Icon(GsIcons.receipt, size: 40, color: _orange),
               ),
               const SizedBox(height: 16),
               Text('Commande introuvable', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),

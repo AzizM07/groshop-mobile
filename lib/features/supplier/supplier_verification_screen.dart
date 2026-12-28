@@ -3,6 +3,7 @@
 //   GET/POST /auth/supplier/verification/ ; documents : POST /auth/upload-document/
 //   « Enregistrer et finir plus tard » garde un brouillon ; « Envoyer pour vérification »
 //   prévient l'équipe GROSHOP.
+import 'package:groshop/core/gs_icons.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -10,14 +11,15 @@ import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
+import '../../widgets/page_kit.dart' show PageAppBar;
 import '../../data/api/supplier_api.dart';
 
-const _bg = Color(0xFFF7F7F9);
+const _bg = Colors.white;
 const _ink = Color(0xFF16161D);
 const _mute = Color(0xFF6B7280);
 const _faint = Color(0xFF9CA3AF);
 const _line = Color(0xFFE5E7EB);
-const _orange = Color(0xFFFF7A2B);
+const _orange = Color(0xFFFF8A00);
 const _orangeSoft = Color(0xFFFFF3EC);
 const _green = Color(0xFF16A34A);
 const _greenSoft = Color(0xFFECFDF3);
@@ -58,6 +60,8 @@ class SupplierVerificationScreen extends ConsumerStatefulWidget {
 
 class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificationScreen> {
   bool _loading = true;
+  // Déjà dans le dossier : on ne les redemande pas.
+  bool _hadMf = false, _hadRne = false;
   Map<String, dynamic>? _state;
   String? _busy; // 'save' | 'submit'
   Map<String, String> _errors = {};
@@ -105,6 +109,8 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
       _state = d;
       _legal.text = _str(d['legal_name']);
       _mf.text = _str(d['tax_number']);
+      _hadMf = _mf.text.isNotEmpty;
+      _hadRne = _str(d['doc_rne']).isNotEmpty;
       final w = _str(d['wilaya']);
       _wilaya = _governorates.contains(w) ? w : null;
       _city.text = _str(d['city']);
@@ -188,7 +194,9 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
       });
       if (!mounted) return;
       _fill(d);
-      setState(() => _notice = submit
+      setState(() => _notice = _str(_state?['status']) == 'approved'
+          ? tr('Ajouté à votre dossier. Merci !')
+          : submit
           ? tr('Dossier envoyé. Nous le vérifions généralement sous 24 h, vous recevrez un e-mail.')
           : tr('Enregistré. Vous pouvez terminer plus tard.'));
     } on SupplierFieldErrors catch (e) {
@@ -295,7 +303,7 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
                         Text.rich(TextSpan(children: [
                           TextSpan(text: tr(label), style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: _ink)),
                           if (required) TextSpan(text: ' *', style: AppTheme.body(size: 13.5, color: _red)),
-                          if (optional) TextSpan(text: ' · ${tr('optionnel')}', style: AppTheme.body(size: 12, color: _faint)),
+                          if (optional) TextSpan(text: ' · ${tr('facultatif')}', style: AppTheme.body(size: 12, color: _faint)),
                         ])),
                         const SizedBox(height: 2),
                         Text.raw(
@@ -345,20 +353,20 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
     } else if (s == 'rejected') {
       bg = _redSoft;
       fg = _red;
-      icon = Icons.error_outline_rounded;
+      icon = GsIcons.circleAlert;
       title = tr('Dossier à corriger');
       final reason = _str(d['rejection_reason']);
       text = reason.isNotEmpty ? '${tr('Motif :')} $reason' : tr('Corrigez votre dossier puis renvoyez-le.');
     } else if (d['submitted'] == true) {
       bg = _blueSoft;
       fg = _blue;
-      icon = Icons.schedule_rounded;
+      icon = GsIcons.clock;
       title = tr('Dossier en cours de vérification');
       text = tr('Nous le vérifions généralement sous 24 h. Vous pouvez encore corriger une information.');
     } else {
       bg = _orangeSoft;
-      fg = const Color(0xFFC2410C);
-      icon = Icons.storefront_outlined;
+      fg = _orange;
+      icon = GsIcons.store;
       title = tr("Votre boutique n'est pas encore en ligne");
       text = tr('Complétez ces informations et envoyez vos documents pour la mettre en ligne.');
     }
@@ -391,7 +399,7 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(color: ok ? _greenSoft : _redSoft, borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
-          Icon(ok ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 18, color: ok ? _green : _red),
+          Icon(ok ? Icons.check_circle_rounded : GsIcons.circleAlert, size: 18, color: ok ? _green : _red),
           const SizedBox(width: 8),
           Expanded(child: Text.raw(text, style: AppTheme.body(size: 13.5, color: ok ? _green : _red))),
         ]),
@@ -404,13 +412,7 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
 
     return Scaffold(
       backgroundColor: _bg,
-      appBar: AppBar(
-        backgroundColor: _bg,
-        surfaceTintColor: _bg,
-        elevation: 0,
-        foregroundColor: _ink,
-        title: Text('Vérification', style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink)),
-      ),
+      appBar: const PageAppBar('Vérification'),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: _orange))
           : SafeArea(
@@ -429,13 +431,13 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
                   _banner(),
                   if (_notice.isNotEmpty) _message(_notice, ok: true),
                   if (_errors['form'] != null) _message(_errors['form']!, ok: false),
-                  if (approved)
+                  if (approved) ...[
                     _card(
                       title: 'Votre entreprise',
-                      icon: Icons.apartment_rounded,
+                      icon: GsIcons.building2,
                       children: [
                         const SizedBox(height: 10),
-                        Text.raw('${tr('Raison sociale :')} ${_legal.text.isEmpty ? '—' : _legal.text}',
+                        Text.raw('${tr("Nom officiel de l'entreprise :")} ${_legal.text.isEmpty ? '—' : _legal.text}',
                             style: AppTheme.body(size: 14, color: _ink)),
                         const SizedBox(height: 4),
                         Text.raw('${tr('Matricule fiscal :')} ${_mf.text.isEmpty ? '—' : _mf.text}',
@@ -444,27 +446,65 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
                         Text('Pour modifier ces informations, contactez le support GROSHOP.',
                             style: AppTheme.body(size: 13, color: _mute)),
                       ],
-                    )
-                  else ...[
+                    ),
+                    if (!_hadMf || !_hadRne)
+                      _card(
+                        title: 'Ajoutez-les pour obtenir le badge Vérifié',
+                        icon: GsIcons.shieldCheck,
+                        sub: 'Pas obligatoire : votre boutique reste en ligne sans.',
+                        children: [
+                          if (!_hadMf) ...[
+                            _label('Matricule fiscal', hint: 'facultatif'),
+                            TextField(
+                              controller: _mf,
+                              textCapitalization: TextCapitalization.characters,
+                              autocorrect: false,
+                              onChanged: (_) {
+                                _clearErr('mf');
+                                setState(() {});
+                              },
+                              decoration: _deco('1234567A/B/M/000', GsIcons.hash, _errors['mf']),
+                            ),
+                          ],
+                          if (!_hadRne) _docTile('Extrait RNE', GsIcons.fileText, _rne, 'docRne', optional: true),
+                          const SizedBox(height: 14),
+                          FilledButton(
+                            onPressed: _busy != null || ((_hadMf || _mf.text.trim().isEmpty) && (_hadRne || _rne.url.isEmpty))
+                                ? null
+                                : () => _save(false),
+                            style: FilledButton.styleFrom(
+                                backgroundColor: _orange,
+                                disabledBackgroundColor: const Color(0xFFFFD9AC),
+                                minimumSize: const Size.fromHeight(46),
+                                shape: const StadiumBorder()),
+                            child: Text(_busy != null ? 'Enregistrement…' : 'Ajouter à mon dossier',
+                                style: AppTheme.body(size: 14.5, weight: FontWeight.w600, color: Colors.white)),
+                          ),
+                        ],
+                      ),
+                  ] else ...[
                     _card(
                       title: 'Votre entreprise',
-                      icon: Icons.apartment_rounded,
+                      icon: GsIcons.building2,
                       children: [
-                        _label('Raison sociale', required: true),
+                        _label("Nom officiel de l'entreprise", required: true),
                         TextField(
                           controller: _legal,
                           maxLength: 200,
                           onChanged: (_) => _clearErr('legalName'),
-                          decoration: _deco('SARL Ben Ali Distribution', Icons.apartment_rounded, _errors['legalName'])
+                          decoration: _deco('Ex : STE Ben Ali', GsIcons.building2, _errors['legalName'])
                               .copyWith(counterText: ''),
                         ),
-                        _label('Matricule fiscal', required: true),
+                        const SizedBox(height: 4),
+                        Text('Le nom écrit sur votre patente. Pas de société ? Mettez votre nom et prénom.',
+                            style: AppTheme.body(size: 12, color: _faint)),
+                        _label('Matricule fiscal', hint: 'facultatif'),
                         TextField(
                           controller: _mf,
                           textCapitalization: TextCapitalization.characters,
                           autocorrect: false,
                           onChanged: (_) => _clearErr('mf'),
-                          decoration: _deco('1234567A/B/M/000', Icons.tag_rounded, _errors['mf']),
+                          decoration: _deco('1234567A/B/M/000', GsIcons.hash, _errors['mf']),
                         ),
                         const SizedBox(height: 4),
                         Text("Le matricule figure sur votre carte d'identification fiscale (patente).",
@@ -481,34 +521,34 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
                             setState(() => _wilaya = v);
                             _clearErr('wilaya');
                           },
-                          decoration: _deco('Choisir…', Icons.location_on_outlined, _errors['wilaya']),
+                          decoration: _deco('Choisir…', GsIcons.mapPin, _errors['wilaya']),
                         ),
-                        _label('Ville', hint: 'optionnel'),
+                        _label('Ville', hint: 'facultatif'),
                         TextField(
                           controller: _city,
-                          decoration: _deco('La Marsa', Icons.location_on_outlined, null),
+                          decoration: _deco('La Marsa', GsIcons.mapPin, null),
                         ),
                         _label('Adresse complète', required: true),
                         TextField(
                           controller: _address,
                           onChanged: (_) => _clearErr('address'),
                           keyboardType: TextInputType.streetAddress,
-                          decoration: _deco('Rue, ville, code postal', Icons.home_outlined, _errors['address']),
+                          decoration: _deco('Rue, ville, code postal', GsIcons.house, _errors['address']),
                         ),
                       ],
                     ),
                     _card(
                       title: 'Documents',
-                      icon: Icons.description_outlined,
+                      icon: GsIcons.fileText,
                       sub: '${tr('PDF, JPG ou PNG')} · $_maxFileMb Mo max. ${tr('Une photo nette prise avec le téléphone suffit.')}',
                       children: [
-                        _docTile('Extrait RNE', Icons.description_outlined, _rne, 'docRne', required: true),
-                        _docTile('Copie CIN du gérant', Icons.badge_outlined, _cin, 'docCin', required: true),
-                        _docTile("Logo de l'entreprise", Icons.image_outlined, _logo, 'docLogo',
+                        _docTile('Extrait RNE', GsIcons.fileText, _rne, 'docRne', optional: true),
+                        _docTile('Copie CIN du gérant', GsIcons.idCard, _cin, 'docCin', required: true),
+                        _docTile("Logo de l'entreprise", GsIcons.image, _logo, 'docLogo',
                             optional: true, imageOnly: true),
                         const SizedBox(height: 12),
                         Row(children: [
-                          const Icon(Icons.shield_outlined, size: 15, color: _faint),
+                          const Icon(GsIcons.shield, size: 15, color: _faint),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text('Vos documents ne sont jamais affichés sur le site.',
@@ -523,7 +563,7 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
                         onPressed: _busy != null ? null : () => _save(true),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: _orange,
-                          disabledBackgroundColor: const Color(0xFFFFB98F),
+                          disabledBackgroundColor: const Color(0xFFFFD9AC),
                           foregroundColor: Colors.white,
                           elevation: 0,
                           shape: const StadiumBorder(),

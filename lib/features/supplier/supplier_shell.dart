@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide Text;
@@ -10,21 +11,27 @@ import '../../data/api/supplier_api.dart';
 import '../../data/models/messaging_models.dart';
 import '../../state/auth_provider.dart';
 import '../../state/conversation_provider.dart';
+import '../../state/notif_inbox_provider.dart';
+import 'perf/perf_parts.dart' show NoteMark;
+import 'supplier_menu.dart';
 
 const _orange = Color(0xFFFF8A00); // même orange que le dashboard
-const _idle = Color(0xFF9AA3AE);
+const _idleIcon = Color(0xFF9AA1AB);
+const _idleText = Color(0xFF5F5E5A);
+const _line = Color(0xFFECEAE4);
 
 /// Couleur + icône par type de notification (comme supplierNotifyKinds.js du site).
 const _kinds = <String, (Color, IconData)>{
-  'ok': (Color(0xFF16A34A), Icons.check_rounded),
-  'cmd': (Color(0xFFFF6A00), Icons.shopping_bag_outlined),
-  'msg': (Color(0xFF2563EB), Icons.chat_bubble_outline_rounded),
-  'ko': (Color(0xFFDC2626), Icons.close_rounded),
-  'info': (Color(0xFF6B7785), Icons.notifications_none_rounded),
+  'ok': (Color(0xFF16A34A), GsIcons.check),
+  'cmd': (Color(0xFFFF8A00), GsIcons.shoppingBag),
+  'msg': (Color(0xFF2563EB), GsIcons.messageCircle),
+  'ko': (Color(0xFFDC2626), GsIcons.x),
+  'info': (Color(0xFF6B7785), GsIcons.bell),
 };
 
-/// Coque fournisseur : contenu + barre du bas (Dashboard / Commandes /
-/// Produits / Messages / Réglages). Chaque page passe `index`.
+/// Coque fournisseur, comme le site sur téléphone : barre du haut (menu, logo, cloche, profil),
+/// contenu, barre du bas (Accueil / Commandes / Produits / Messages / Stats).
+/// Chaque page passe `index` ; -1 = page du menu, aucun onglet allumé.
 ///
 /// ⭐ Déc. 2026 — « en direct », comme l'espace fournisseur du site :
 ///   • notification reçue app ouverte → bandeau en haut (au lieu d'une notification système)
@@ -38,11 +45,11 @@ class SupplierShell extends ConsumerStatefulWidget {
   const SupplierShell({super.key, required this.index, required this.child});
 
   static const _tabs = <({IconData icon, String label, String route})>[
-    (icon: Icons.dashboard_outlined, label: 'Dashboard', route: '/supplier'),
-    (icon: Icons.receipt_long_outlined, label: 'Commandes', route: '/supplier/orders'),
-    (icon: Icons.inventory_2_outlined, label: 'Produits', route: '/supplier/products'),
-    (icon: Icons.chat_bubble_outline, label: 'Messages', route: '/supplier/messages'),
-    (icon: Icons.settings_outlined, label: 'Réglages', route: '/supplier/settings'),
+    (icon: GsIcons.navHome, label: 'Accueil', route: '/supplier'),
+    (icon: GsIcons.navOrders, label: 'Commandes', route: '/supplier/orders'),
+    (icon: GsIcons.navProducts, label: 'Produits', route: '/supplier/products'),
+    (icon: GsIcons.navMessages, label: 'Messages', route: '/supplier/messages'),
+    (icon: GsIcons.navStats, label: 'Stats', route: '/supplier/stats'),
   ];
 
   @override
@@ -99,16 +106,20 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
   void _refreshAll() {
     if (!mounted || !_loggedIn) return;
     ref.invalidate(supplierOrdersProvider);
-    ref.invalidate(conversationsProvider);
+    ref.invalidate(productNotesProvider);
+    ref.invalidate(notifInboxProvider);
+    ref.read(conversationsProvider.notifier).refresh();
   }
 
   void _onPush() {
     if (!mounted || !_loggedIn) return;
     _lastPushAt = DateTime.now();
     ref.invalidate(supplierOrdersProvider);
-    ref.invalidate(conversationsProvider);
+    ref.read(conversationsProvider.notifier).refresh();
     ref.invalidate(supplierMyProductsProvider);
     ref.invalidate(supplierProfileProvider);
+    ref.invalidate(productNotesProvider);
+    ref.invalidate(notifInboxProvider);
   }
 
   void _onNotice() {
@@ -179,18 +190,33 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
     final pending = orders?.where((o) => o.status == 'pending').length ?? 0;
     var unread = 0;
     for (final Conversation c in convs ?? const <Conversation>[]) {
-      unread += c.unreadCount;
+      if (c.unreadCount > 0) unread++; // discussions à lire, comme le site
     }
     if (orders != null && convs != null) _watchCounts(pending, unread);
 
+    // Dossier validé (ou refusé) pendant que l'app est ouverte : l'accès suit tout de suite.
+    ref.listen(supplierProfileProvider, (_, next) {
+      final s = next.valueOrNull?.verificationStatus, mine = ref.read(authProvider).valueOrNull?.supplier?.verificationStatus;
+      if (s != null && mine != null && s != mine) ref.read(authProvider.notifier).refreshMe();
+    });
     final badges = <int, int>{1: pending, 3: unread};
+    final notes = ref.watch(productNotesProvider).valueOrNull?.length ?? 0;
     final notice = _notice;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F5),
+      backgroundColor: Colors.white,
+      drawer: SupplierDrawer(index: widget.index, orders: pending, messages: unread, notes: notes),
       body: Stack(
         children: [
-          Positioned.fill(child: SafeArea(bottom: false, child: widget.child)),
+          Positioned.fill(
+            child: SafeArea(
+              bottom: false,
+              child: Column(children: [
+                SupplierTopBar(dot: unread > 0),
+                Expanded(child: widget.child),
+              ]),
+            ),
+          ),
           Positioned(
             left: 12,
             right: 12,
@@ -219,7 +245,7 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           color: Colors.white,
-          border: Border(top: BorderSide(color: Color(0xFFE8EAED), width: 0.5)),
+          border: Border(top: BorderSide(color: _line)),
         ),
         child: SafeArea(
           top: false,
@@ -233,6 +259,7 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
                     label: SupplierShell._tabs[i].label,
                     active: i == widget.index,
                     badge: badges[i] ?? 0,
+                    note: i == 2 && notes > 0,
                     onTap: () {
                       if (i == widget.index) return;
                       context.go(SupplierShell._tabs[i].route);
@@ -295,7 +322,7 @@ class _NoticeCard extends StatelessWidget {
               ),
               IconButton(
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF9CA3AF)),
+                icon: const Icon(GsIcons.x, size: 18, color: Color(0xFF9CA3AF)),
                 onPressed: onClose,
               ),
             ],
@@ -311,12 +338,12 @@ class _Tab extends StatelessWidget {
   final String label;
   final bool active;
   final int badge;
+  final bool note;
   final VoidCallback onTap;
-  const _Tab({required this.icon, required this.label, required this.active, required this.onTap, this.badge = 0});
+  const _Tab({required this.icon, required this.label, required this.active, required this.onTap, this.badge = 0, this.note = false});
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? _orange : _idle;
     return Expanded(
       child: InkWell(
         onTap: onTap,
@@ -326,7 +353,16 @@ class _Tab extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                Icon(icon, size: 22, color: color),
+                Icon(icon, size: 23, color: active ? _orange : _idleIcon),
+                if (note)
+                  const PositionedDirectional(
+                    top: -6,
+                    start: 14,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                      child: Padding(padding: EdgeInsets.all(2), child: NoteMark(size: 16)),
+                    ),
+                  ),
                 if (badge > 0)
                   PositionedDirectional(
                     top: -5,
@@ -337,7 +373,7 @@ class _Tab extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE5484D),
+                        color: _orange,
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: Colors.white, width: 1.5),
                       ),
@@ -351,7 +387,7 @@ class _Tab extends StatelessWidget {
             Text(label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 9.5, weight: active ? FontWeight.w700 : FontWeight.w500, color: color)),
+                style: AppTheme.body(size: 10.5, weight: active ? FontWeight.w500 : FontWeight.w400, color: active ? _orange : _idleText)),
           ],
         ),
       ),

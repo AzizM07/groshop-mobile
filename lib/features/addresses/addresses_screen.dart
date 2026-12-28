@@ -2,12 +2,17 @@
 // Carnet d'adresses de livraison (même API que le web : /auth/addresses/).
 //  • liste, adresse par défaut en un tap, modifier, supprimer (avec confirmation)
 //  • formulaire : nom, téléphone, gouvernorat, ville, code postal, adresse, complément
+import 'package:groshop/core/gs_icons.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme.dart';
+import '../../core/tn_phone.dart';
 import '../../data/api/api_client.dart';
+import '../../widgets/page_kit.dart';
+import '../settings/profile_pages.dart' show prettyPhone;
 import '../../widgets/saved_list_kit.dart';
 import '../../widgets/neutral_refresh.dart';
 import 'package:groshop/core/i18n/i18n.dart';
@@ -101,20 +106,8 @@ class _AddressesScreenState extends ConsumerState<AddressesScreen> {
   }
 
   Future<void> _delete(_Addr a) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Supprimer cette adresse ?'),
-        content: Text('${a.street}, ${a.city}'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Supprimer', style: TextStyle(color: SavedColors.danger)),
-          ),
-        ],
-      ),
-    );
+    final ok = await askSheet(context,
+        title: 'Supprimer cette adresse ?', text: '${a.street}, ${a.city}', confirm: 'Supprimer');
     if (ok != true) return;
     try {
       final r = await _dio.delete('/auth/addresses/${a.id}/');
@@ -141,84 +134,122 @@ class _AddressesScreenState extends ConsumerState<AddressesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: SavedColors.bg,
-      appBar: AppBar(
-        title: const Text('Adresses de livraison'),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
+      body: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          PageBar('Mes adresses', count: _items.length),
+          Expanded(child: _body()),
+          if (!_loading && _error == null)
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: FilledButton.icon(
+                onPressed: () => _edit(),
+                style: FilledButton.styleFrom(
+                    backgroundColor: kOrange,
+                    minimumSize: const Size.fromHeight(47),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                icon: const Icon(GsIcons.plus, size: 18, color: Colors.white),
+                label: Text('Ajouter une nouvelle adresse',
+                    style: AppTheme.body(size: 15, weight: FontWeight.w500, color: Colors.white)),
+              ),
+            ),
+        ]),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _edit(),
-        backgroundColor: SavedColors.orange,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Ajouter'),
+    );
+  }
+
+  Widget _body() {
+    if (_loading) return const Center(child: CircularProgressIndicator(color: kOrange));
+    if (_error != null) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(_error!),
+          const SizedBox(height: 12),
+          PillButton('Réessayer', onTap: _load),
+        ]),
+      );
+    }
+    if (_items.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(GsIcons.mapPin, size: 38, color: kFaint),
+            const SizedBox(height: 10),
+            Text('Aucune adresse enregistrée.\nAjoutez-en une pour commander plus vite.',
+                textAlign: TextAlign.center, style: AppTheme.body(size: 14, color: kMute)),
+          ]),
+        ),
+      );
+    }
+    return NeutralRefresh(
+      onRefresh: _load,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 16),
+        itemCount: _items.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (_, i) => _card(_items[i]),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(_error!),
-                    const SizedBox(height: 12),
-                    OutlinedButton(onPressed: _load, child: const Text('Réessayer')),
-                  ]),
-                )
-              : _items.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Text('Aucune adresse enregistrée.\nAjoutez-en une pour commander plus vite.',
-                            textAlign: TextAlign.center, style: TextStyle(color: SavedColors.mute)),
-                      ),
-                    )
-                  : NeutralRefresh(
-                      onRefresh: _load,
-                      child: ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
-                        itemCount: _items.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 10),
-                        itemBuilder: (_, i) => _card(_items[i]),
-                      ),
-                    ),
     );
   }
 
   Widget _card(_Addr a) {
+    final line = ['${a.street}${a.additional.isNotEmpty ? ', ${a.additional}' : ''}', '${a.city} ${a.postalCode}'.trim(), a.region]
+        .where((s) => s.isNotEmpty)
+        .join(', ');
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 4),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: a.isDefault ? SavedColors.orange : SavedColors.line),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: a.isDefault ? kOrange : kLine),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(child: Text(a.fullName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+          const Icon(GsIcons.mapPin, size: 16, color: kOrange),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text.raw(a.region.isEmpty ? a.city : a.region, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(size: 15, weight: FontWeight.w600, color: kInk)),
+          ),
           if (a.isDefault)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: SavedColors.soft, borderRadius: BorderRadius.circular(99)),
-              child: const Text('Par défaut',
-                  style: TextStyle(color: SavedColors.orange, fontSize: 11, fontWeight: FontWeight.w700)),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(color: const Color(0xFFFFF1E8), borderRadius: BorderRadius.circular(99)),
+              child: Text('Par défaut', style: AppTheme.body(size: 11.5, color: kOrange)),
             ),
         ]),
-        const SizedBox(height: 4),
-        Text(a.phone, style: const TextStyle(color: SavedColors.mute)),
-        const SizedBox(height: 6),
-        Text('${a.street}${a.additional.isNotEmpty ? ', ${a.additional}' : ''}'),
-        Text('${a.postalCode} ${a.city}, ${a.region}', style: const TextStyle(color: SavedColors.mute)),
-        const SizedBox(height: 6),
+        const SizedBox(height: 7),
+        Text.raw('${a.fullName} · ${prettyPhone(a.phone)}', style: AppTheme.body(size: 13.5, color: kInk)),
+        const SizedBox(height: 3),
+        Text.raw(line, style: AppTheme.body(size: 13.5, color: const Color(0xFF3D4853)).copyWith(height: 1.4)),
+        const SizedBox(height: 10),
+        const Divider(height: 1, color: kLine),
         Row(children: [
-          if (!a.isDefault)
-            TextButton(onPressed: () => _makeDefault(a), child: const Text('Définir par défaut')),
-          const Spacer(),
-          IconButton(
-              tooltip: tr('Modifier'), onPressed: () => _edit(a), icon: const Icon(Icons.edit_outlined, size: 20)),
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: a.isDefault ? null : () => _makeDefault(a),
+                style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 2)),
+                icon: Icon(a.isDefault ? GsIcons.circleCheck : GsIcons.circle, size: 15, color: a.isDefault ? kOrange : kFaint),
+                label: Text(a.isDefault ? 'Par défaut' : 'Définir par défaut', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: AppTheme.body(size: 13, color: a.isDefault ? kOrange : kMute)),
+              ),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () => _edit(a),
+            icon: const Icon(GsIcons.pencil, size: 14, color: kInk),
+            label: Text('Modifier', style: AppTheme.body(size: 13, color: kInk)),
+          ),
           IconButton(
               tooltip: tr('Supprimer'),
+              visualDensity: VisualDensity.compact,
               onPressed: () => _delete(a),
-              icon: const Icon(Icons.delete_outline, size: 20, color: SavedColors.danger)),
+              icon: const Icon(GsIcons.trash2, size: 17, color: SavedColors.danger)),
         ]),
       ]),
     );
@@ -330,10 +361,8 @@ class _AddressFormState extends State<_AddressForm> {
               controller: _phone,
               decoration: _dec('Téléphone'),
               keyboardType: TextInputType.phone,
-              validator: (v) {
-                final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                return d.length < 8 ? tr('Numéro invalide (8 chiffres minimum)') : null;
-              },
+              // Même règle que le serveur : 8 chiffres tunisiens, avec ou sans +216
+              validator: (v) => isValidTnPhone(v) ? null : tr('Numéro invalide : 8 chiffres (ex. 22 123 456)'),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(

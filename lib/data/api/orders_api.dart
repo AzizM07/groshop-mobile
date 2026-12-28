@@ -6,6 +6,12 @@ final ordersApiProvider = Provider<OrdersApi>((ref) => OrdersApi(ref.read(dioPro
 
 typedef Json = Map<String, dynamic>;
 
+/// Refus expliqué par le serveur (vide = sans explication).
+class OrderRefused implements Exception {
+  final String reason;
+  const OrderRefused(this.reason);
+}
+
 class OrdersApi {
   final Dio _dio;
   OrdersApi(this._dio);
@@ -31,7 +37,11 @@ class OrdersApi {
   // ── Acheteur ────────────────────────────────────────────────────
 
   /// GET /orders/ — commandes de l'acheteur.
-  Future<List<Json>> list() async => _maps((await _dio.get('/orders/')).data);
+  Future<List<Json>> list() async {
+    final r = await _dio.get('/orders/');
+    if ((r.statusCode ?? 500) >= 300) throw const OrderRefused('');
+    return _maps(r.data);
+  }
 
   /// GET /orders/<id>/
   Future<Json> detail(String id) async => _map((await _dio.get('/orders/$id/')).data);
@@ -40,7 +50,17 @@ class OrdersApi {
   Future<Json> create(Json data) async => _map((await _dio.post('/orders/create/', data: data)).data);
 
   /// POST /orders/<id>/cancel/
-  Future<void> cancel(String id) => _dio.post('/orders/$id/cancel/');
+  Future<void> cancel(String id) async => _ok(await _dio.post('/orders/$id/cancel/'));
+
+  /// POST /orders/<id>/confirm-receipt/ — « Confirmer la réception » (commande expédiée).
+  Future<void> confirmReceipt(String id) async => _ok(await _dio.post('/orders/$id/confirm-receipt/'));
+
+  /// Dio ne lève pas d'erreur sous 500 : un refus du serveur (400, 404…) doit se voir.
+  static void _ok(Response r) {
+    if ((r.statusCode ?? 500) < 300) return;
+    final d = r.data;
+    throw OrderRefused(d is Map ? '${d['error'] ?? d['detail'] ?? ''}' : '');
+  }
 
   /// GET /orders/to-review/ — lignes d'achat livrées pas encore notées
   /// ({ order_id, order_item_id, product_id, ... }).

@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
@@ -173,7 +174,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
         return 'Le champ « ${f.label} » est obligatoire';
       }
     }
-    if (_uploading.values.any((b) => b)) return 'Attends la fin des uploads';
+    if (_uploading.values.any((b) => b)) return 'Attendez la fin des uploads';
     return null;
   }
 
@@ -280,7 +281,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(color: _purpleTint, borderRadius: BorderRadius.circular(6)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(_isQuote ? Icons.request_quote_outlined : Icons.auto_awesome, size: 13, color: _purple),
+                    Icon(_isQuote ? GsIcons.fileText : GsIcons.sparkles, size: 13, color: _purple),
                     const SizedBox(width: 5),
                     Text(_isQuote ? 'Sur devis' : 'Personnaliser',
                         style: AppTheme.body(size: 11.5, weight: FontWeight.w700, color: _purple)),
@@ -298,7 +299,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: _submitting ? null : () => Navigator.of(context).pop(false),
-                child: const SizedBox(width: 36, height: 36, child: Icon(Icons.close_rounded, size: 20, color: _ink)),
+                child: const SizedBox(width: 36, height: 36, child: Icon(GsIcons.x, size: 20, color: _ink)),
               ),
             ),
           ]),
@@ -314,7 +315,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.info_outline_rounded, size: 16, color: _orange),
+          const Icon(GsIcons.info, size: 16, color: _orange),
           const SizedBox(width: 10),
           Expanded(child: Text(text, style: AppTheme.body(size: 13, color: _sub).copyWith(height: 1.5))),
         ]),
@@ -448,7 +449,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(8)),
               child: Row(children: [
-                const Icon(Icons.description_outlined, size: 20, color: _orange),
+                const Icon(GsIcons.fileText, size: 20, color: _orange),
                 const SizedBox(width: 10),
                 Expanded(child: Text('Fichier uploadé', style: AppTheme.body(size: 13, color: _ink))),
               ]),
@@ -460,7 +461,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
               child: Container(
                 width: 26, height: 26,
                 decoration: const BoxDecoration(color: Color(0xB30F1419), shape: BoxShape.circle),
-                child: const Icon(Icons.close_rounded, size: 15, color: Colors.white),
+                child: const Icon(GsIcons.x, size: 15, color: Colors.white),
               ),
             ),
           ),
@@ -482,7 +483,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
           if (busy)
             const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: _purple))
           else
-            Icon(isImage ? Icons.image_outlined : Icons.upload_file_outlined, size: 26, color: const Color(0xFFC2C8D0)),
+            Icon(isImage ? GsIcons.image : GsIcons.upload, size: 26, color: const Color(0xFFC2C8D0)),
           const SizedBox(height: 8),
           Text(busy ? 'Upload en cours…' : 'Touchez pour ajouter ${isImage ? 'une image' : 'un fichier'}',
               textAlign: TextAlign.center, style: AppTheme.body(size: 13, color: _mute)),
@@ -518,7 +519,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              _step(Icons.remove_rounded, _qty > _moq, () => setState(() => _qty -= 1)),
+              _step(GsIcons.minus, _qty > _moq, () => setState(() => _qty -= 1)),
               SizedBox(
                 width: 40,
                 child: FittedBox(
@@ -526,7 +527,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
                   child: Text('$_qty', style: AppTheme.body(size: 15, weight: FontWeight.w800, color: _ink)),
                 ),
               ),
-              _step(Icons.add_rounded, true, () => setState(() => _qty += 1)),
+              _step(GsIcons.plus, true, () => setState(() => _qty += 1)),
             ]),
           ),
         ]),
@@ -565,7 +566,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text('${_fmt(_unitPrice * _qty)} TND',
-              style: AppTheme.body(size: 20, weight: FontWeight.w900, color: _orange)),
+              style: AppTheme.body(size: 20, weight: FontWeight.w800, color: _orange)),
         ),
       ]),
     );
@@ -579,12 +580,12 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.info_outline_rounded, size: 15, color: Color(0xFF92600A)),
+          const Icon(GsIcons.info, size: 15, color: Color(0xFF92600A)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              "Le fournisseur recevra ta demande et t'enverra un devis dans la messagerie. "
-              "Tu pourras ensuite l'accepter pour ajouter au panier.",
+              "Le fournisseur recevra votre demande et vous enverra un devis dans la messagerie. "
+              "Vous pourrez ensuite l'accepter pour ajouter au panier.",
               style: AppTheme.body(size: 12.5, color: const Color(0xFF78530A)).copyWith(height: 1.5),
             ),
           ),
@@ -635,7 +636,7 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
                           const SizedBox(width: 16, height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         else
-                          Icon(_isQuote ? Icons.send_rounded : Icons.shopping_cart_outlined, size: 17, color: Colors.white),
+                          Icon(_isQuote ? GsIcons.send : GsIcons.shoppingCart, size: 17, color: Colors.white),
                         const SizedBox(width: 8),
                         Text(_submitting ? 'Envoi…' : (_isQuote ? 'Demander un devis' : 'Ajouter au panier'),
                             style: AppTheme.body(size: 15, weight: FontWeight.w800, color: Colors.white)),

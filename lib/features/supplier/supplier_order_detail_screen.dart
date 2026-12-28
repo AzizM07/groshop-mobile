@@ -1,6 +1,7 @@
 // Détail d'une commande côté fournisseur : client, livraison, articles, paiement,
 // et — tant qu'elle est « En attente » — ACCEPTER / REFUSER avec compte à rebours.
 // Ouvert en touchant une commande ou une notification « Nouvelle commande ».
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide Text;
@@ -12,6 +13,7 @@ import 'package:groshop/core/i18n/text.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme.dart';
+import 'perf/perf_parts.dart' show amount;
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
 import 'order_flow.dart';
@@ -48,7 +50,7 @@ const _statusStyle = <String, (Color, Color)>{
   'cancelled': (_tile, _mute),
 };
 
-String _tnd(num v) => '${v.toStringAsFixed(3)} TND';
+String _tnd(num v) => '${amount(v)} TND';
 
 String _date(DateTime? d) {
   if (d == null) return '';
@@ -146,7 +148,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
           child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.search_off_rounded, size: 40, color: _faint),
+              const Icon(GsIcons.searchX, size: 40, color: _faint),
               const SizedBox(height: 10),
               Text('Commande introuvable',
                   textAlign: TextAlign.center, style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
@@ -203,12 +205,16 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
         scrolledUnderElevation: 0,
         iconTheme: const IconThemeData(color: _ink),
         titleSpacing: 0,
+        leading: IconButton(
+            tooltip: tr('Retour'),
+            icon: const Icon(GsIcons.chevronLeft, size: 25, color: _ink),
+            onPressed: () => context.canPop() ? context.pop() : context.go('/supplier/orders')),
         title: Text.raw(o?.displayRef ?? '',
             maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
         actions: [
           if (o != null && (o.status == 'pending' || o.status == 'confirmed' || o.status == 'in_production'))
             PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert_rounded, color: _ink),
+              icon: const Icon(GsIcons.ellipsisVertical, color: _ink),
               onSelected: (v) {
                 if (v == 'cancel') _do(o, 'cancelled');
                 if (v == 'ship') _do(o, 'shipped');
@@ -289,7 +295,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
                   shape: BoxShape.circle,
                   color: cur >= i + 1 ? _green : _tile,
                 ),
-                child: Icon(Icons.check_rounded, size: 14, color: cur >= i + 1 ? Colors.white : _faint),
+                child: Icon(GsIcons.check, size: 14, color: cur >= i + 1 ? Colors.white : _faint),
               ),
               const SizedBox(height: 5),
               FittedBox(
@@ -337,7 +343,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20), border: Border.all(color: fg.withOpacity(0.35))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(overdue ? Icons.warning_amber_rounded : Icons.timer_outlined, size: 20, color: fg),
+          Icon(overdue ? GsIcons.triangleAlert : GsIcons.timer, size: 20, color: fg),
           const SizedBox(width: 8),
           Expanded(
             child: Text(headline, style: AppTheme.body(size: 14.5, weight: FontWeight.w800, color: fg)),
@@ -368,7 +374,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
     final email = o.buyerEmail;
     return _card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _title('Client', Icons.person_outline_rounded),
+        _title('Client', GsIcons.user),
         const SizedBox(height: 12),
         Row(children: [
           Container(
@@ -388,15 +394,15 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
             ]),
           ),
         ]),
-        if (phone != null) ...[const SizedBox(height: 12), _infoRow(Icons.phone_outlined, phone, onCopy: () => _copy(phone))],
-        if (email != null) ...[const SizedBox(height: 8), _infoRow(Icons.mail_outline_rounded, email, onCopy: () => _copy(email))],
+        if (phone != null) ...[const SizedBox(height: 12), _infoRow(GsIcons.phone, phone, onCopy: () => _copy(phone))],
+        if (email != null) ...[const SizedBox(height: 8), _infoRow(GsIcons.mail, email, onCopy: () => _copy(email))],
         const SizedBox(height: 14),
         Wrap(spacing: 8, runSpacing: 8, children: [
           if (phone != null)
-            _chipBtn(Icons.call_rounded, 'Appeler', () => _open(Uri(scheme: 'tel', path: phone.replaceAll(' ', '')))),
+            _chipBtn(GsIcons.phone, 'Appeler', () => _open(Uri(scheme: 'tel', path: phone.replaceAll(' ', '')))),
           if (phone != null)
-            _chipBtn(Icons.chat_rounded, 'WhatsApp', () => _open(Uri.parse('https://wa.me/${_waNumber(phone)}'))),
-          _chipBtn(Icons.forum_outlined, 'Messages', () => context.go('/supplier/messages')),
+            _chipBtn(GsIcons.messageCircle, 'WhatsApp', () => _open(Uri.parse('https://wa.me/${_waNumber(phone)}'))),
+          _chipBtn(GsIcons.messagesSquare, 'Messages', () => context.go('/supplier/messages')),
         ]),
       ]),
     );
@@ -412,7 +418,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
         Text(label, style: AppTheme.body(size: 11.5, color: _mute)),
         const SizedBox(height: 2),
         icon != null || copy
-            ? _infoRow(icon ?? Icons.place_outlined, v, onCopy: () => _copy(v), maxLines: 4)
+            ? _infoRow(icon ?? GsIcons.mapPin, v, onCopy: () => _copy(v), maxLines: 4)
             : Text.raw(v, style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink)),
       ]),
     );
@@ -426,7 +432,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
     final differs = rec != null && rec.toLowerCase() != (o.buyerName ?? '').trim().toLowerCase();
     return _card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _title('Livraison', Icons.local_shipping_outlined),
+        _title('Livraison', GsIcons.truck),
         const SizedBox(height: 12),
         if (differs) ...[
           Text('Destinataire', style: AppTheme.body(size: 11.5, color: _mute)),
@@ -435,20 +441,20 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
           const SizedBox(height: 10),
         ],
         if (det != null) ...[
-          _detailField('Téléphone du destinataire', det['phone'], icon: Icons.phone_outlined),
+          _detailField('Téléphone du destinataire', det['phone'], icon: GsIcons.phone),
           _detailField('Gouvernorat', det['region']),
           _detailField('Ville', det['city']),
-          _detailField('Adresse', det['street'], icon: Icons.place_outlined, copy: true),
+          _detailField('Adresse', det['street'], icon: GsIcons.mapPin, copy: true),
           _detailField('Complément (apt, étage…)', det['additional']),
           _detailField('Code postal', det['postal_code']),
           if ((det['map_url'] ?? '').isNotEmpty) ...[
-            _detailField('Position choisie sur la carte', '${double.tryParse(det['latitude'] ?? '')?.toStringAsFixed(5) ?? ''}, ${double.tryParse(det['longitude'] ?? '')?.toStringAsFixed(5) ?? ''}', icon: Icons.my_location_outlined, copy: true),
+            _detailField('Position choisie sur la carte', '${double.tryParse(det['latitude'] ?? '')?.toStringAsFixed(5) ?? ''}, ${double.tryParse(det['longitude'] ?? '')?.toStringAsFixed(5) ?? ''}', icon: GsIcons.locateFixed, copy: true),
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: ActionChip(
-                  avatar: const Icon(Icons.map_outlined, size: 16, color: _orange),
+                  avatar: const Icon(GsIcons.map, size: 16, color: _orange),
                   label: Text('Voir sur la carte', style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _orange)),
                   backgroundColor: _orange.withValues(alpha: 0.10),
                   side: BorderSide.none,
@@ -461,7 +467,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
           Text('Adresse', style: AppTheme.body(size: 11.5, color: _mute)),
           const SizedBox(height: 2),
           if (addr != null)
-            _infoRow(Icons.place_outlined, addr, onCopy: () => _copy(addr), maxLines: 6)
+            _infoRow(GsIcons.mapPin, addr, onCopy: () => _copy(addr), maxLines: 6)
           else
             Text('Adresse non renseignée', style: AppTheme.body(size: 13, color: _faint)),
         ],
@@ -493,7 +499,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
   Widget _itemsCard(SubOrder o) {
     return _card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _title('Articles à préparer', Icons.inventory_2_outlined),
+        _title('Articles à préparer', GsIcons.package),
         const SizedBox(height: 12),
         for (var i = 0; i < o.items.length; i++) ...[
           if (i > 0) const Divider(height: 22, color: _grid),
@@ -505,7 +511,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
   }
 
   Widget _itemRow(SubOrderItem it) {
-    const ph = Icon(Icons.inventory_2_outlined, size: 22, color: _faint);
+    const ph = Icon(GsIcons.package, size: 22, color: _faint);
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Container(
         width: 58,
@@ -513,7 +519,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(14)),
         child: (it.image != null)
-            ? Image.network(it.image!, width: 58, height: 58, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: ph))
+            ? Image.network(it.image!, cacheWidth: 240, width: 58, height: 58, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: ph))
             : const Center(child: ph),
       ),
       const SizedBox(width: 12),
@@ -552,7 +558,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
     final cod = o.paymentMethod == 'cod';
     return _card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _title('Paiement', Icons.payments_outlined),
+        _title('Paiement', GsIcons.banknote),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: Text(method, style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _ink))),
@@ -577,7 +583,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: _blueSoft, borderRadius: BorderRadius.circular(14)),
             child: Row(children: [
-              const Icon(Icons.info_outline_rounded, size: 18, color: _blue),
+              const Icon(GsIcons.info, size: 18, color: _blue),
               const SizedBox(width: 8),
               Expanded(
                 child: Text('À encaisser à la livraison : ${_tnd(o.totalTnd)}',
@@ -597,7 +603,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(20)),
       child: Row(children: [
-        const Icon(Icons.cancel_outlined, size: 20, color: _mute),
+        const Icon(GsIcons.circleX, size: 20, color: _mute),
         const SizedBox(width: 10),
         Expanded(
           child: Text.raw(
@@ -704,7 +710,7 @@ class _SupplierOrderDetailScreenState extends ConsumerState<SupplierOrderDetailS
             InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: onCopy,
-              child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.copy_rounded, size: 16, color: _faint)),
+              child: const Padding(padding: EdgeInsets.all(4), child: Icon(GsIcons.copy, size: 16, color: _faint)),
             ),
         ],
       );

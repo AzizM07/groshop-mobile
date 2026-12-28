@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart';
+import '../../widgets/page_kit.dart' show PageBar;
 
 class NotificationPrefsScreen extends ConsumerStatefulWidget {
   const NotificationPrefsScreen({super.key});
@@ -67,14 +68,8 @@ class _NotificationPrefsScreenState extends ConsumerState<NotificationPrefsScree
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: const Text('Notifications'),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
+      body: SafeArea(bottom: false, child: Column(children: [const PageBar('Notifications'), Expanded(child: _loading
+          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
           : _error != null
               ? Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -102,7 +97,7 @@ class _NotificationPrefsScreenState extends ConsumerState<NotificationPrefsScree
                       style: TextStyle(color: Color(0xFF6B7785), fontSize: 13, height: 1.4),
                     ),
                   ],
-                ),
+                ))])),
     );
   }
 }

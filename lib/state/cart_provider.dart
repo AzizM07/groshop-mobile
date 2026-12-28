@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/cart_api.dart';
 import '../data/models/cart.dart';
@@ -35,6 +36,7 @@ class CartNotifier extends Notifier<CartState> {
     return const CartState(loading: true);
   }
 
+  final _qty = <String, Timer>{};
   CartApi get _api => ref.read(cartApiProvider);
 
   /// Marche pour un invité (cookie gs_guest_id) ET pour un connecté, comme le site.
@@ -42,9 +44,11 @@ class CartNotifier extends Notifier<CartState> {
     if (ref.read(authProvider).valueOrNull?.isSupplier ?? false) { state = const CartState(); return; }
     state = CartState(items: state.items, loading: true);
     try {
-      state = CartState(items: await _api.list());
+      final items = await _api.list();
+      if (_qty.isNotEmpty) { state = CartState(items: state.items); return; }
+      state = CartState(items: items);
     } catch (_) {
-      state = const CartState();
+      state = CartState(items: state.items); // réseau coupé : le panier affiché reste là
     }
   }
 
@@ -58,13 +62,15 @@ class CartNotifier extends Notifier<CartState> {
     // optimiste
     state = CartState(items: [
       for (final i in state.items)
-        if (i.id == itemId)
-          CartItem(id: i.id, productId: i.productId, name: i.name, imageUrl: i.imageUrl,
-              unit: i.unit, variantName: i.variantName, quantity: quantity, moq: i.moq,
-              unitPrice: i.unitPrice, oldPrice: i.oldPrice, deliveryDays: i.deliveryDays, supplier: i.supplier)
-        else i,
+        if (i.id == itemId) i.withQuantity(quantity) else i,
     ]);
-    try { await _api.updateQty(itemId, quantity); } catch (_) { await refresh(); }
+    // Plusieurs appuis de suite sur + / − : un seul envoi, avec la dernière quantité.
+    _qty[itemId]?.cancel();
+    _qty[itemId] = Timer(const Duration(milliseconds: 350), () async {
+      _qty.remove(itemId);
+      try { await _api.updateQty(itemId, quantity); } catch (_) {}
+      if (_qty.isEmpty) await refresh(); // prix par quantité et livraison recalculés par le serveur
+    });
   }
 
   Future<void> remove(String itemId) async {

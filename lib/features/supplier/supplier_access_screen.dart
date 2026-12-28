@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,15 +21,12 @@ const _green = Color(0xFF1FB57A);
 const _violet = Color(0xFF8B5CF6);
 const _violetSoft = Color(0xFFF0EAFF);
 const _amber = Color(0xFFD97706);
-const _bg = Color(0xFFFAFAFB);
+const _bg = Colors.white;
 const _ink = Color(0xFF1E1E2D);
 const _mute = Color(0xFF8A8A99);
 const _faint = Color(0xFFB5B5C3);
 const _grid = Color(0xFFE9E9EF);
 
-const _shadow = <BoxShadow>[
-  BoxShadow(color: Color(0x0F1B1B3A), blurRadius: 24, offset: Offset(0, 8)),
-];
 
 const _months = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 String _date(DateTime? d) => d == null ? '—' : '${d.day} ${_months[d.month - 1]} ${d.year}';
@@ -97,7 +95,7 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
                 width: 56,
                 height: 56,
                 decoration: const BoxDecoration(color: _pinkSoft, shape: BoxShape.circle),
-                child: const Icon(Icons.lock_outline_rounded, size: 26, color: _pink),
+                child: const Icon(GsIcons.lock, size: 26, color: _pink),
               ),
               const SizedBox(height: 14),
               Text("Révoquer l'accès ?", style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
@@ -191,16 +189,16 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
                 ),
               ),
             _kpiRow(
-              _Kpi('Accès actifs', rows.length, Icons.lock_open_rounded, _orange, _orangeSoft, loading,
+              _Kpi('Accès actifs', rows.length, GsIcons.lockOpen, _orange, _orangeSoft, loading,
                   selected: _filter == 'all', onTap: () => setState(() => _filter = 'all')),
-              _Kpi('Catalogues', nSupplier, Icons.storefront_outlined, _violet, _violetSoft, loading,
+              _Kpi('Catalogues', nSupplier, GsIcons.store, _violet, _violetSoft, loading,
                   selected: _filter == 'supplier', onTap: () => setState(() => _filter = 'supplier')),
             ),
             const SizedBox(height: 12),
             _kpiRow(
-              _Kpi('Produits', nProduct, Icons.inventory_2_outlined, _blue, _blueSoft, loading,
+              _Kpi('Produits', nProduct, GsIcons.package, _blue, _blueSoft, loading,
                   selected: _filter == 'product', onTap: () => setState(() => _filter = 'product')),
-              _Kpi('Expirent sous 7 j', nExpiring, Icons.schedule_rounded, _pink, _pinkSoft, loading),
+              _Kpi('Expirent sous 7 j', nExpiring, GsIcons.clock, _pink, _pinkSoft, loading),
             ),
             const SizedBox(height: 18),
             _tabs({'all': rows.length, 'supplier': nSupplier, 'product': nProduct}),
@@ -211,15 +209,15 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
                 child: Center(child: CircularProgressIndicator(color: _orange)),
               )
             else if (async.hasError && !async.hasValue)
-              _state(Icons.error_outline_rounded, 'Une erreur est survenue', 'Tire vers le bas pour réessayer.')
+              _state(GsIcons.circleAlert, 'Une erreur est survenue', 'Tirez vers le bas pour réessayer.')
             else if (rows.isEmpty)
               _state(
-                Icons.lock_open_rounded,
+                GsIcons.lockOpen,
                 "Aucun accès accordé pour l'instant",
                 'Quand un client vous contacte pour un produit à prix masqué, vous pouvez lui débloquer les prix depuis la conversation. Les accès accordés apparaîtront ici.',
               )
             else if (filtered.isEmpty)
-              _state(Icons.filter_alt_outlined, 'Aucun accès ici', 'Aucun accès dans cette catégorie.')
+              _state(GsIcons.slidersHorizontal, 'Aucun accès ici', 'Aucun accès dans cette catégorie.')
             else
               ...filtered.map(_card),
           ],
@@ -242,8 +240,8 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
                     child: Container(
                       width: 42,
                       height: 42,
-                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: _shadow),
-                      child: const Icon(Icons.arrow_back_rounded, size: 20, color: _ink),
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFFECEAE4))),
+                      child: const Icon(GsIcons.arrowLeft, size: 20, color: _ink),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -385,7 +383,7 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: _shadow),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: const Color(0xFFECEAE4))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -444,7 +442,7 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(isCatalog ? Icons.storefront_outlined : Icons.inventory_2_outlined,
+                    Icon(isCatalog ? GsIcons.store : GsIcons.package,
                         size: 13, color: isCatalog ? _violet : _orange),
                     const SizedBox(width: 5),
                     Text(isCatalog ? 'Catalogue entier' : 'Produit',
@@ -479,7 +477,7 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
                     Row(
                       children: [
                         if (exp.urgent) ...[
-                          Icon(Icons.error_outline_rounded, size: 13, color: exp.color),
+                          Icon(GsIcons.circleAlert, size: 13, color: exp.color),
                           const SizedBox(width: 4),
                         ],
                         Flexible(
@@ -508,7 +506,7 @@ class _SupplierAccessScreenState extends ConsumerState<SupplierAccessScreen> {
                       : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.lock_outline_rounded, size: 14, color: _pink),
+                            const Icon(GsIcons.lock, size: 14, color: _pink),
                             const SizedBox(width: 5),
                             Text('Révoquer',
                                 style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _pink)),

@@ -2,13 +2,13 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Design system GROSHOP — calqué sur le web (orange logo #FF7F02, DM Sans, Fraunces).
+/// Design system GROSHOP — calqué sur le web (orange logo #FF7A2B, DM Sans, Fraunces).
 class AppColors {
   AppColors._();
 
   // Orange de marque
-  static const Color primary     = Color(0xFFFF7F02);
-static const Color primarySoft = Color(0x14FF7F02);   // ⬅️ ~8% de FF7F02
+  static const Color primary     = Color(0xFFFF7A2B);
+static const Color primarySoft = Color(0x14FF7A2B);   // ⬅️ ~8% de FF7A2B
   static const Color primaryDark = Color(0xFFFF4500);
 
   // Neutres froids (repris de l'admin)
@@ -33,7 +33,7 @@ class AppTheme {
     FontWeight weight = FontWeight.w700, // max = w900, w1000 n'existe pas
     Color? color,
   }) =>
-      GoogleFonts.fraunces(
+      GoogleFonts.dmSans(
         fontSize: size,
         fontWeight: weight,
         color: color ?? AppColors.text,
@@ -52,6 +52,18 @@ class AppTheme {
         height: 1.4,
       );
 
+  /// Comme le site : aucun espacement ajouté entre les lettres (Material en met par défaut).
+  static TextTheme _tight(TextTheme t) {
+    TextStyle? z(TextStyle? s) => s?.copyWith(letterSpacing: 0);
+    return t.copyWith(
+      displayLarge: z(t.displayLarge), displayMedium: z(t.displayMedium), displaySmall: z(t.displaySmall),
+      headlineLarge: z(t.headlineLarge), headlineMedium: z(t.headlineMedium), headlineSmall: z(t.headlineSmall),
+      titleLarge: z(t.titleLarge), titleMedium: z(t.titleMedium), titleSmall: z(t.titleSmall),
+      bodyLarge: z(t.bodyLarge), bodyMedium: z(t.bodyMedium), bodySmall: z(t.bodySmall),
+      labelLarge: z(t.labelLarge), labelMedium: z(t.labelMedium), labelSmall: z(t.labelSmall),
+    );
+  }
+
   static ThemeData get light {
     final base = ThemeData(brightness: Brightness.light, useMaterial3: true);
     return base.copyWith(
@@ -68,9 +80,11 @@ class AppTheme {
         surface: AppColors.white,
         error: AppColors.danger,
       ),
-      textTheme: GoogleFonts.dmSansTextTheme(base.textTheme).apply(
+      textTheme: _tight(GoogleFonts.dmSansTextTheme(base.textTheme)).apply(
         bodyColor: AppColors.text,
         displayColor: AppColors.text,
+        // Comme le site : pas d’espacement ajouté entre les lettres (Material en met par défaut)
+        letterSpacingFactor: 0,
       ),
       dividerColor: AppColors.border,
       appBarTheme: const AppBarTheme(

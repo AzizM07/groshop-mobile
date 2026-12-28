@@ -30,3 +30,8 @@ Future<void> openExternal(BuildContext context, String pathOrUrl) async {
         .showSnackBar(const SnackBar(content: Text("Impossible d'ouvrir la page.")));
   }
 }
+
+/// Adresse publique d'une boutique (un nom en arabe ou avec « _ » reste sur groshop.tn).
+String shopLink(String slug) => RegExp(r'^[a-z0-9][a-z0-9-]*$').hasMatch(slug)
+    ? 'https://$slug.groshop.tn'
+    : 'https://groshop.tn/${Uri.encodeComponent(slug)}';

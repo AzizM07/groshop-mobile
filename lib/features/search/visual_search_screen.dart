@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/widgets/page_kit.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
@@ -22,18 +23,18 @@ class _VsError implements Exception {
 /// Clé : (chemin local, url distante) — un seul des deux est rempli.
 /// autoDispose → une erreur n'est pas gardée en cache ; « Réessayer » relance.
 final visualSearchProvider =
-    FutureProvider.autoDispose.family<List<Product>, (String, String)>((ref, key) async {
-  final (path, url) = key;
+    FutureProvider.autoDispose.family<List<Product>, (String, String, bool)>((ref, key) async {
+  final (path, url, medical) = key;
   final api = ref.read(productsApiProvider);
 
-  if (url.isNotEmpty) return api.visualSearchByUrl(url);
+  if (url.isNotEmpty) return api.visualSearchByUrl(url, medical: medical);
 
   final file = File(path);
   if (!file.existsSync()) throw const _VsError('Image introuvable. Choisis-en une autre.');
   final ext = path.split('.').last.toLowerCase();
   if (!_allowedExt.contains(ext)) throw const _VsError('Format non supporté (JPG, PNG, WEBP).');
   if (await file.length() > _maxBytes) throw const _VsError('Image trop lourde (10 Mo max).');
-  return api.visualSearch(path);
+  return api.visualSearch(path, medical: medical);
 });
 
 class VisualSearchScreen extends ConsumerWidget {
@@ -41,12 +42,14 @@ class VisualSearchScreen extends ConsumerWidget {
   final String imagePath;
   /// Ou URL publique d'image (ex. image d'un produit depuis Favoris / Historique).
   final String? imageUrl;
-  const VisualSearchScreen({super.key, this.imagePath = '', this.imageUrl});
+  /// Produits de GROSHOP Médical seulement.
+  final bool medical;
+  const VisualSearchScreen({super.key, this.imagePath = '', this.imageUrl, this.medical = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final url = imageUrl ?? '';
-    final key = (imagePath, url);
+    final key = (imagePath, url, medical);
     final hasInput = imagePath.isNotEmpty || url.isNotEmpty;
     final async = hasInput
         ? ref.watch(visualSearchProvider(key))
@@ -54,20 +57,14 @@ class VisualSearchScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F5),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        foregroundColor: const Color(0xFF0F1419),
-        title: Text('Recherche par image',
-            style: AppTheme.body(size: 16, weight: FontWeight.w700, color: const Color(0xFF0F1419))),
-      ),
+      appBar: const PageAppBar('Recherche par image', fallback: '/'),
       body: async.when(
         loading: () => const _Loading(),
         error: (e, _) => ListView(children: [
           _EmptyState(
             icon: '⚠️',
             title: 'Recherche impossible',
-            text: e is _VsError ? e.message : 'Vérifie ta connexion ou réessaie avec une autre image.',
+            text: e is _VsError ? e.message : 'Vérifiez votre connexion ou essayez une autre image.',
             action: e is _VsError ? null : ('Réessayer', () => ref.invalidate(visualSearchProvider(key))),
           ),
         ]),
@@ -115,7 +112,7 @@ class VisualSearchScreen extends ConsumerWidget {
     const empty = SizedBox(width: 56, height: 56, child: ColoredBox(color: Color(0xFFF0F0F0)));
     if (url.isNotEmpty) {
       return CachedNetworkImage(cacheManager: AppImageCache.instance, 
-        imageUrl: url, width: 56, height: 56, fit: BoxFit.cover,
+        imageUrl: url, memCacheWidth: 240, width: 56, height: 56, fit: BoxFit.cover,
         errorWidget: (_, __, ___) => empty,
       );
     }
@@ -133,7 +130,7 @@ class _Loading extends StatelessWidget {
         padding: const EdgeInsets.all(48),
         child: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircularProgressIndicator(color: Color(0xFFFF7F02)),
+            const CircularProgressIndicator(color: Color(0xFFFF7A2B)),
             const SizedBox(height: 16),
             Text("Analyse de l'image…", style: AppTheme.body(size: 14, color: const Color(0xFF6B7785))),
           ]),

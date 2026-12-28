@@ -2,12 +2,16 @@
 // Choix du plan d'abonnement fournisseur. Remplace l'ancien écran « Stub ».
 //  • plan gratuit : activé directement (POST /store/subscriptions/change/)
 //  • plan payant : paiement dans l'app (D17, virement, espèces) — comme la page Abonnement du site
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/dates.dart';
+import '../../widgets/page_kit.dart' show PageAppBar;
+import 'perf/perf_parts.dart';
 import '../../data/api/subscriptions_api.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/saved_list_kit.dart';
@@ -21,6 +25,7 @@ class SupplierPlanScreen extends ConsumerStatefulWidget {
 
 class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
   String? _busy;
+  bool _change = false; // formule active : la liste s'ouvre à la demande
 
   String _price(double v) {
     final t = v.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
@@ -67,23 +72,22 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
   Widget build(BuildContext context) {
     final plans = ref.watch(plansProvider);
     final mine = ref.watch(mySubscriptionProvider).valueOrNull;
+    final active = mine?.plan != null && mine!.status == 'active';
 
     return Scaffold(
-      backgroundColor: SavedColors.bg,
-      appBar: AppBar(
-        title: const Text('Choisir un plan'),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await ref.read(authProvider.notifier).logout();
-              if (context.mounted) context.go('/login');
-            },
-            child: const Text('Déconnexion'),
-          ),
-        ],
+      backgroundColor: Colors.white,
+      appBar: PageAppBar(
+        active ? 'Mon abonnement' : 'Choisir un plan',
+        // Sans formule, l'espace est fermé : la déconnexion reste possible d'ici.
+        trailing: active
+            ? null
+            : TextButton(
+                onPressed: () async {
+                  await ref.read(authProvider.notifier).logout();
+                  if (context.mounted) context.go('/login');
+                },
+                child: Text('Déconnexion', style: sText(14, w: FontWeight.w500, c: sOrange)),
+              ),
       ),
       body: plans.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -99,7 +103,7 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
           children: [
             Consumer(builder: (context, ref, _) {
               final pay = ref.watch(latestPaymentProvider).valueOrNull;
-              if (pay == null || (pay.status != 'pending' && pay.status != 'rejected')) {
+              if (pay == null || (!const {'declared', 'pending', 'rejected'}.contains(pay.status) || (active && pay.status == 'rejected'))) {
                 return const SizedBox.shrink();
               }
               final rejected = pay.status == 'rejected';
@@ -120,25 +124,27 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
                 ),
               );
             }),
-            if (mine?.plan != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text('Plan actuel : ${mine!.plan!.name}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              ),
-            for (final p in list)
+            if (active) ...[
+              _ActivePlan(mine),
+              const SizedBox(height: 14),
+              SButton(_change ? 'Masquer les formules' : 'Changer de formule',
+                  icon: _change ? GsIcons.chevronUp : GsIcons.refreshCw, onTap: () => setState(() => _change = !_change)),
+              const SizedBox(height: 14),
+            ],
+            if (!active || _change) for (final p in list)
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: mine?.plan?.id == p.id ? SavedColors.orange : SavedColors.line),
+                  border: Border.all(color: mine?.plan?.id == p.id ? sOrange : SavedColors.line),
                 ),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(p.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
                   Text(p.priceTnd > 0 ? '${_price(p.priceTnd)} / ${p.durationDays} jours' : 'Gratuit',
-                      style: const TextStyle(fontSize: 16, color: SavedColors.orange, fontWeight: FontWeight.w700)),
+                      style: const TextStyle(fontSize: 16, color: sOrange, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   Text('Commission : ${p.commissionPct.toStringAsFixed(p.commissionPct % 1 == 0 ? 0 : 1)} %',
                       style: const TextStyle(color: SavedColors.mute)),
@@ -148,7 +154,7 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
                   FilledButton(
                     onPressed: (_busy != null || mine?.plan?.id == p.id) ? null : () => _choose(p, mine),
                     style: FilledButton.styleFrom(
-                        backgroundColor: SavedColors.orange, minimumSize: const Size.fromHeight(46)),
+                        backgroundColor: sOrange, minimumSize: const Size.fromHeight(46)),
                     child: _busy == p.id
                         ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : Text(mine?.plan?.id == p.id
@@ -160,6 +166,87 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+String _cycle(int d) => switch (d) { 30 => 'mois', 90 => 'trimestre', 365 => 'an', _ => '$d jours' };
+
+class _ActivePlan extends StatelessWidget {
+  final SubSubscription sub;
+  const _ActivePlan(this.sub);
+  @override
+  Widget build(BuildContext context) {
+    final p = sub.plan!, end = DateTime.tryParse(sub.expiresAt ?? '')?.toLocal();
+    final left = end == null ? null : (end.difference(DateTime.now()).inHours / 24).ceil().clamp(0, 9999).toInt();
+    final soon = left != null && left <= 7, col = soon ? sOrange : const Color(0xFF22C55E);
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: sBox(r: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: const Color(0xFFECFDF3), borderRadius: BorderRadius.circular(20)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const CircleAvatar(radius: 3.5, backgroundColor: Color(0xFF22C55E)),
+                  const SizedBox(width: 6),
+                  Text('Active', style: sText(12.5, w: FontWeight.w500, c: const Color(0xFF16A34A))),
+                ]),
+              ),
+              const SizedBox(height: 10),
+              Text(p.name, style: sText(22, w: FontWeight.w500)),
+              Text.raw(p.priceTnd > 0 ? '${amount(p.priceTnd)} TND / ${tr(_cycle(p.durationDays))}' : tr('Gratuit'),
+                  style: sText(14, c: sMute)),
+            ]),
+          ),
+          if (left != null)
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text.raw('$left', style: sText(30, w: FontWeight.w500, c: soon ? sOrange : sInk, h: 1)),
+              const SizedBox(height: 4),
+              Text('jours restants', style: sText(13, c: sMute)),
+            ]),
+        ]),
+        if (left != null && p.durationDays > 0) ...[
+          const SizedBox(height: 20),
+          ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                  minHeight: 6, value: (left / p.durationDays).clamp(0, 1).toDouble(), color: col, backgroundColor: const Color(0xFFEEF0F2))),
+        ],
+        const SizedBox(height: 10),
+        end == null
+            ? Text("Pas de date d'expiration", style: sText(13.5, c: sMute))
+            : Text.raw('${tr('Expire le')} ${longDate(end).split(' ').skip(1).join(' ')} ${end.year}', style: sText(13.5, c: sMute)),
+        if (soon)
+          Container(
+            margin: const EdgeInsets.only(top: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: sOrangeSoft, borderRadius: BorderRadius.circular(12)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(GsIcons.clock, size: 16, color: sOrange),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Text("Votre formule expire bientôt. À l'expiration, vos produits ne seront plus visibles jusqu'au renouvellement.",
+                      style: sText(13.5, h: 1.45))),
+            ]),
+          ),
+        if (p.features.isNotEmpty) ...[
+          const Divider(height: 32, color: sLine),
+          Text('Inclus dans votre formule', style: sText(13, c: sMute)),
+          for (final f in p.features)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(GsIcons.check, size: 16, color: Color(0xFF22C55E)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(f, style: sText(14, h: 1.35))),
+              ]),
+            ),
+        ],
+      ]),
     );
   }
 }

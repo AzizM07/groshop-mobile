@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:groshop/core/i18n/text.dart';
@@ -112,7 +113,7 @@ class _ForceUpdateScreen extends StatelessWidget {
                       width: 84,
                       height: 84,
                       decoration: const BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
-                      child: const Icon(Icons.system_update_rounded, size: 42, color: AppColors.primary),
+                      child: const Icon(GsIcons.download, size: 42, color: AppColors.primary),
                     ),
                     const SizedBox(height: 22),
                     Text('Mise à jour requise',
@@ -173,7 +174,7 @@ class _SoftUpdateBanner extends StatelessWidget {
               children: [
                 const Padding(
                   padding: EdgeInsets.only(top: 2),
-                  child: Icon(Icons.system_update_rounded, size: 22, color: AppColors.primary),
+                  child: Icon(GsIcons.download, size: 22, color: AppColors.primary),
                 ),
                 const SizedBox(width: 10),
                 Expanded(

@@ -7,6 +7,7 @@
 // Dépendances : flutter pub add flutter_map latlong2 geolocator
 // (dio, flutter_riverpod, go_router sont déjà dans le projet)
 
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -21,6 +22,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' hide Path; // latlong2 a aussi une classe Path → conflit avec dart:ui
 
+import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../data/api/analytics_api.dart';
 import '../../core/tn_phone.dart';
@@ -30,7 +32,7 @@ import '../../state/cart_provider.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
 // ─── Style ───────────────────────────────────────────────────────
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF7A2B);
 const _orangeDeep = Color(0xFFFF5E00);
 const _orangeSoft = Color(0xFFFFF1E3);
 const _orangeTint = Color(0xFFFFF8F2);
@@ -46,7 +48,6 @@ const _defaultCoords = LatLng(36.800095, 10.173364); // Tunis
 
 // ─── Endpoints (mêmes que ../lib/api côté web) ──────────────────
 const _epAddresses = '/auth/addresses/'; // vues adresses montées dans users/urls.py → /api/auth/addresses/
-const _epShippingOptions = '/orders/shipping-options/'; // optionnel : fallback si 404
 const _epOrders = '/orders/create/'; // /orders/ = liste (GET seulement) → 405 en POST
 
 /// Nombre d'articles visibles dans le checkout avant « Voir les autres ».
@@ -68,9 +69,6 @@ const _gouvernorats = [
 
 String _countryName(String? code) =>
     _countries.firstWhere((c) => c.$1 == code, orElse: () => ('', '', code ?? 'Tunisie')).$3;
-
-String _fmtPrice(double p) =>
-    p <= 0 ? 'Gratuit' : '${p % 1 == 0 ? p.toStringAsFixed(0) : p.toStringAsFixed(2)} TND';
 
 /// 12345.5 → « 12 345,50 » (même format que le panier).
 String _fmtMoney(num n) {
@@ -186,27 +184,6 @@ class Address {
   LatLng? get coords => (lat != null && lng != null) ? LatLng(lat!, lng!) : null;
 }
 
-class ShippingOption {
-  final String id;
-  final String title, sub;
-  final double price;
-  final bool express;
-  const ShippingOption({required this.id, required this.title, required this.sub, required this.price, this.express = false});
-
-  factory ShippingOption.fromJson(Map<String, dynamic> j) => ShippingOption(
-        id: j['id'].toString(),
-        title: j['title']?.toString() ?? 'Livraison',
-        sub: j['sub']?.toString() ?? '',
-        price: double.tryParse('${j['price'] ?? 0}') ?? 0,
-        express: '${j['title']}'.toLowerCase().contains('express'),
-      );
-}
-
-const _fallbackShipping = [
-  ShippingOption(id: '0', title: 'Livraison standard', sub: 'Reçu en 3–5 jours', price: 0),
-  ShippingOption(id: '1', title: 'Livraison express', sub: 'Reçu en 24–48 h', price: 12, express: true),
-];
-
 // ═════════════════════════════════════════════════════════════════
 // ÉCRAN
 // ═════════════════════════════════════════════════════════════════
@@ -225,11 +202,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   String? _selectedId;
   LatLng? _selectedCoords;
 
-  List<ShippingOption> _shippingOptions = _fallbackShipping;
-  bool _shippingLoading = false;
-  String? _shippingId = _fallbackShipping.first.id;
-
   final _notes = TextEditingController();
+  final _fixPhone = TextEditingController(); // correction du numéro d'une adresse enregistrée
   String? _error;
   bool _submitting = false;
   bool _showAllItems = false;
@@ -243,8 +217,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     return null;
   }
 
-  ShippingOption? get _shipping => _shippingOptions.where((o) => o.id == _shippingId).firstOrNull;
-
   @override
   void initState() {
     super.initState();
@@ -254,6 +226,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   @override
   void dispose() {
     _notes.dispose();
+    _fixPhone.dispose();
     super.dispose();
   }
 
@@ -281,32 +254,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   void _onAddressChanged() {
     final a = _selected;
     if (a == null) return;
-    _loadShipping(a);
     _resolveCoords(a);
-  }
-
-  Future<void> _loadShipping(Address a) async {
-    setState(() => _shippingLoading = true);
-    try {
-      final r = _ensureOk(await _api.get(_epShippingOptions, queryParameters: {'address_id': a.id}));
-      final d = r.data;
-      final raw = d is List ? d : ((d is Map ? d['results'] : null) as List? ?? const []);
-      final opts = raw.map((e) => ShippingOption.fromJson(Map<String, dynamic>.from(e as Map))).toList();
-      if (opts.isEmpty) throw Exception('empty');
-      if (!mounted) return;
-      setState(() {
-        _shippingOptions = opts;
-        if (!opts.any((o) => o.id == _shippingId)) _shippingId = opts.first.id;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _shippingOptions = _fallbackShipping;
-        if (!_fallbackShipping.any((o) => o.id == _shippingId)) _shippingId = _fallbackShipping.first.id;
-      });
-    } finally {
-      if (mounted) setState(() => _shippingLoading = false);
-    }
   }
 
   /// Coordonnées de l'adresse sélectionnée : stockées, sinon géocodage Nominatim.
@@ -382,8 +330,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       return _openAddressSheet();
     }
     // Téléphone obligatoire et valide (pas encore de SMS de vérification)
-    if (!isValidTnPhone(a.phone)) {
-      return _showError('Le numéro de cette adresse est invalide. Ajoutez une adresse avec un numéro tunisien valide.');
+    final badPhone = !isValidTnPhone(a.phone);
+    if (badPhone && !isValidTnPhone(_fixPhone.text)) {
+      return _showError('Le numéro de cette adresse est invalide. Corrigez-le pour valider la commande.');
     }
 
     setState(() { _error = null; _submitting = true; });
@@ -392,6 +341,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     const paymentMethod = 'cod';
     final payload = {
       'address_id': a.id,
+      if (badPhone) 'phone': _fixPhone.text.trim(),
       'session_id': AnalyticsApi.sessionId, // suivi : relie la commande à la visite
       'payment_method': paymentMethod,
       'notes': _notes.text.trim(),
@@ -406,11 +356,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       HapticFeedback.mediumImpact();
       final created = r.data;
       ref.invalidate(cartProvider); // recharge le panier : les articles commandés disparaissent
-      if (paymentMethod == 'cod') {
-        context.go('/commande/confirmation', extra: created);
-      } else {
-        context.push('/checkout/paiement', extra: (created as Map)['id']);
-      }
+      context.go('/commande/confirmation', extra: created);
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
         setState(() => _error = 'Votre session a expiré. Reconnectez-vous.');
@@ -436,9 +382,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     for (final it in items) {
       subtotal += it.lineTotal;
     }
-    final grandTotal = subtotal + (_shipping?.price ?? 0);
+    final ship = CartShipping.of(items); // même calcul que le panier, le site et le serveur
+    final grandTotal = subtotal + (ship.known ? ship.total : 0);
     final addr = _selected;
-    final addrOk = addr != null && isValidTnPhone(addr.phone);
+    final addrOk = addr != null && (isValidTnPhone(addr.phone) || isValidTnPhone(_fixPhone.text));
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
@@ -450,14 +397,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           elevation: 0,
           centerTitle: true,
           leading: IconButton(
-            icon: const Icon(Icons.chevron_left_rounded, size: 30, color: _ink),
+            icon: const Icon(GsIcons.chevronLeft, size: 30, color: _ink),
             onPressed: () => context.pop(),
           ),
           title: Text('Finaliser', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
           actions: const [
             Padding(
               padding: EdgeInsetsDirectional.only(end: 14),
-              child: Icon(Icons.lock_outline_rounded, size: 19, color: _mute),
+              child: Icon(GsIcons.lock, size: 19, color: _mute),
             ),
           ],
         ),
@@ -468,29 +415,29 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             _NumCard(
               step: 1,
               title: 'Adresse de livraison',
-              icon: Icons.location_on_outlined,
+              icon: GsIcons.mapPin,
               done: addrOk,
               child: _addressContent(),
             ),
             if (addr != null && !isValidTnPhone(addr.phone)) ...[
               const SizedBox(height: 12),
-              _phoneWarning(addr),
+              _phoneWarning(),
             ],
             const SizedBox(height: 12),
             // ── 2 · Options de livraison ──
             _NumCard(
               step: 2,
               title: 'Options de livraison',
-              icon: Icons.local_shipping_outlined,
+              icon: GsIcons.truck,
               done: true,
-              child: _shippingContent(),
+              child: _shippingContent(items, ship),
             ),
             const SizedBox(height: 12),
             // ── 3 · Note ──
             _NumCard(
               step: 3,
               title: 'Note (optionnel)',
-              icon: Icons.sticky_note_2_outlined,
+              icon: GsIcons.stickyNote,
               done: false,
               child: _Input(
                 controller: _notes,
@@ -501,13 +448,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             const SizedBox(height: 12),
             // ── Récapitulatif ──
             _SectionCard(
-              icon: Icons.receipt_long_outlined,
+              icon: GsIcons.receipt,
               title: 'Récapitulatif',
               trailing: items.isEmpty
                   ? null
                   : Text('${items.length} ${items.length > 1 ? 'articles' : 'article'}',
                       style: AppTheme.body(size: 12, color: _mute)),
-              child: _summaryContent(items),
+              child: _summaryContent(items, ship),
             ),
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
@@ -532,30 +479,40 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
   }
 
-  /// Avertissement (sans case à cocher) : numéro de l'adresse invalide.
-  Widget _phoneWarning(Address a) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFECACA)),
-      ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Icon(Icons.error_outline_rounded, size: 18, color: Color(0xFFB91C1C)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            'Le numéro de cette adresse est invalide. Ajoutez une adresse avec un numéro tunisien valide (8 chiffres).',
-            style: AppTheme.body(size: 12.5, color: const Color(0xFFB91C1C)),
-          ),
+  /// Numéro de l'adresse invalide : le client le corrige ici, sans refaire l'adresse.
+  Widget _phoneWarning() => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF2F2),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFECACA)),
         ),
-      ]),
-    );
-  }
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Corrigez le numéro de téléphone', style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _ink)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _fixPhone,
+            keyboardType: TextInputType.phone,
+            onChanged: (_) => setState(() {}),
+            style: AppTheme.body(size: 14.5, color: _ink),
+            decoration: InputDecoration(
+              hintText: '22 123 456',
+              filled: true,
+              fillColor: Colors.white,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFD8DCE3))),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _orange, width: 1.5)),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text('Le numéro de cette adresse est invalide (8 chiffres attendus).',
+              style: AppTheme.body(size: 12, color: const Color(0xFFB91C1C))),
+        ]),
+      );
 
   // ── Récapitulatif : articles + totaux (livraison incluse) ──
-  Widget _summaryContent(List<CartItem> items) {
+  Widget _summaryContent(List<CartItem> items, CartShipping ship) {
     if (items.isEmpty) {
       return Text('Les articles sélectionnés ne sont plus dans votre panier.',
           style: AppTheme.body(size: 13, color: _mute));
@@ -568,7 +525,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       savings += it.lineSavings;
       units += it.quantity;
     }
-    final double? sp = _shippingLoading ? null : _shipping?.price;
+    final double? sp = ship.known ? ship.total : null;
     final shipValue = sp == null ? 'Calculée à la commande' : (sp <= 0 ? 'Offerte' : '${_fmtMoney(sp)} TND');
     final shipColor = (sp != null && sp <= 0) ? _green : _ink;
     final total = subtotal + (sp ?? 0);
@@ -611,14 +568,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 style: AppTheme.body(size: 16, weight: FontWeight.w800, color: _ink)),
           ),
           const SizedBox(width: 10),
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerEnd,
-              child: Text('${_fmtMoney(total)} TND', maxLines: 1,
-                  style: AppTheme.body(size: 19, weight: FontWeight.w800, color: _ink)),
-            ),
-          ),
+          Text('${_fmtMoney(total)} TND', maxLines: 1,
+              style: AppTheme.body(size: 19, weight: FontWeight.w800, color: _ink)),
         ]),
         const SizedBox(height: 4),
         Text('Paiement à la livraison', style: AppTheme.body(size: 12, color: _faint)),
@@ -672,7 +623,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   child: _MapPreview(coords: _selectedCoords!),
                 ),
         ),
-        _DashedButton(label: 'Ajouter une adresse', icon: Icons.add_rounded, onTap: _openAddressSheet),
+        _DashedButton(label: 'Ajouter une adresse', icon: GsIcons.plus, onTap: _openAddressSheet),
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: TextButton(
@@ -686,25 +637,36 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
   }
 
-  // ── Étape 2 · Mode de livraison ──
-  Widget _shippingContent() {
-    if (_shippingLoading) {
-      return Column(children: const [_Skeleton(height: 66), SizedBox(height: 10), _Skeleton(height: 66)]);
-    }
-    return Column(
-      children: [
-        for (var i = 0; i < _shippingOptions.length; i++) ...[
-          if (i > 0) const SizedBox(height: 10),
-          _ShippingTile(
-            option: _shippingOptions[i],
-            selected: _shippingOptions[i].id == _shippingId,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _shippingId = _shippingOptions[i].id);
-            },
-          ),
-        ],
-      ],
+  // ── Livraison : calculée par le serveur pour chaque article ──
+  Widget _shippingContent(List<CartItem> items, CartShipping ship) {
+    final days = items.fold<int>(0, (m, i) => (i.deliveryDays ?? 0) > m ? i.deliveryDays! : m);
+    final shops = ship.shops.length;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: _orangeTint, borderRadius: BorderRadius.circular(14), border: Border.all(color: _orange, width: 1.5)),
+      child: Row(children: [
+        Container(
+          width: 40, height: 40,
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+          child: const Icon(GsIcons.truck, size: 20, color: _orange),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(shops > 1 ? 'Livraison standard · $shops fournisseurs' : 'Livraison standard',
+                style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
+            const SizedBox(height: 2),
+            Text(days > 0 ? "Reçue d'ici le ${longDate(DateTime.now().add(Duration(days: days)))}" : 'Délai confirmé par le fournisseur',
+                style: AppTheme.body(size: 12, color: _mute)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Text(!ship.known ? 'Calculée à la commande' : ship.total <= 0 ? 'Gratuit' : '${_fmtMoney(ship.total)} TND',
+            style: AppTheme.body(size: 13.5, weight: FontWeight.w800, color: !ship.known ? _mute : ship.total <= 0 ? _green : _ink)),
+        const SizedBox(width: 10),
+        const _Radio(on: true),
+      ]),
     );
   }
 }
@@ -742,7 +704,7 @@ class _NumCard extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(shape: BoxShape.circle, color: done ? _green : _ink),
               child: done
-                  ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                  ? const Icon(GsIcons.check, size: 16, color: Colors.white)
                   : Text('$step', style: AppTheme.body(size: 13, weight: FontWeight.w800, color: Colors.white)),
             ),
             const SizedBox(width: 10),
@@ -827,18 +789,18 @@ class _RecapItem extends StatelessWidget {
                   )
                 : const ColoredBox(
                     color: Color(0xFFF3F4F6),
-                    child: Icon(Icons.inventory_2_outlined, size: 22, color: _faint),
+                    child: Icon(GsIcons.package, size: 22, color: _faint),
                   ),
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(it.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+            Text.raw(it.name, maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: _ink).copyWith(height: 1.3)),
             if (it.variantName != null && it.variantName!.isNotEmpty) ...[
               const SizedBox(height: 2),
-              Text(it.variantName!, maxLines: 1, overflow: TextOverflow.ellipsis,
+              Text.raw(it.variantName!, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: AppTheme.body(size: 12, color: _faint)),
             ],
             const SizedBox(height: 4),
@@ -957,7 +919,7 @@ class _EmptyAddress extends StatelessWidget {
           width: 52,
           height: 52,
           decoration: const BoxDecoration(color: _orangeSoft, shape: BoxShape.circle),
-          child: const Icon(Icons.add_location_alt_outlined, color: _orange, size: 26),
+          child: const Icon(GsIcons.mapPinPlus, color: _orange, size: 26),
         ),
         const SizedBox(height: 10),
         Text('Où livrer votre commande ?', style: AppTheme.body(size: 14, weight: FontWeight.w800, color: _ink)),
@@ -974,7 +936,7 @@ class _EmptyAddress extends StatelessWidget {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               padding: const EdgeInsets.symmetric(horizontal: 18),
             ),
-            icon: const Icon(Icons.add_rounded, size: 18),
+            icon: const Icon(GsIcons.plus, size: 18),
             label: Text('Ajouter une adresse', style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: Colors.white)),
           ),
         ),
@@ -988,7 +950,7 @@ class _Pin extends StatelessWidget {
   const _Pin({this.size = 40});
   @override
   Widget build(BuildContext context) {
-    return Icon(Icons.location_on_rounded, size: size, color: _orange, shadows: const [
+    return Icon(GsIcons.mapPin, size: size, color: _orange, shadows: const [
       Shadow(color: Color(0x55000000), blurRadius: 8, offset: Offset(0, 3)),
     ]);
   }
@@ -1032,59 +994,6 @@ class _MapPreview extends StatelessWidget {
               ),
             ),
           ),
-        ]),
-      ),
-    );
-  }
-}
-
-class _ShippingTile extends StatelessWidget {
-  final ShippingOption option;
-  final bool selected;
-  final VoidCallback onTap;
-  const _ShippingTile({required this.option, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final free = option.price <= 0;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected ? _orangeTint : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: selected ? _orange : _line, width: selected ? 1.6 : 1),
-        ),
-        child: Row(children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: selected ? _orange : _orangeSoft,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(option.express ? Icons.bolt_rounded : Icons.local_shipping_outlined,
-                size: 22, color: selected ? Colors.white : _orange),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(option.title, style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
-              if (option.sub.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(option.sub, style: AppTheme.body(size: 12, color: _mute)),
-              ],
-            ]),
-          ),
-          const SizedBox(width: 8),
-          Text(_fmtPrice(option.price),
-              style: AppTheme.body(size: 13.5, weight: FontWeight.w800, color: free ? _green : _ink)),
-          const SizedBox(width: 10),
-          _Radio(on: selected),
         ]),
       ),
     );
@@ -1185,7 +1094,7 @@ class _ErrorBanner extends StatelessWidget {
         border: Border.all(color: const Color(0xFFFECACA)),
       ),
       child: Row(children: [
-        const Icon(Icons.error_outline_rounded, size: 18, color: _red),
+        const Icon(GsIcons.circleAlert, size: 18, color: _red),
         const SizedBox(width: 8),
         Expanded(child: Text(message, style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: _red))),
       ]),
@@ -1213,7 +1122,7 @@ class _BottomBar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.verified_user_outlined, size: 14, color: _green),
+              const Icon(GsIcons.shieldCheck, size: 14, color: _green),
               const SizedBox(width: 5),
               Flexible(
                 child: Text(info!, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -1240,11 +1149,14 @@ class _BottomBar extends StatelessWidget {
                       child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
                   : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Flexible(
-                        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: AppTheme.body(size: 15.5, weight: FontWeight.w800, color: Colors.white)),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(label, maxLines: 1,
+                              style: AppTheme.body(size: 15.5, weight: FontWeight.w700, color: Colors.white)),
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      const Icon(Icons.check_rounded, size: 21, color: Colors.white),
+                      const Icon(GsIcons.check, size: 21, color: Colors.white),
                     ]),
             ),
           ),
@@ -1320,7 +1232,7 @@ class _Dropdown extends StatelessWidget {
       DropdownButtonFormField<String>(
         value: safe,
         isExpanded: true,
-        icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _mute),
+        icon: const Icon(GsIcons.chevronDown, color: _mute),
         borderRadius: BorderRadius.circular(12),
         dropdownColor: Colors.white,
         menuMaxHeight: 320,
@@ -1506,7 +1418,7 @@ class _AddressSheetState extends State<_AddressSheet> {
               ),
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded, color: _mute),
+                icon: const Icon(GsIcons.x, color: _mute),
               ),
             ]),
           ),
@@ -1556,7 +1468,7 @@ class _AddressSheetState extends State<_AddressSheet> {
                                     ? const SizedBox(
                                         width: 14, height: 14,
                                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                    : const Icon(Icons.my_location_rounded, size: 15, color: Colors.white),
+                                    : const Icon(GsIcons.locateFixed, size: 15, color: Colors.white),
                                 const SizedBox(width: 6),
                                 Text(_locating ? 'Localisation…' : 'Ma position',
                                     style: AppTheme.body(size: 12, weight: FontWeight.w700, color: Colors.white)),

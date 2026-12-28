@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -9,7 +10,7 @@ import '../../../data/api/questions_api.dart';
 import '../../../state/auth_provider.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF7A2B);
 const _ink = Color(0xFF0F1419);
 const _sub = Color(0xFF3D4853);
 const _mute = Color(0xFF6B7785);
@@ -29,7 +30,8 @@ String _fmtDate(String iso) {
 
 class QuestionsSection extends ConsumerStatefulWidget {
   final String productId;
-  const QuestionsSection({super.key, required this.productId});
+  final ValueChanged<int>? onCount; // nombre total de questions
+  const QuestionsSection({super.key, required this.productId, this.onCount});
 
   @override
   ConsumerState<QuestionsSection> createState() => _QuestionsSectionState();
@@ -91,6 +93,7 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
         _offset = off + _pageSize;
         _loading = false;
       });
+      if (_debouncedQuery.isEmpty) widget.onCount?.call(page.total);
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -292,9 +295,8 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
   }
 
   Widget _controls(bool loggedIn) {
-    return Container(
-      decoration: BoxDecoration(border: Border.all(color: _line), borderRadius: BorderRadius.circular(12)),
-      padding: const EdgeInsets.all(14),
+    return SizedBox(
+      width: double.infinity,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -304,8 +306,8 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(color: const Color(0xFFEEF2FF), borderRadius: BorderRadius.circular(10)),
-              child: Text('$_answered question${_answered > 1 ? 's' : ''} répondue${_answered > 1 ? 's' : ''}',
-                  style: AppTheme.body(size: 14, weight: FontWeight.w700, color: const Color(0xFF1B1B4B))),
+              child: Text('$_answered question${_answered > 1 ? 's ont' : ' a'} trouvé réponse',
+                  style: AppTheme.body(size: 14, weight: FontWeight.w500, color: _ink)),
             ),
 
           // Recherche
@@ -316,7 +318,7 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(children: [
-              const Icon(Icons.search, size: 18, color: _mute),
+              const Icon(GsIcons.search, size: 18, color: _mute),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
@@ -326,7 +328,7 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
                     isDense: true,
                     border: InputBorder.none,
                     contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                    hintText: tr('Rechercher dans les questions…'),
+                    hintText: tr('Rechercher une question déjà posée'),
                     hintStyle: AppTheme.body(size: 13.5, color: _faint),
                   ),
                 ),
@@ -337,15 +339,29 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
 
           // Tri
           Row(children: [
-            Text('Trier par', style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _ink)),
+            Text('Trier les questions :', style: AppTheme.body(size: 13.5, color: _mute)),
             const SizedBox(width: 10),
-            DropdownButton<String>(
+            Expanded(
+              child: Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF7F8FA),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: _line),
+              ),
+              child: DropdownButton<String>(
               value: _sort,
+              isExpanded: true,
               underline: const SizedBox.shrink(),
+              icon: const Icon(GsIcons.chevronDown, size: 18, color: _ink),
+              dropdownColor: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              style: AppTheme.body(size: 14, color: _ink),
               items: const [
-                DropdownMenuItem(value: 'useful', child: Text('Les plus utiles')),
-                DropdownMenuItem(value: 'recent', child: Text('Les plus récentes')),
-                DropdownMenuItem(value: 'oldest', child: Text('Les plus anciennes')),
+                DropdownMenuItem(value: 'useful', child: Text('Du plus au moins utile', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'recent', child: Text('Les plus récentes', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'oldest', child: Text('Les plus anciennes', maxLines: 1, overflow: TextOverflow.ellipsis)),
               ],
               onChanged: (v) {
                 if (v == null || v == _sort) return;
@@ -353,8 +369,10 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
                 _load(reset: true);
               },
             ),
+            ),
+            ),
           ]),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
 
           // Poser une question
           if (!_askOpen)
@@ -366,18 +384,19 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
                   setState(() => _askOpen = true);
                 },
                 style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: loggedIn ? _orange : _line, width: 1.5),
-                  foregroundColor: loggedIn ? _orange : _mute,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  side: const BorderSide(color: Color(0xFFC9CED6)),
+                  foregroundColor: loggedIn ? _ink : _mute,
+                  padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                 ),
                 child: Text(loggedIn ? 'Poser une question' : 'Connectez-vous pour poser une question',
+                    textAlign: TextAlign.center,
                     style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
             )
           else
             _InlineForm(
-              hint: 'Écris ta question…',
+              hint: 'Écrivez votre question…',
               submitLabel: 'Publier',
               minLen: 5,
               onCancel: () => setState(() => _askOpen = false),
@@ -446,7 +465,7 @@ class _QuestionCardState extends State<_QuestionCard> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(color: const Color(0xFFF0FDF4), borderRadius: BorderRadius.circular(8)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.thumb_up_alt_outlined, size: 13, color: _green),
+                const Icon(GsIcons.thumbsUp, size: 13, color: _green),
                 const SizedBox(width: 6),
                 Text('Question la plus utile',
                     style: AppTheme.body(size: 12, weight: FontWeight.w800, color: _green)),
@@ -482,24 +501,24 @@ class _QuestionCardState extends State<_QuestionCard> {
 
           // Répondre
           Align(
-            alignment: AlignmentDirectional.centerEnd,
+            alignment: AlignmentDirectional.centerStart,
             child: _replyOpen
                 ? null
                 : Padding(
-                    padding: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsetsDirectional.only(top: 10, start: 18),
                     child: OutlinedButton(
                       onPressed: () {
                         if (!widget.loggedIn) { widget.onGoLogin(); return; }
                         setState(() => _replyOpen = true);
                       },
                       style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: widget.loggedIn ? _orange : _line, width: 1.5),
+                        side: BorderSide(color: widget.loggedIn ? _orange : _line),
                         foregroundColor: widget.loggedIn ? _orange : _mute,
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                       ),
                       child: Text(widget.loggedIn ? 'Répondre' : 'Connectez-vous pour répondre',
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                          style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
                     ),
                   ),
           ),
@@ -507,7 +526,7 @@ class _QuestionCardState extends State<_QuestionCard> {
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 8, start: 24),
               child: _InlineForm(
-                hint: 'Écris ta réponse…',
+                hint: 'Écrivez votre réponse…',
                 submitLabel: 'Répondre',
                 minLen: 2,
                 onCancel: () => setState(() => _replyOpen = false),
@@ -525,14 +544,14 @@ class _QuestionCardState extends State<_QuestionCard> {
 
   Widget _answerBlock(QAnswer a) {
     return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 14, start: 24),
+      padding: const EdgeInsetsDirectional.only(top: 12, start: 18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _bubble(a.body, _aBubble, alignRight: true),
           const SizedBox(height: 6),
           Row(children: [
-            _avatar(a.authorName, 28),
+            _avatar(a.authorName, 24),
             const SizedBox(width: 8),
             Expanded(
               child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
@@ -559,7 +578,7 @@ class _QuestionCardState extends State<_QuestionCard> {
             ),
             if (a.isMine)
               IconButton(
-                icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
+                icon: const Icon(GsIcons.trash2, size: 18, color: Color(0xFFDC2626)),
                 onPressed: () => widget.onDeleteAnswer(a),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
@@ -581,10 +600,10 @@ class _QuestionCardState extends State<_QuestionCard> {
     required VoidCallback onDelete,
   }) {
     return Row(children: [
-      _avatar(name, 34),
-      const SizedBox(width: 10),
+      _avatar(name, 26),
+      const SizedBox(width: 8),
       Expanded(
-        child: Text('Demandée par $name · ${_fmtDate(date)}',
+        child: Text('Question posée par $name le ${_fmtDate(date)}',
             maxLines: 2, overflow: TextOverflow.ellipsis,
             style: AppTheme.body(size: 12.5, color: _mute)),
       ),
@@ -592,7 +611,7 @@ class _QuestionCardState extends State<_QuestionCard> {
       _likeBtn(liked: liked, likes: likes, onTap: onLike),
       if (isMine)
         IconButton(
-          icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
+          icon: const Icon(GsIcons.trash2, size: 18, color: Color(0xFFDC2626)),
           onPressed: onDelete,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
@@ -602,9 +621,9 @@ class _QuestionCardState extends State<_QuestionCard> {
 
   Widget _bubble(String text, Color bg, {required bool alignRight}) {
     return Container(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
       child: Text.raw(text, style: AppTheme.body(size: 14, color: _ink).copyWith(height: 1.45)),
     );
   }
@@ -613,10 +632,10 @@ class _QuestionCardState extends State<_QuestionCard> {
     final letter = name.isNotEmpty ? name[0].toUpperCase() : '?';
     return Container(
       width: size, height: size,
-      decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFF1F3F7)),
+      decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFEAF4FF)),
       alignment: Alignment.center,
       child: Text(letter,
-          style: AppTheme.body(size: size * 0.4, weight: FontWeight.w800, color: const Color(0xFF1B1B4B))),
+          style: AppTheme.body(size: size * 0.4, weight: FontWeight.w800, color: const Color(0xFF1E7BD8))),
     );
   }
 
@@ -626,7 +645,7 @@ class _QuestionCardState extends State<_QuestionCard> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(liked ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined,
+          Icon(liked ? Icons.thumb_up_alt : GsIcons.thumbsUp,
               size: 15, color: liked ? _orange : _sub),
           const SizedBox(width: 4),
           Text('$likes', style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: liked ? _orange : _sub)),
@@ -640,7 +659,7 @@ class _QuestionCardState extends State<_QuestionCard> {
       onTap: onTap,
       child: const Padding(
         padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Icon(Icons.flag_outlined, size: 15, color: Color(0xFF1B1B4B)),
+        child: Icon(GsIcons.flag, size: 15, color: Color(0xFF98A2B3)),
       ),
     );
   }

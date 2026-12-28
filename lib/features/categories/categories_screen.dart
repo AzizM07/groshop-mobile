@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -12,26 +13,17 @@ import '../../data/models/category.dart';
 import '../../data/models/product.dart';
 import '../../widgets/page_tracker.dart';
 import '../../widgets/product_card.dart';
-import '../../widgets/native_ad_tile.dart'; // ⚠️ adapte le chemin si NativeAdTile est ailleurs
-import '../home/widgets/home_header.dart' show HomeSearchBar;
+import '../home/widgets/home_spaces.dart';
+import '../search/pick_search_image.dart';
 import '../../widgets/neutral_refresh.dart';
 
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF7A2B);
 const _ink = Color(0xFF0F1419);
 
 /// Grille des sous-catégories : 3 colonnes × 4 lignes au maximum avant « Découvrir plus ».
 const _cols = 3;
 const _maxRows = 4;
 const _maxCells = _cols * _maxRows; // 12
-
-/// Native ad dans « Trouvez de l'inspiration » : insérée après N produits,
-/// comme une carte parmi les autres (même colonne, même largeur).
-const _adAfter = 10;
-
-/// Largeur minimale d'une colonne pour y mettre la pub : AdMob exige une image
-/// d'au moins 120 × 120 dp. Téléphone large (≈ 411 dp) → colonne ≈ 135 dp : OK.
-/// Petit téléphone (≈ 360 dp) → colonne ≈ 110 dp : la pub passe en pleine largeur.
-const _adMinWidth = 120.0;
 
 class CategoriesScreen extends ConsumerStatefulWidget {
   const CategoriesScreen({super.key});
@@ -120,6 +112,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                             child: Text(rightTitle, style: AppTheme.body(size: 16, weight: FontWeight.w600, color: _ink)),
                           ),
 
+                        if (_activeId == null) const SpacesGrid(),
+
                         // Grille sous-catégories
                         if (rightSubs.isEmpty)
                           Text('Aucune sous-catégorie', style: AppTheme.body(size: 13, color: const Color(0xFF9AA3AE)))
@@ -169,8 +163,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                                 Container(height: 1, color: const Color(0xFFF0F0F0), margin: const EdgeInsets.fromLTRB(0, 20, 0, 16)),
                                 Text(sectionTitle, style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
                                 const SizedBox(height: 12),
-                                // Native ad uniquement dans « Trouvez de l'inspiration ».
-                                _productsMasonry(items, withAd: isInspiration),
+                                _masonry([for (final p in items) _card(p)]),
                               ],
                             );
                           },
@@ -188,56 +181,14 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     ));
   }
 
-  // ── Produits en 2 colonnes (masonry) + native ad ──
-  Widget _productsMasonry(List<Product> items, {bool withAd = false}) {
-    final cards = <Widget>[for (final p in items) _card(p)];
-    if (!withAd || items.length < _adAfter) return _masonry(cards);
-
-    return LayoutBuilder(builder: (context, c) {
-      const colGap = 10.0;
-      final colW = (c.maxWidth - colGap) / 2;
-
-      // Cas normal : la pub est une carte dans la colonne (4e tuile → colonne
-      // de droite, sous le produit 2), à la largeur des produits.
-      if (colW >= _adMinWidth) {
-        final tiles = [...cards]..insert(_adAfter, _adTile());
-        return _masonry(tiles);
-      }
-
-      // Petit écran : colonne trop étroite pour AdMob → pleine largeur,
-      // après des rangées complètes (pas de trou au-dessus).
-      final at = _adAfter.isOdd ? _adAfter + 1 : _adAfter;
-      if (items.length <= at) return _masonry(cards);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _masonry(cards.take(at).toList()),
-          _adTile(),
-          _masonry(cards.skip(at).toList()),
-        ],
-      );
-    });
-  }
-
-  Widget _card(Product p) => ProductCard(product: p, showTrendingBadge: false, promoTab: true);
-
-  /// Pub : hauteur calculée par la tuile (image carrée + texte), marge du bas
-  /// comprise ; se referme entièrement si aucune pub n'est dispo.
-  Widget _adTile() => const NativeAdTile(
-        key: ValueKey('categories-native-ad'),
-        autoHeight: true,
-        margin: EdgeInsets.only(bottom: 14),
-      );
+  Widget _card(Product p) => ProductCard(product: p, promoTab: true, orderButton: true);
 
   /// 2 colonnes en alternance, chaque tuile à sa hauteur naturelle.
   Widget _masonry(List<Widget> tiles) {
     final left = <Widget>[];
     final right = <Widget>[];
     for (var i = 0; i < tiles.length; i++) {
-      final t = tiles[i];
-      // La pub porte déjà sa marge (disparaît avec elle si pas de pub).
-      final cell = t is NativeAdTile ? t : Padding(padding: const EdgeInsets.only(bottom: 14), child: t);
-      (i.isEven ? left : right).add(cell);
+      (i.isEven ? left : right).add(Padding(padding: const EdgeInsets.only(bottom: 14), child: tiles[i]));
     }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,7 +232,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               child: Container(
                 color: const Color(0xFFF4F5F7),
                 child: (sub.imageUrl != null && sub.imageUrl!.isNotEmpty)
-                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: sub.imageUrl!, fit: BoxFit.cover,
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: sub.imageUrl!, memCacheWidth: 300, fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => _subFallback(sub))
                     : _subFallback(sub),
               ),
@@ -318,7 +269,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               ),
               child: Center(
                 child: Icon(
-                  open ? Icons.keyboard_arrow_up_rounded : Icons.add_rounded,
+                  open ? GsIcons.chevronUp : GsIcons.plus,
                   size: 38,
                   color: Colors.white,
                 ),
@@ -347,7 +298,50 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-      child: const HomeSearchBar(dark: false),
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.all(1.5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFF9A3C), Color(0xFFFF6B5E), Color(0xFFFF5E7E), Color(0xFFD946EF)],
+            stops: [0.0, 0.38, 0.62, 1.0],
+          ),
+        ),
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(21),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => context.push('/recherche'),
+            child: Row(children: [
+              InkResponse(
+                radius: 22,
+                onTap: () => pickSearchImage(context),
+                child: const Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(14, 9, 10, 9),
+                  child: Icon(GsIcons.camera, size: 22, color: _ink),
+                ),
+              ),
+              Container(width: 1, height: 20, color: const Color(0xFFD1D5DB)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('Rechercher un produit…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.body(size: 14, weight: FontWeight.w500, color: const Color(0xFF111111))),
+              ),
+              Container(
+                width: 36,
+                height: 36,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: const BoxDecoration(color: Color(0xFF111111), shape: BoxShape.circle),
+                child: const Icon(GsIcons.search, size: 18, color: Colors.white),
+              ),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 

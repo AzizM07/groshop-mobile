@@ -1,28 +1,21 @@
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
-import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:groshop/core/gs_icons.dart';
+import 'package:groshop/core/i18n/i18n.dart';
+import 'package:groshop/core/i18n/text.dart';
 import '../../core/theme.dart';
+import '../../data/api/messaging_api.dart';
 import '../../data/api/safety_api.dart';
 import '../../data/models/messaging_models.dart';
 import '../../state/auth_provider.dart';
 import '../../state/conversation_provider.dart';
 import '../safety/safety_ui.dart';
-import 'package:groshop/core/i18n/i18n.dart';
+import 'access_banner.dart';
+import 'chat_parts.dart';
+import 'quote_card.dart';
 
-const _orange = Color(0xFFFF7F02);
-const _ink = Color(0xFF0F1419);
-const _mute = Color(0xFF5C6773);
-const _faint = Color(0xFF9AA3AE);
-const _line = Color(0xFFE8EAED);
-const _seen = Color(0xFF34B7F1);
-const _theirsBg = Color(0xFFF2F3F5);
-const _mineBg = Color(0xFFFFE9D9);
-const _ringC = Color(0xFFE8EAED);
-
-/// Infos du fournisseur transmises à l'ouverture (affichées tout de suite,
+/// Infos de l'autre personne transmises à l'ouverture (affichées tout de suite,
 /// sans attendre la réponse du serveur).
 class ChatHint {
   final String name;
@@ -31,16 +24,28 @@ class ChatHint {
   const ChatHint({required this.name, this.logoUrl, this.slug});
 }
 
+/// Ouverte depuis une fiche produit : le produit attend au-dessus de la saisie.
+class ChatDraft {
+  final String supplierSlug;
+  final String? supplierName;
+  final ChatProduct product;
+  const ChatDraft({required this.supplierSlug, required this.product, this.supplierName});
+}
+
 const _quick = [
   'Bonjour, vos produits sont-ils disponibles ?',
   'Quel est le prix de gros ?',
   'Quels sont vos délais de livraison ?',
 ];
 
+/// Une discussion, côté acheteur ou fournisseur. Une seule par boutique :
+/// un nouveau produit s'ajoute à la même discussion, avec sa photo.
 class ChatScreen extends ConsumerStatefulWidget {
-  final String conversationId;
+  final String? conversationId;
   final ChatHint? hint;
-  const ChatScreen({super.key, required this.conversationId, this.hint});
+  final ChatDraft? draft;
+  final bool supplierSide;
+  const ChatScreen({super.key, this.conversationId, this.hint, this.draft, this.supplierSide = false});
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
@@ -48,58 +53,110 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  bool _sending = false;
+  final _canSend = ValueNotifier(false);
+
+  String? _id;
+  ChatProduct? _pending; // produit dont le prochain message va parler
+  bool _dismissed = false; // carte fermée : le prochain message ne parle d'aucun produit
+  ChatSupplierInfo? _supplier;
+  bool _starting = false;
 
   @override
   void initState() {
     super.initState();
-    _input.addListener(() => setState(() {}));
+    _id = widget.conversationId;
+    _pending = widget.draft?.product;
+    _input.addListener(() => _canSend.value = _input.text.trim().isNotEmpty);
+    if (widget.draft != null && _id == null) _resolve();
+    if (widget.draft == null && _id == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.go('/dashboard/messages');
+      });
+    }
   }
 
   @override
-  void dispose() { _input.dispose(); _scroll.dispose(); super.dispose(); }
-
-  void _toBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    });
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    _canSend.dispose();
+    super.dispose();
   }
+
+  /// Déjà une discussion avec cette boutique → on l'ouvre, le produit reste en attente.
+  Future<void> _resolve() async {
+    try {
+      final r = await ref
+          .read(messagingApiProvider)
+          .resolve(widget.draft!.supplierSlug, productId: widget.draft!.product.id);
+      if (!mounted || _id != null) return;
+      setState(() {
+        _supplier = r.supplier;
+        _id = r.id;
+      });
+    } catch (_) {
+      // réseau : on garde l'en-tête venue du produit, la discussion se crée à l'envoi
+    }
+  }
+
+  void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _send([String? override]) async {
     final text = (override ?? _input.text).trim();
-    if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
-    _input.clear();
-    final ok = await ref.read(conversationProvider(widget.conversationId).notifier).send(text);
-    if (!ok && mounted) {
-      _input.text = text;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Échec de l'envoi.")));
+    if (text.isEmpty || _starting) return;
+    final product = _pending;
+    if (override == null) _input.clear();
+    try {
+      if (_id == null) {
+        setState(() => _starting = true);
+        final id = await ref
+            .read(messagingApiProvider)
+            .start(widget.draft!.supplierSlug, productId: widget.draft!.product.id);
+        if (!mounted) return;
+        setState(() {
+          _id = id;
+          _starting = false;
+        });
+      }
+      setState(() {
+        _pending = null;
+        _dismissed = true;
+      });
+      final err = await ref.read(conversationProvider(_id!).notifier).send(text, product: product, supplier: widget.supplierSide);
+      if (err != null && mounted) {
+        if (override == null && _input.text.isEmpty) _input.text = text;
+        setState(() => _pending = product);
+        _snack(err.isEmpty ? "Échec de l'envoi." : err);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _starting = false);
+      if (override == null && _input.text.isEmpty) _input.text = text;
+      _snack(e is MessageRefused && e.reason != null ? e.reason! : "Échec de l'envoi.");
     }
-    if (mounted) setState(() => _sending = false);
-    _toBottom();
   }
 
   /// ⭐ Déc. 2026 (App Store 1.2) : bloquer / débloquer l'autre personne de la conversation.
-  Future<void> _toggleBlock(bool currentlyBlocked) async {
+  Future<void> _toggleBlock(bool blocked) async {
+    final id = _id;
+    if (id == null) return;
     final api = ref.read(safetyApiProvider);
-    final messenger = ScaffoldMessenger.of(context);
-    if (currentlyBlocked) {
+    if (blocked) {
       try {
-        await api.unblockConversation(widget.conversationId);
-        ref.invalidate(conversationsProvider);
-        ref.invalidate(conversationProvider(widget.conversationId));
-        messenger.showSnackBar(const SnackBar(content: Text('Utilisateur débloqué.')));
+        await api.unblockConversation(id);
+        ref.read(conversationsProvider.notifier).refresh();
+        ref.read(conversationProvider(id).notifier).retry();
+        if (mounted) _snack('Utilisateur débloqué.');
       } catch (_) {
-        messenger.showSnackBar(const SnackBar(content: Text('Impossible de débloquer. Réessayez.')));
+        if (mounted) _snack('Impossible de débloquer. Réessayez.');
       }
       return;
     }
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Bloquer ce fournisseur ?'),
-        content: const Text(
-            'Vous ne recevrez plus ses messages et il ne pourra plus vous écrire. '
+        title: Text(widget.supplierSide ? 'Bloquer ce client ?' : 'Bloquer ce fournisseur ?'),
+        content: const Text('Vous ne recevrez plus ses messages et il ne pourra plus vous écrire. '
             'Vous pourrez le débloquer dans Paramètres › Utilisateurs bloqués.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
@@ -112,359 +169,337 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
     if (ok != true || !mounted) return;
     try {
-      await api.blockConversation(widget.conversationId);
-      ref.invalidate(conversationsProvider);
+      await api.blockConversation(id);
+      ref.read(conversationsProvider.notifier).refresh();
       if (!mounted) return;
-      messenger.showSnackBar(const SnackBar(content: Text('Utilisateur bloqué.')));
-      context.canPop() ? context.pop() : context.go('/dashboard/messages');
+      _snack('Utilisateur bloqué.');
+      _back();
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('Impossible de bloquer. Réessayez.')));
+      if (mounted) _snack('Impossible de bloquer. Réessayez.');
     }
   }
 
-  String _time(DateTime? d) {
-    if (d == null) return '';
-    final l = d.toLocal();
-    return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
-  }
-
-  String _dayLabel(DateTime d) {
-    final l = d.toLocal();
-    final n = DateTime.now();
-    bool same(DateTime a, DateTime b) => a.day == b.day && a.month == b.month && a.year == b.year;
-    if (same(l, n)) return "Aujourd'hui";
-    if (same(l, n.subtract(const Duration(days: 1)))) return 'Hier';
-    return '${l.day.toString().padLeft(2, '0')}/${l.month.toString().padLeft(2, '0')}/${l.year}';
-  }
+  void _back() => context.canPop()
+      ? context.pop()
+      : context.go(widget.supplierSide ? '/supplier/messages' : '/dashboard/messages');
 
   @override
   Widget build(BuildContext context) {
-    final myId = ref.watch(authProvider).valueOrNull?.user?.id;
-    final st = ref.watch(conversationProvider(widget.conversationId));
-    ref.listen(conversationProvider(widget.conversationId), (_, __) => _toBottom());
+    final me = ref.watch(authProvider.select((a) => a.valueOrNull?.user?.id));
+    final id = _id;
+    final st = id == null ? const ConvState(loading: false) : ref.watch(conversationProvider(id));
+    final d = st.detail;
+    final sup = widget.supplierSide;
 
-    final detail = st.detail;
-    final name = (detail != null && detail.supplierName != '…') ? detail.supplierName : (widget.hint?.name ?? '…');
-    final logo = detail?.supplier?.logoUrl ?? widget.hint?.logoUrl;
-    final slug = (detail?.supplierSlug.isNotEmpty ?? false) ? detail!.supplierSlug : (widget.hint?.slug ?? '');
-    final online = detail?.supplier?.isOnline ?? false;
-    final blockedByMe = detail?.blockedByMe ?? false;
-    final blockedMe = detail?.blockedMe ?? false;
-    final msgs = st.messages;
+    final name = sup
+        ? (d?.buyer?.fullName ?? d?.buyerName ?? widget.hint?.name ?? 'Client')
+        : (d?.supplier?.name ?? _supplier?.name ?? widget.hint?.name ?? widget.draft?.supplierName ?? '…');
+    final logo = sup
+        ? (d?.buyer?.avatarUrl ?? widget.hint?.logoUrl)
+        : (d?.supplier?.logoUrl ?? _supplier?.logoUrl ?? widget.hint?.logoUrl);
+    final online = (sup ? d?.buyer?.isOnline : d?.supplier?.isOnline ?? _supplier?.isOnline) ?? false;
+    final slug = d?.supplierSlug.isNotEmpty == true ? d!.supplierSlug : (widget.hint?.slug ?? widget.draft?.supplierSlug ?? '');
+    final city = sup ? (d?.buyer?.city ?? '') : '';
+    final pending = sup ? null : _pending ?? (_dismissed ? null : d?.contextProduct);
+    // Le produit en attente vient du serveur : l'envoi doit le porter aussi.
+    if (_pending == null && pending != null) _pending = pending;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: chatBg,
       body: SafeArea(
         child: Column(children: [
-          _appBar(name, logo, slug, online, st.loading && detail == null, blockedByMe),
-          if (detail?.productName != null && detail!.productName!.isNotEmpty) _productBar(detail.productName!),
+          _header(name, logo, slug, online, city, d?.blockedByMe ?? false),
+          if (sup && d?.buyer?.id != null)
+            AccessBanner(userId: d!.buyer!.id!, buyerName: name, productId: d.productId),
           Expanded(
-            child: Container(
-              color: const Color(0xFFFAFAFB),
-              child: st.loading
-                  ? _skeleton()
-                  : msgs.isEmpty
-                      ? _empty(name, logo)
-                      : ListView.builder(
-                          controller: _scroll,
-                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                          itemCount: msgs.length,
-                          itemBuilder: (_, i) {
-                            final m = msgs[i];
-                            final prev = i > 0 ? msgs[i - 1] : null;
-                            final newDay = m.createdAt != null &&
-                                (prev?.createdAt == null ||
-                                    _dayLabel(prev!.createdAt!) != _dayLabel(m.createdAt!));
-                            return Column(children: [
-                              if (newDay) _daySep(_dayLabel(m.createdAt!)),
-                              _bubble(m, m.senderId == '$myId'),
-                            ]);
-                          },
-                        ),
-            ),
+            child: st.loading
+                ? const _Bones()
+                : st.failed
+                    ? ChatLoadError(onRetry: () => ref.read(conversationProvider(id!).notifier).retry())
+                    : st.messages.isEmpty
+                        ? _empty(name, logo)
+                        : _list(st, me),
           ),
-          if (blockedByMe)
-            _blockedBar('Vous avez bloqué ce fournisseur.', action: 'Débloquer', onAction: () => _toggleBlock(true))
-          else if (blockedMe)
-            _blockedBar('Vous ne pouvez plus répondre à cette conversation.')
-          else
+          if (d?.blockedByMe == true)
+            _blocked(sup ? 'Vous avez bloqué ce client.' : 'Vous avez bloqué ce fournisseur.',
+                action: () => _toggleBlock(true))
+          else if (d?.blockedMe == true)
+            _blocked('Vous ne pouvez plus répondre à cette conversation.')
+          else ...[
+            if (pending != null && !sup)
+              PendingProduct(
+                product: pending,
+                busy: _starting,
+                onSend: _send,
+                onClose: () => setState(() {
+                  _pending = null;
+                  _dismissed = true;
+                }),
+              ),
             _composer(),
+          ],
         ]),
       ),
     );
   }
 
-  Widget _avatar(String? logo, double size) {
-    final has = logo != null && logo.isNotEmpty;
+  Widget _header(String name, String? logo, String slug, bool online, String city, bool blocked) {
+    final sup = widget.supplierSide;
     return Container(
-      width: size, height: size,
-      padding: EdgeInsets.all(has ? size * 0.12 : 0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
-        border: has ? Border.all(color: _ringC, width: 1) : null,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: has
-          ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
-              imageUrl: logo,
-              fit: BoxFit.contain,
-              fadeInDuration: const Duration(milliseconds: 120),
-              placeholder: (_, __) => const SizedBox.shrink(),
-              errorWidget: (_, __, ___) => Icon(Icons.storefront_outlined, size: size * 0.55, color: _ink),
-            )
-          : Icon(Icons.storefront_outlined, size: size * 0.55, color: _ink),
-    );
-  }
-
-  Widget _appBar(String name, String? logo, String slug, bool online, bool loading, bool blocked) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(bottom: BorderSide(color: _line)),
-        ),
-        padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 14, 10),
-        child: Row(children: [
-          IconButton(
-            icon: const Icon(Icons.chevron_left_rounded, size: 28, color: _ink),
-            onPressed: () => context.canPop() ? context.pop() : context.go('/dashboard/messages'),
-          ),
-          Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: slug.isEmpty ? null : () => context.push('/fournisseur/$slug'),
-              child: Row(children: [
-                Stack(clipBehavior: Clip.none, children: [
-                  _avatar(logo, 44),
-                  Positioned(
-                    right: -1, bottom: -1,
-                    child: Container(
-                      width: 12, height: 12,
-                      decoration: BoxDecoration(
-                        color: online ? const Color(0xFF22C55E) : const Color(0xFFBDC3CB),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                    ),
-                  ),
+      decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: chatLine))),
+      padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 2, 8),
+      child: Row(children: [
+        IconButton(
+            tooltip: tr('Retour'), icon: const Icon(GsIcons.arrowLeft, size: 22, color: chatInk), onPressed: _back),
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: sup || slug.isEmpty ? null : () => context.push('/fournisseur/$slug'),
+            child: Row(children: [
+              ChatAvatar(url: logo, size: 44, online: online, initials: sup ? ChatAvatar.initialsOf(name) : ''),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text.raw(name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 15.5, weight: FontWeight.w600, color: chatInk)),
+                  Text.raw('${tr(online ? 'En ligne' : 'Hors ligne')}${city.isEmpty ? '' : ' · $city'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 12, color: online ? const Color(0xFF0E9F6E) : chatFaint)),
                 ]),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: AppTheme.body(size: 16.5, weight: FontWeight.w700, color: _ink)),
-                    const SizedBox(height: 2),
-                    Text(loading ? 'Connexion…' : (online ? 'En ligne' : 'Hors ligne'),
-                        style: AppTheme.body(size: 12.5, color: online ? const Color(0xFF0E9F6E) : _mute)),
-                  ]),
-                ),
-                if (slug.isNotEmpty) const Icon(Icons.chevron_right_rounded, size: 22, color: _faint),
-              ]),
-            ),
+              ),
+            ]),
           ),
-          // ⭐ Déc. 2026 : signaler la conversation / bloquer (App Store 1.2)
+        ),
+        // ⭐ Déc. 2026 : signaler la conversation / bloquer (App Store 1.2)
+        if (_id != null)
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert, color: _ink),
+            icon: const Icon(GsIcons.ellipsisVertical, size: 20, color: chatInk),
+            color: Colors.white,
             onSelected: (v) {
-              if (v == 'report') {
-                showReportSheet(context,
-                    targetType: 'conversation',
-                    targetId: widget.conversationId,
-                    title: 'Signaler cette conversation');
-              } else {
-                _toggleBlock(blocked);
+              switch (v) {
+                case 'shop':
+                  context.push('/fournisseur/$slug');
+                case 'orders':
+                  context.go('/supplier/orders');
+                case 'report':
+                  showReportSheet(context,
+                      targetType: 'conversation', targetId: _id!, title: 'Signaler cette conversation');
+                default:
+                  _toggleBlock(blocked);
               }
             },
             itemBuilder: (_) => [
+              if (sup)
+                const PopupMenuItem(value: 'orders', child: Text('Commandes'))
+              else if (slug.isNotEmpty)
+                const PopupMenuItem(value: 'shop', child: Text('Voir la boutique')),
               const PopupMenuItem(value: 'report', child: Text('Signaler')),
               PopupMenuItem(value: 'block', child: Text(blocked ? 'Débloquer' : 'Bloquer')),
             ],
           ),
+      ]),
+    );
+  }
+
+  /// Liste inversée : elle reste collée en bas (nouveau message, clavier) sans calcul de défilement.
+  Widget _list(ConvState st, String? me) {
+    final msgs = st.messages;
+    // La carte du produit n'apparaît que lorsqu'on change de produit.
+    final cards = <String>{};
+    String? current;
+    for (final m in msgs) {
+      final p = m.product?.id;
+      if (p == null || p == current) continue;
+      current = p;
+      if (m.isText) cards.add(m.id);
+    }
+    String? lastMine;
+    for (var i = msgs.length - 1; i >= 0 && lastMine == null; i--) {
+      if (msgs[i].senderId == me) lastMine = msgs[i].id;
+    }
+    return ListView.builder(
+      controller: _scroll,
+      reverse: true,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      itemCount: msgs.length,
+      itemBuilder: (_, r) {
+        final i = msgs.length - 1 - r;
+        final m = msgs[i];
+        final prev = i > 0 ? msgs[i - 1] : null;
+        final newDay = m.createdAt != null &&
+            (prev?.createdAt == null || chatDayLabel(prev!.createdAt!) != chatDayLabel(m.createdAt!));
+        return Column(key: ValueKey(m.id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (newDay)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Center(
+                  child: Text(chatDayLabel(m.createdAt!),
+                      style: AppTheme.body(size: 12, weight: FontWeight.w500, color: chatFaint))),
+            ),
+          if (!m.isText)
+            QuoteCard(
+              message: m,
+              mine: m.senderId == me,
+              supplierSide: widget.supplierSide,
+              onChanged: () => ref.read(conversationProvider(_id!).notifier).retry(),
+            )
+          else
+            _bubble(m, mine: m.senderId == me, card: cards.contains(m.id), last: m.id == lastMine, deliveredAt: st.deliveredAt),
+        ]);
+      },
+    );
+  }
+
+  Widget _bubble(ChatMessage m, {required bool mine, required bool card, required bool last, DateTime? deliveredAt}) => Align(
+        alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .74),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+              if (card && m.product != null) ChatProductCard(product: m.product!),
+              GestureDetector(
+                onLongPress: mine || m.local != null
+                    ? null
+                    : () => showReportSheet(context,
+                        targetType: 'message', targetId: m.id, title: 'Signaler ce message'),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: mine ? chatMine : Colors.white,
+                    border: mine ? null : Border.all(color: chatLine),
+                    borderRadius: BorderRadiusDirectional.only(
+                      topStart: const Radius.circular(16),
+                      topEnd: const Radius.circular(16),
+                      bottomStart: Radius.circular(mine ? 16 : 4),
+                      bottomEnd: Radius.circular(mine ? 4 : 16),
+                    ),
+                  ),
+                  child: Text.raw(m.content, style: AppTheme.body(size: 14.5, color: chatInk).copyWith(height: 1.45)),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Text.raw(chatTime(m.createdAt), style: AppTheme.body(size: 11.5, color: chatFaint)),
+                if (mine) ...[const SizedBox(width: 5), StatusMark(m.status(deliveredAt), label: last)],
+              ]),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _empty(String name, String? logo) => Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(children: [
+            ChatAvatar(url: logo, size: 76, initials: widget.supplierSide ? ChatAvatar.initialsOf(name) : ''),
+            const SizedBox(height: 14),
+            Text.raw(name, textAlign: TextAlign.center, style: AppTheme.body(size: 18, weight: FontWeight.w600, color: chatInk)),
+            const SizedBox(height: 4),
+            Text(widget.supplierSide ? 'Aucun message. Envoyez le premier !' : 'Démarrez la conversation avec ce fournisseur.',
+                textAlign: TextAlign.center, style: AppTheme.body(size: 13.5, color: chatMute)),
+            if (!widget.supplierSide) ...[
+              const SizedBox(height: 18),
+              for (final q in _quick)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton(
+                    onPressed: () {
+                      final t = tr(q);
+                      _input.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+                    },
+                    style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        shape: const StadiumBorder(),
+                        side: const BorderSide(color: chatLine),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11)),
+                    child: Text(q, textAlign: TextAlign.center, style: AppTheme.body(size: 13.5, color: chatInk)),
+                  ),
+                ),
+            ],
+          ]),
+        ),
+      );
+
+  Widget _blocked(String text, {VoidCallback? action}) => Container(
+        color: Colors.white,
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+        child: Row(children: [
+          Expanded(child: Text(text, style: AppTheme.body(size: 14, color: chatMute))),
+          if (action != null) TextButton(onPressed: action, child: const Text('Débloquer')),
         ]),
       );
 
-  Widget _productBar(String product) => Container(
-        width: double.infinity,
-        color: Colors.white,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Row(children: [
-          const Icon(Icons.inventory_2_outlined, size: 16, color: _mute),
-          const SizedBox(width: 8),
+  Widget _composer() => Container(
+        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: chatLine))),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Expanded(
-            child: Text('À propos : $product', maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 12.5, color: _mute)),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                  color: Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: const Color(0xFFDDE1E6))),
+              child: TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    hintText: tr('Écrivez votre message…'),
+                    hintStyle: AppTheme.body(size: 14.5, color: chatFaint)),
+                style: AppTheme.body(size: 14.5, color: chatInk),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ValueListenableBuilder<bool>(
+            valueListenable: _canSend,
+            builder: (_, can, __) {
+              final on = can && !_starting;
+              return Semantics(
+                button: true,
+                label: tr('Envoyer'),
+                child: Material(
+                  color: on ? chatOrange : const Color(0xFFD9DCE1),
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: on ? _send : null,
+                    child: const SizedBox(width: 44, height: 44, child: Icon(GsIcons.send, size: 19, color: Colors.white)),
+                  ),
+                ),
+              );
+            },
           ),
         ]),
       );
+}
 
-  Widget _skeleton() => ListView(
+class _Bones extends StatelessWidget {
+  const _Bones();
+  @override
+  Widget build(BuildContext context) => ListView(
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
         children: [
-          for (final (w, mine) in const [(0.55, false), (0.4, true), (0.65, false)])
+          for (final (w, mine) in const [(.55, false), (.4, true), (.6, false), (.5, true)])
             Align(
               alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
               child: Container(
                 width: MediaQuery.sizeOf(context).width * w,
-                height: 44,
+                height: 42,
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: mine ? const Color(0xFFFFF1E6) : const Color(0xFFF0F1F3),
-                  borderRadius: BorderRadius.circular(22),
-                ),
+                    color: mine ? const Color(0xFFFFF4E8) : const Color(0xFFE9EBEF), borderRadius: BorderRadius.circular(16)),
               ),
             ),
         ],
       );
-
-  Widget _empty(String name, String? logo) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 40, 24, 16),
-        child: Column(children: [
-          Container(
-            decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: [
-              BoxShadow(color: Color(0x14000000), blurRadius: 18, offset: Offset(0, 6)),
-            ]),
-            child: _avatar(logo, 84),
-          ),
-          const SizedBox(height: 22),
-          Text(name, textAlign: TextAlign.center,
-              style: AppTheme.body(size: 20, weight: FontWeight.w700, color: _ink)),
-          const SizedBox(height: 6),
-          Text('Démarrez la conversation avec ce fournisseur.',
-              textAlign: TextAlign.center, style: AppTheme.body(size: 14, color: _mute)),
-          const SizedBox(height: 22),
-          Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-            for (final q in _quick)
-              GestureDetector(
-                onTap: () {
-                  _input.text = q;
-                  _input.selection = TextSelection.collapsed(offset: q.length);
-                },
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: _line),
-                  ),
-                  child: Text(q, textAlign: TextAlign.center,
-                      style: AppTheme.body(size: 13.5, color: _ink)),
-                ),
-              ),
-          ]),
-        ]),
-      );
-
-  Widget _daySep(String label) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Center(child: Text(label, style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: _mute))),
-      );
-
-  Widget _bubble(ChatMessage m, bool mine) {
-    if (!m.isText) {
-      return Align(
-        alignment: Alignment.center,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(color: const Color(0xFFEDE7FF), borderRadius: BorderRadius.circular(10)),
-          child: Text(m.content.isNotEmpty ? m.content : 'Devis', style: AppTheme.body(size: 12.5, color: const Color(0xFF5B21B6))),
-        ),
-      );
-    }
-    return Align(
-      alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-        margin: const EdgeInsets.only(bottom: 10),
-        child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: mine ? _mineBg : _theirsBg,
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(22), topRight: const Radius.circular(22),
-                bottomLeft: Radius.circular(mine ? 22 : 6), bottomRight: Radius.circular(mine ? 6 : 22)),
-            ),
-            child: Text.raw(m.content, style: AppTheme.body(size: 15, color: _ink).copyWith(height: 1.45)),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 3, start: 4, end: 4),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(_time(m.createdAt), style: AppTheme.body(size: 12, color: _mute)),
-              if (!mine)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => showReportSheet(context,
-                      targetType: 'message', targetId: m.id, title: 'Signaler ce message'),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 10, top: 4, bottom: 4),
-                    child: Text('Signaler', style: AppTheme.body(size: 12, color: _faint)),
-                  ),
-                ),
-              if (mine) Padding(padding: const EdgeInsetsDirectional.only(start: 4),
-                  child: Icon(m.isRead ? Icons.done_all : Icons.done, size: 15, color: m.isRead ? _seen : _faint)),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  Widget _blockedBar(String text, {String? action, VoidCallback? onAction}) => Container(
-        width: double.infinity,
-        color: Colors.white,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-            child: Row(children: [
-              Expanded(child: Text(text, style: AppTheme.body(size: 14, color: _mute))),
-              if (action != null) TextButton(onPressed: onAction, child: Text(action)),
-            ]),
-          ),
-        ),
-      );
-
-  Widget _composer() {
-    final can = _input.text.trim().isNotEmpty && !_sending;
-    return Container(
-      color: Colors.white,
-      child: SafeArea(top: false, child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(child: Container(
-            constraints: const BoxConstraints(minHeight: 48, maxHeight: 120),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF4F5F7),
-              border: Border.all(color: Colors.transparent),
-              borderRadius: BorderRadius.circular(25),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: TextField(
-              controller: _input, minLines: 1, maxLines: 4,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                hintText: tr('Écrivez votre message…'),
-                hintStyle: AppTheme.body(size: 15, color: _faint),
-              ),
-              style: AppTheme.body(size: 15, color: _ink),
-            ),
-          )),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: can ? _send : null,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: 48, height: 48,
-              decoration: BoxDecoration(color: can ? _orange : const Color(0xFFD5D9DF), shape: BoxShape.circle),
-              child: const Icon(Icons.send_rounded, size: 21, color: Colors.white),
-            ),
-          ),
-        ]),
-      )),
-    );
-  }
 }

@@ -53,6 +53,24 @@ class CustomizationApi {
     });
   }
 
+  void _check(Response r) {
+    if ((r.statusCode ?? 500) >= 400) {
+      throw DioException.badResponse(statusCode: r.statusCode ?? 500, requestOptions: r.requestOptions, response: r);
+    }
+  }
+
+  /// Fournisseur : envoie son prix pour une demande.
+  Future<void> sendQuote(String id, {required double price, required int validityDays, String note = ''}) async =>
+      _check(await _dio.post('/orders/customization-requests/$id/quote/',
+          data: {'quoted_price_tnd': price, 'validity_days': validityDays, 'supplier_note': note}));
+
+  /// Acheteur : accepte le devis (il part dans le panier).
+  Future<void> accept(String id) async =>
+      _check(await _dio.post('/orders/customization-requests/$id/accept/', data: const {}));
+
+  Future<void> reject(String id) async =>
+      _check(await _dio.post('/orders/customization-requests/$id/reject/', data: const {}));
+
   /// Mode « quote » : crée la demande de devis → id de la conversation créée.
   Future<String?> createRequest({
     required String productId,

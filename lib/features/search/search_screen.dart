@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -10,13 +11,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/config.dart';
-import '../../core/links.dart';
+import '../../core/app_links.dart';
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart' show dioProvider;
 import '../../data/api/products_api.dart';
 import '../../data/models/product.dart';
 import '../../data/models/category.dart';
 import '../../widgets/product_card.dart';
+import '../../widgets/search_header.dart';
+import '../shell/bottom_bar.dart';
 import '../home/widgets/home_header.dart';
 
 // ─────────────────────────── Données (alignées sur SearchPage.jsx) ───────────────────────────
@@ -27,7 +30,7 @@ import '../home/widgets/home_header.dart';
 /// Une ERREUR n'est jamais gardée : le lien keepAlive est relâché → nouvel essai
 /// au prochain affichage.
 final searchResultsProvider =
-    FutureProvider.autoDispose.family<List<Product>, (String, String?)>((ref, key) async {
+    FutureProvider.autoDispose.family<SearchBatch, (String, String?)>((ref, key) async {
   final (q, cat) = key;
   final link = q.isEmpty ? ref.keepAlive() : null;
   final api = ref.read(productsApiProvider);
@@ -35,7 +38,7 @@ final searchResultsProvider =
     if (q.isNotEmpty) {
       return await api.search(q, categoryId: cat, includeDescendants: cat != null);
     }
-    return await api.list(categoryId: cat, includeDescendants: true, pageSize: 60);
+    return SearchBatch(items: await api.list(categoryId: cat, includeDescendants: true, pageSize: 60));
   } catch (_) {
     link?.close();
     rethrow;
@@ -142,7 +145,6 @@ Set<String> _namesWithDescendants(Category c) {
 
 /// Précharge, dès l'ouverture de l'app, tout ce que les catégories affichent :
 ///  1. produits + bannière (image décodée) de chaque catégorie principale ;
-///  2. bannière (image décodée) + icône de chaque sous-catégorie.
 /// Remplit les MÊMES providers, avec les MÊMES clés que [SearchResultsView] :
 /// toucher une catégorie / capsule affiche donc tout instantanément.
 ///
@@ -152,14 +154,18 @@ class CatalogPrefetch {
   CatalogPrefetch._();
 
   /// Requêtes en parallèle (pour ne pas saturer le réseau au démarrage).
-  static const _concurrency = 3;
+  static const _concurrency = 2;
 
   /// Laisse d'abord l'accueil charger son propre contenu.
-  static const _startDelay = Duration(milliseconds: 800);
+  static const _startDelay = Duration(milliseconds: 2500);
+
+  /// Seules les premières catégories (celles qu'on voit dans la barre) sont préparées :
+  /// le reste se charge au toucher. Moins de données et de mémoire au lancement.
+  static const _maxCats = 5;
 
   /// Taille minimale du cache d'images en mémoire (défaut Flutter : 100 Mo).
   /// Baisse-la si tu vises des téléphones très modestes.
-  static const _minImageCacheBytes = 160 << 20;
+  static const _minImageCacheBytes = 120 << 20;
 
   static String? _signature;
 
@@ -172,7 +178,7 @@ class CatalogPrefetch {
     // Capturés tout de suite : le préchargement survit même si ce widget disparaît.
     final container = ProviderScope.containerOf(context, listen: false);
     final config = createLocalImageConfiguration(context);
-    Future.delayed(_startDelay, () => _run(container, config, categories));
+    Future.delayed(_startDelay, () => _run(container, config, categories.take(_maxCats).toList()));
   }
 
   static List<Category> _children(Category c) {
@@ -193,21 +199,7 @@ class CatalogPrefetch {
       ]);
     });
 
-    // 2. Sous-catégories : bannière (clé = (capsule, parent)) + icône de la capsule.
-    final subs = <(Category, Category)>[
-      for (final cat in cats)
-        for (final s in _children(cat)) (cat, s),
-    ];
-    await _pool<(Category, Category)>(subs, (pair) async {
-      final (parent, sub) = pair;
-      await _banner(c, cfg, (sub.name, parent.name));
-      final String? img = sub.imageUrl;
-      if (img != null && img.isNotEmpty) {
-        await _warm(CachedNetworkImageProvider(cacheManager: AppImageCache.instance, _absolute(img)), cfg);
-      }
-    });
-
-    debugPrint('📦 Catalogue préchargé : ${cats.length} catégories, ${subs.length} sous-catégories');
+    debugPrint('📦 Catalogue préchargé : ${cats.length} catégories');
   }
 
   static Future<void> _banner(ProviderContainer c, ImageConfiguration cfg, (String, String?) key) async {
@@ -252,7 +244,7 @@ class CatalogPrefetch {
 
 // ─────────────────────────── Facettes (useFacetFilters du web) ───────────────────────────
 
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF7A2B);
 const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _line = Color(0xFFF1F0EE);
@@ -267,19 +259,23 @@ bool _moqMid(int m) => m > 20 && m <= 50;
 bool _moqHigh(int m) => m > 50;
 
 bool _isBest(Product p) => (p.soldCount ?? 0) > 1000;
-bool _isPromo(Product p) => p.oldPrice != null && p.oldPrice! > p.basePrice;
+bool _isPromo(Product p) => p.isPromo;
 
 class _Facets {
   RangeValues? price;
   final Set<String> moq;
   bool best;
   bool promo;
-  _Facets({this.price, Set<String>? moq, this.best = false, this.promo = false}) : moq = moq ?? {};
+  final Set<String> quick; // moq10, p20, choice, verified (puces sous le compteur)
+  _Facets({this.price, Set<String>? moq, this.best = false, this.promo = false, Set<String>? quick})
+      : moq = moq ?? {},
+        quick = quick ?? {};
 
-  _Facets copy() => _Facets(price: price, moq: {...moq}, best: best, promo: promo);
+  _Facets copy() => _Facets(price: price, moq: {...moq}, best: best, promo: promo, quick: {...quick});
 
   int activeCount(RangeValues bounds) =>
       moq.length +
+      quick.length +
       (best ? 1 : 0) +
       (promo ? 1 : 0) +
       ((price != null && price != bounds) ? 1 : 0);
@@ -292,6 +288,10 @@ class _Facets {
         if (price != null && (p.basePrice < price!.start || p.basePrice > price!.end)) return false;
         if (best && !_isBest(p)) return false;
         if (promo && !_isPromo(p)) return false;
+        if (quick.contains('moq10') && (p.moq ?? 1) > 10) return false;
+        if (quick.contains('p20') && p.priceRange.$1 > 20) return false;
+        if (quick.contains('choice') && !p.badgeChoice) return false;
+        if (quick.contains('verified') && !p.supplierVerified) return false;
         return true;
       }).toList();
 }
@@ -345,40 +345,15 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  bool _scrolled = false;
-
   @override
-  Widget build(BuildContext context) {
-    final categories = ref.watch(categoriesProvider).valueOrNull ?? const <Category>[];
-    final hasQuery = (widget.query?.trim() ?? '').isNotEmpty;
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F5F5),
-      body: Column(children: [
-        HomeHeader(
-          scrolled: _scrolled,
-          categories: categories,
-          initialQuery: widget.query,
-          activeCategoryId: hasQuery ? null : widget.categoryId,
-        ),
-        Expanded(
-          // La liste s'arrête au-dessus de la barre de navigation du téléphone (comme le reste de l'app).
-          child: SafeArea(
-            top: false,
-            left: false,
-            right: false,
-            child: SearchResultsView(
-              categoryId: widget.categoryId,
-              query: widget.query,
-              onScrolled: (s) {
-                if (s != _scrolled && mounted) setState(() => _scrolled = s);
-              },
-            ),
-          ),
-        ),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.white,
+        body: Column(children: [
+          SearchHeader(query: widget.query),
+          Expanded(child: SearchResultsView(categoryId: widget.categoryId, query: widget.query)),
+        ]),
+        bottomNavigationBar: GsBottomBar(index: -1, onTap: (i) => context.go(kBuyerTabs[i])),
+      );
 }
 
 // ─────────────────────────── Contenu réutilisable ───────────────────────────
@@ -404,6 +379,12 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
   bool _sortBySold = false;     // catégorie de 1er niveau (barre simple)
   String _sort = 'relevance';   // recherche / sous-catégorie (barre filtres)
   _Facets _facets = _Facets();
+  // Pages suivantes de la recherche (« Voir plus de résultats »)
+  final List<Product> _more = [];
+  SearchBatch? _batch;
+  int _page = 1;
+  bool _hasMore = false;
+  bool _loadingMore = false;
   List<Product>? _facetSource;  // pour réinitialiser les facettes si les résultats changent
 
   @override
@@ -439,11 +420,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
   void _goBanner(_Banner b) {
     final l = b.link;
     if (l == null) return;
-    if (l.startsWith('http')) {
-      openExternal(context, l);
-    } else {
-      context.push(l);
-    }
+    openLink(context, l);
   }
 
   @override
@@ -504,13 +481,23 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
                 ),
               ),
             ],
-            data: (raw) => _results(raw, q, catObj, subs, activeSubObj, showFilterBar, bannerAsync),
+            data: (batch) {
+              if (!identical(_batch, batch)) {
+                _batch = batch;
+                _more.clear();
+                _page = 1;
+                _hasMore = batch.hasMore;
+                _facets = _Facets();
+              }
+              return _results(_more.isEmpty ? batch.items : [...batch.items, ..._more], q, catObj, subs, activeSubObj,
+                  showFilterBar, bannerAsync);
+            },
           );
     }
 
     // Fond opaque + grille paresseuse (seules les cartes visibles sont construites).
     return ColoredBox(
-      color: const Color(0xFFF5F5F5),
+      color: Colors.white,
       // HeaderInsetSliver : dans l'accueil, le contenu démarre sous le header superposé.
       child: CustomScrollView(controller: _scroll, slivers: [const HeaderInsetSliver(), ...slivers]),
     );
@@ -525,10 +512,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
     bool showFilterBar,
     AsyncValue<_Banner?> bannerAsync,
   ) {
-    if (!identical(_facetSource, raw)) {
-      _facetSource = raw;
-      _facets = _Facets();
-    }
+    if (_facetSource?.length != raw.length) _facetSource = raw;
     final bounds = _boundsOf(raw);
 
     // Capsule active : ses produits ET ceux de toute sa descendance.
@@ -592,7 +576,30 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
           ),
         ),
 
-      if (q.isNotEmpty) SliverToBoxAdapter(child: _ResultsHeader(count: list.length, query: q)),
+      if (showFilterBar && raw.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _QuickChips(
+            count: list.length,
+            facets: _facets,
+            showVerified: raw.any((p) => p.supplierVerified),
+            onChanged: () => setState(() {}),
+          ),
+        ),
+
+      if (q.isNotEmpty && raw.isNotEmpty && (_batch?.relaxed ?? false))
+        SliverToBoxAdapter(
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: Text('Peu de résultats exacts pour « $q » : voici aussi des produits proches.',
+                style: AppTheme.body(size: 13, color: _mute)),
+          ),
+        ),
 
       if (list.isEmpty)
         SliverToBoxAdapter(child: _EmptyState(
@@ -605,19 +612,96 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
                   : q.isNotEmpty
                       ? 'Aucun produit ne correspond à « $q ».'
                       : 'Aucun produit dans cette catégorie pour le moment.',
+          action: raw.isNotEmpty && showFilterBar && _facets.activeCount(bounds) > 0
+              ? ('Effacer les filtres', () => setState(() => _facets = _Facets()))
+              : q.isNotEmpty
+                  ? ('Demander ce produit aux fournisseurs',
+                      () => context.push('/je-cherche?nouveau=1&q=${Uri.encodeQueryComponent(q)}'))
+                  : null,
         ))
       else
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 80),
+          padding: EdgeInsets.fromLTRB(8, 8, 8, q.isNotEmpty && _hasMore ? 18 : 40),
           sliver: SliverMasonryGrid.count(
             crossAxisCount: 2,
             crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
+            mainAxisSpacing: 14,
             childCount: list.length,
-            itemBuilder: (_, i) => ProductCard(product: list[i]),
+            itemBuilder: (_, i) => ProductCard(product: list[i], style: CardStyle.search),
+          ),
+        ),
+
+      if (q.isNotEmpty && raw.isEmpty) ..._fallback(),
+
+      if (q.isNotEmpty && list.isNotEmpty && _hasMore)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 60),
+            child: Center(child: _ExtraChip(label: _loadingMore ? 'Chargement…' : 'Voir plus de résultats', onTap: () => _loadMore(q))),
           ),
         ),
     ];
+  }
+
+  /// Rien trouvé : catégories proches et produits populaires.
+  List<Widget> _fallback() {
+    final cats = _batch?.categories ?? const <Category>[];
+    final pop = _batch?.popular ?? const <Product>[];
+    Widget title(String t) => Text(t, style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink));
+    return [
+      if (cats.isNotEmpty)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 18),
+          sliver: SliverToBoxAdapter(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              title('Essayez une catégorie'),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final c in cats) _ExtraChip(label: c.name, onTap: () => context.push('/search?cat=${c.id}')),
+              ]),
+            ]),
+          ),
+        ),
+      if (pop.isNotEmpty) ...[
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          sliver: SliverToBoxAdapter(child: title('Produits populaires')),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 40),
+          sliver: SliverMasonryGrid.count(
+            crossAxisCount: 2,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 14,
+            childCount: pop.length,
+            itemBuilder: (_, i) => ProductCard(product: pop[i], style: CardStyle.search),
+          ),
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _loadMore(String q) async {
+    if (_loadingMore || !_hasMore || q.isEmpty) return;
+    final batch = _batch;
+    setState(() => _loadingMore = true);
+    try {
+      final cat = widget.categoryId;
+      final next = await ref.read(productsApiProvider).search(q,
+          categoryId: cat, includeDescendants: cat != null, page: _page + 1);
+      if (!mounted || !identical(batch, _batch)) return;
+      final seen = {for (final p in batch!.items) p.id, for (final p in _more) p.id};
+      _more.addAll(next.items.where((p) => seen.add(p.id)));
+      _page += 1;
+      _hasMore = next.hasMore;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Connexion impossible. Réessayez.')));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
   }
 
   Future<void> _openSort() async {
@@ -635,7 +719,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
                     weight: s.$1 == _sort ? FontWeight.w700 : FontWeight.w500,
                     color: s.$1 == _sort ? _orange : _ink,
                   )),
-              trailing: s.$1 == _sort ? const Icon(Icons.check, color: _orange) : null,
+              trailing: s.$1 == _sort ? const Icon(GsIcons.check, color: _orange) : null,
               onTap: () => Navigator.pop(c, s.$1),
             ),
         ]),
@@ -668,7 +752,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(color: on ? _orange : const Color(0xFFD6D4D0)),
                       ),
-                      child: on ? const Icon(Icons.check, size: 13, color: Colors.white) : null,
+                      child: on ? const Icon(GsIcons.check, size: 13, color: Colors.white) : null,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -702,7 +786,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
                   padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 8, 8),
                   child: Row(children: [
                     Expanded(child: Text('Filtres', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink))),
-                    IconButton(icon: const Icon(Icons.close, color: _mute), onPressed: () => Navigator.pop(c)),
+                    IconButton(icon: const Icon(GsIcons.x, color: _mute), onPressed: () => Navigator.pop(c)),
                   ]),
                 ),
                 const Divider(height: 1, color: _line),
@@ -859,7 +943,7 @@ class _FilterBar extends StatelessWidget {
           _pill(
             onTap: onFilters,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.tune, size: 16, color: Color(0xFF141414)),
+              const Icon(GsIcons.slidersHorizontal, size: 16, color: Color(0xFF141414)),
               const SizedBox(width: 6),
               Text('Filtres', style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: const Color(0xFF141414))),
               if (activeCount > 0) ...[
@@ -882,7 +966,8 @@ class _FilterBar extends StatelessWidget {
               onTap: onSort,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(
-                  child: Text(sortActive ? sortLabel : 'Trier par',
+                  child: Text(sortLabel,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTheme.body(
                           size: 13.5, weight: FontWeight.w600, color: sortActive ? _orange : const Color(0xFF141414))),
@@ -961,6 +1046,7 @@ class _Chip extends StatelessWidget {
                 : (img != null && img!.isNotEmpty
                     ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
                         imageUrl: _absolute(img!),
+                        memCacheWidth: 120,
                         fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => _fallback(),
                       )
@@ -974,20 +1060,90 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// Bandeau "X résultat(s) pour « q »" (mode recherche texte).
-class _ResultsHeader extends StatelessWidget {
+/// Compteur + filtres rapides (Min. ≤ 10 pcs, ≤ 20 TND, Promo, Choix+…).
+class _QuickChips extends StatelessWidget {
   final int count;
-  final String query;
-  const _ResultsHeader({required this.count, required this.query});
+  final _Facets facets;
+  final bool showVerified;
+  final VoidCallback onChanged;
+  const _QuickChips({required this.count, required this.facets, required this.showVerified, required this.onChanged});
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-        child: Text.rich(TextSpan(
-          text: '$count résultat${count > 1 ? 's' : ''} ',
-          style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _ink),
-          children: [TextSpan(text: 'pour « $query »', style: AppTheme.body(size: 13, color: _mute))],
-        )),
+  Widget build(BuildContext context) {
+    void toggle(String k) {
+      if (k == 'promo') {
+        facets.promo = !facets.promo;
+      } else if (!facets.quick.remove(k)) {
+        facets.quick.add(k);
+      }
+      onChanged();
+    }
+
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+          child: Text('$count résultat${count > 1 ? 's' : ''}',
+              style: AppTheme.body(size: 15, weight: FontWeight.w700, color: const Color(0xFF141414))),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(children: [
+            for (final (k, label) in [
+              ('moq10', 'Min. ≤ 10 pcs'),
+              ('p20', '≤ 20 TND'),
+              ('promo', 'Promo'),
+              ('choice', 'Choix+'),
+              if (showVerified) ('verified', 'Fournisseur vérifié'),
+            ])
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: _toggle(label, k == 'promo' ? facets.promo : facets.quick.contains(k), () => toggle(k)),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _toggle(String label, bool on, VoidCallback tap) => GestureDetector(
+        onTap: tap,
+        child: Container(
+          height: 38,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: on ? const Color(0xFF141414) : Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: on ? const Color(0xFF141414) : const Color(0xFFD6D3CE)),
+          ),
+          child: Text(label,
+              maxLines: 1,
+              style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: on ? Colors.white : const Color(0xFF141414))
+                  .copyWith(height: 1.2)),
+        ),
+      );
+}
+
+class _ExtraChip extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  const _ExtraChip({required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: const Color(0xFFE2E5E9)),
+          ),
+          child: Text(label, style: AppTheme.body(size: 13.5, weight: FontWeight.w600, color: _ink)),
+        ),
       );
 }
 
@@ -1049,8 +1205,12 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 16),
           OutlinedButton(
             onPressed: action!.$2,
-            style: OutlinedButton.styleFrom(shape: const StadiumBorder(), side: const BorderSide(color: _ink)),
-            child: Text(action!.$1, style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _ink)),
+            style: OutlinedButton.styleFrom(
+                shape: const StadiumBorder(), side: BorderSide.none, backgroundColor: _orange,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11)),
+            child: Text(action!.$1,
+                textAlign: TextAlign.center,
+                style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: Colors.white)),
           ),
         ],
       ]),

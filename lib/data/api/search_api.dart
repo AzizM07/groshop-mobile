@@ -9,7 +9,8 @@ class AutoProduct {
   final String name;
   final double? price;
   final String? image;
-  const AutoProduct({required this.id, required this.name, this.price, this.image});
+  final bool inMedical;
+  const AutoProduct({required this.id, required this.name, this.price, this.image, this.inMedical = false});
 }
 
 class AutoCategory {
@@ -75,6 +76,7 @@ class SearchApi {
                 name: m['name']?.toString() ?? '',
                 price: _toDouble(m['price']),
                 image: m['image']?.toString(),
+                inMedical: m['in_medical'] == true,
               );
             }).toList()
           : <AutoProduct>[];
@@ -97,6 +99,17 @@ class SearchApi {
       final data = _decode((await _dio.get('/store/recent-searches/')).data);
       final list = (data is Map) ? (data['searches'] ?? const []) : const [];
       return (list is List) ? list.whereType<String>().toList() : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // GET /products/categories/for-you/ → noms des catégories proposées
+  Future<List<String>> categoriesForYou() async {
+    try {
+      final d = _decode((await _dio.get('/products/categories/for-you/')).data);
+      final l = d is List ? d : (d is Map ? d['results'] : null);
+      return l is List ? [for (final c in l) if (c is Map && c['name'] != null) '${c['name']}'] : const [];
     } catch (_) {
       return const [];
     }

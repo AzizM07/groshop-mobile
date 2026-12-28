@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/widgets/page_kit.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
@@ -26,9 +27,7 @@ class TrendingScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: Text('Best Sellers', style: AppTheme.body(size: 18, weight: FontWeight.w700)),
-      ),
+      appBar: const PageAppBar('Best Sellers', fallback: '/'),
       body: AsyncView<List<Product>>(
         value: trending,
         onRetry: refresh,

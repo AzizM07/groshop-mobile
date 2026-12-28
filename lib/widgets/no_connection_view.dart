@@ -1,7 +1,8 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 
-const _kOrange = Color(0xFFFF7F02); // orange marque mobile
+const _kOrange = Color(0xFFFF7A2B); // orange marque mobile
 const _kDark = Color(0xFF3B2A2A);
 
 /// Écran « Pas de connexion Internet » (icône Wi-Fi + X orange).
@@ -25,7 +26,7 @@ class NoConnectionView extends StatelessWidget {
                 clipBehavior: Clip.none,
                 children: [
                   const Center(
-                    child: Icon(Icons.wifi_rounded, size: 96, color: _kDark),
+                    child: Icon(GsIcons.wifi, size: 96, color: _kDark),
                   ),
                   Positioned(
                     right: -2,
@@ -38,7 +39,7 @@ class NoConnectionView extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 3),
                       ),
-                      child: const Icon(Icons.close_rounded,
+                      child: const Icon(GsIcons.x,
                           size: 18, color: Colors.white),
                     ),
                   ),
@@ -98,7 +99,7 @@ class GenericErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, size: 72, color: _kDark),
+            const Icon(GsIcons.circleAlert, size: 72, color: _kDark),
             const SizedBox(height: 16),
             const Text(
               'Une erreur est survenue',
@@ -134,7 +135,7 @@ class OfflineBanner extends StatelessWidget {
         padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
         child: Row(
           children: [
-            const Icon(Icons.wifi_off_rounded, size: 18, color: Colors.white),
+            const Icon(GsIcons.wifiOff, size: 18, color: Colors.white),
             const SizedBox(width: 8),
             const Expanded(
               child: Text(

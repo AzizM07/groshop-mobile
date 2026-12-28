@@ -38,7 +38,7 @@ class _LiveMessagesRefreshState extends ConsumerState<LiveMessagesRefresh>
   void _refresh() {
     if (!mounted) return;
     if (ref.read(authProvider).valueOrNull?.user == null) return;
-    ref.invalidate(conversationsProvider);
+    ref.read(conversationsProvider.notifier).refresh();
   }
 
   @override

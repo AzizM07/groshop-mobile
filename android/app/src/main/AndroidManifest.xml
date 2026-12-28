@@ -7,8 +7,8 @@
          de permission échoue sur Android. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- ⭐ AdMob : identifiant publicitaire (sinon l'ID est remis à zéro par Google Play) -->
-    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+    <!-- L'app n'a plus de publicité : aucun identifiant publicitaire, même demandé par une bibliothèque -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 
     <application
         android:label="Groshop"
@@ -34,6 +34,23 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Liens groshop.tn (Google, WhatsApp…) ouverts dans l'app. Actif dès que le site publie
+                 /.well-known/assetlinks.json avec l'empreinte de l'app (Play Console → Signature d'application). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="groshop.tn" />
+                <data android:host="www.groshop.tn" />
+                <data android:pathPrefix="/produit/" />
+                <data android:pathPrefix="/medical" />
+                <data android:pathPrefix="/search" />
+                <data android:pathPrefix="/je-cherche" />
+                <data android:pathPrefix="/revendeurs" />
+                <data android:pathPrefix="/services" />
+                <data android:pathPrefix="/categories" />
             </intent-filter>
         </activity>
 

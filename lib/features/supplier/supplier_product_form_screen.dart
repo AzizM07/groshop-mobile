@@ -1,5 +1,5 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:dio/dio.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +10,9 @@ import '../../core/theme.dart';
 import '../../data/api/network_error.dart';
 import '../../data/api/product_form_api.dart';
 import '../../data/api/supplier_api.dart';
+import '../../data/models/product_perf.dart';
+import 'perf/product_notes.dart';
+import 'perf/product_score.dart';
 import '../../widgets/no_connection_view.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
@@ -201,7 +204,9 @@ String _tierRange(List<dynamic> rows, int i) {
 class SupplierProductFormScreen extends ConsumerStatefulWidget {
   /// null = ajout, sinon id du produit à modifier.
   final String? productId;
-  const SupplierProductFormScreen({super.key, this.productId});
+  /// Partie du formulaire à ouvrir (« Corriger » depuis un conseil).
+  final String? field;
+  const SupplierProductFormScreen({super.key, this.productId, this.field});
 
   @override
   ConsumerState<SupplierProductFormScreen> createState() => _SupplierProductFormScreenState();
@@ -272,7 +277,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
   bool _submitting = false;
 
   final _keys = {
-    for (final k in ['name', 'category', 'price_tiers', 'combos', 'customization', 'shipping', 'images'])
+    for (final k in ['name', 'category', 'price_tiers', 'combos', 'customization', 'shipping', 'images', 'description', 'specs_raw', 'in_stock'])
       k: GlobalKey(),
   };
 
@@ -287,59 +292,71 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     } catch (_) {}
   }
 
-  Widget _rejectionBanner() {
-    final r = _review;
-    if (r == null) return const SizedBox.shrink();
-    final status = '${r['status'] ?? ''}';
-    final reason = '${r['reason'] ?? ''}'.trim();
-    final docUrl = '${r['document_url'] ?? ''}';
-    final docName = '${r['document_name'] ?? ''}';
-    if (status == 'approved' || (status != 'rejected' && reason.isEmpty)) return const SizedBox.shrink();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFECACA)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(status == 'rejected' ? "Produit refusé par l'équipe GROSHOP" : "Message de l'équipe GROSHOP",
-              style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: const Color(0xFF7F1D1D))),
-          if (reason.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(reason, style: AppTheme.body(size: 13.5, color: const Color(0xFF7F1D1D))),
-          ],
-          if (docUrl.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            GestureDetector(
-              onTap: () async {
-                final u = Uri.tryParse(docUrl);
-                if (u != null) await launchUrl(u, mode: LaunchMode.externalApplication);
-              },
-              child: Row(children: [
-                const Icon(Icons.attach_file_rounded, size: 16, color: Color(0xFFB91C1C)),
-                const SizedBox(width: 4),
-                Flexible(child: Text(docName.isNotEmpty ? docName : 'Document joint',
-                    style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: const Color(0xFFB91C1C)))),
-              ]),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Text("Corrigez le produit puis touchez « Soumettre » pour le renvoyer en validation.",
-              style: AppTheme.body(size: 12.5, color: const Color(0xFF7F1D1D))),
-        ],
-      ),
-    );
+  /// Note de l'équipe : corriger plus bas, ou répondre.
+  Widget _noteBanner() => _review == null
+      ? const SizedBox.shrink()
+      : ProductNoteBanner(
+          key: ValueKey(_review!['acknowledged']),
+          review: {'id': widget.productId, ..._review!},
+          onFix: () => _scrollTo('images'),
+          onAnswered: (m) => setState(() => _review = {..._review!, 'acknowledged': true, 'reply': m, 'reply_kind': 'message'}),
+        );
+
+  Map<String, dynamic>? _sheet; // conseils tirés des visites et doublon de nom
+
+  Future<void> _loadSheet() async {
+    try {
+      final d = await ref.read(supplierApiProvider).productSheet(widget.productId!, const PerfPeriod('30d'));
+      if (mounted) setState(() => _sheet = d);
+    } catch (_) {}
   }
+
+  /// La note sur 100, recalculée pendant la saisie.
+  Widget _scoreCard() => ListenableBuilder(
+        listenable: Listenable.merge([
+          _name, _description,
+          for (final t in _tiers) ...[t.min, t.price],
+          for (final x in _specs) x.key,
+        ]),
+        builder: (_, __) {
+          double n(TextEditingController c) => double.tryParse(c.text.trim().replaceAll(',', '.')) ?? 0;
+          final tiers = [
+            for (final t in _tiers)
+              if (n(t.price) > 0) (qty: n(t.min) < 1 ? 1 : n(t.min).toInt(), price: n(t.price)),
+          ];
+          final d = _sheet;
+          final same = d != null &&
+              d['issues'] is List &&
+              (d['issues'] as List).contains('duplicate') &&
+              '${d['name']}'.trim().toLowerCase() == _name.text.trim().toLowerCase();
+          return FormScoreCard(
+            issues: formIssues(
+              name: _name.text,
+              category: _category,
+              description: _description.text,
+              specs: _specs.where((x) => x.key.text.trim().isNotEmpty).length,
+              photos: _images.where((i) => i.url.isNotEmpty).length,
+              tiers: tiers,
+              duplicate: same,
+            ),
+            // Seulement les conseils qui se règlent dans ce formulaire.
+            advice: [
+              if (d != null && d['advice'] is List)
+                for (final a in (d['advice'] as List).whereType<Map>())
+                  if (a['key'] != 'one_tier' || tiers.length == 1)
+                    if (adviceTip(a) case final t? when t.field != null) t,
+            ],
+            onGo: _scrollTo,
+          );
+        },
+      );
 
   @override
   void initState() {
     super.initState();
     if (_isEdit) _loadProduct();
     if (_isEdit) _loadReview();
+    if (_isEdit) _loadSheet();
     _loadStoreForfait();
   }
 
@@ -527,12 +544,12 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
             ),
           ]),
           const SizedBox(height: 8),
-          btn('Annuler le remplissage', Icons.undo_rounded, _aiUndo),
+          btn('Annuler le remplissage', GsIcons.undo2, _aiUndo),
         ] else ...[
           Text('Gagnez du temps : l’IA reconnaît le produit à partir du nom et de la photo, puis écrit la description et les caractéristiques.',
               style: AppTheme.body(size: 12.5, color: _ink)),
           const SizedBox(height: 8),
-          btn('Remplir avec l’IA', Icons.auto_awesome_rounded, _aiFill, filled: true),
+          btn('Remplir avec l’IA', GsIcons.sparkles, _aiFill, filled: true),
           if (_aiMsg.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -605,6 +622,8 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
       if (!mounted) return;
       _hydrate(p);
       setState(() => _pageLoading = false);
+      final f = widget.field;
+      if (f != null) WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(f));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -799,18 +818,18 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     final errs = <String, String>{};
     if (_name.text.trim().isEmpty) errs['name'] = 'Nom requis';
     if (_category.isEmpty) errs['category'] = 'Catégorie requise';
-    if (_videoUploading) errs['images'] = 'Attends la fin de l’upload vidéo';
-    if (_images.any((i) => i.uploading)) errs['images'] = 'Attends la fin des uploads';
+    if (_videoUploading) errs['images'] = 'Attendez la fin de l’upload vidéo';
+    if (_images.any((i) => i.uploading)) errs['images'] = 'Attendez la fin des uploads';
 
     final complete = _tiers.where((t) => t.complete).toList();
     if (complete.isEmpty) {
-      errs['price_tiers'] = 'Ajoute au moins une tranche de prix';
+      errs['price_tiers'] = 'Ajoutez au moins une tranche de prix';
     } else if (!_tierIssues(_tiers).ok) {
-      errs['price_tiers'] = 'Corrige les tranches en rouge';
+      errs['price_tiers'] = 'Corrigez les tranches en rouge';
     }
 
     if (!_followsForfait && _shipMode == 'tiered' && !_shipTiers.any((t) => t.complete)) {
-      errs['shipping'] = 'Ajoute au moins une tranche de livraison';
+      errs['shipping'] = 'Ajoutez au moins une tranche de livraison';
     }
     if (!_followsForfait && _shipMode == 'per_block' && (_blockSize.text.trim().isEmpty || _blockPrice.text.trim().isEmpty)) {
       errs['shipping'] = 'Renseigne le palier et le frais par palier';
@@ -827,7 +846,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
         break;
       }
       if (!_tierIssues(c.tiers).ok || !hasTiers) {
-        errs['combos'] = 'Corrige les tranches des prix par variante';
+        errs['combos'] = 'Corrigez les tranches des prix par variante';
         break;
       }
       comboKeys.add(named.map((g) => c.sel[g.gi]).join('|'));
@@ -838,7 +857,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
 
     final customFields = _custFields.where((f) => f.label.text.trim().isNotEmpty).toList();
     if (_custAllow && customFields.isEmpty) {
-      errs['customization'] = "Ajoute au moins un champ que l'acheteur devra remplir";
+      errs['customization'] = "Ajoutez au moins un champ que l'acheteur devra remplir";
     }
     if (_custAllow && _custMode == 'fixed' && _custExtra.text.trim().isNotEmpty) {
       final v = _num(_custExtra.text);
@@ -994,7 +1013,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.error_outline_rounded, size: 40, color: _red),
+                    const Icon(GsIcons.circleAlert, size: 40, color: _red),
                     const SizedBox(height: 12),
                     Text('Impossible de charger le produit',
                         style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
@@ -1005,20 +1024,22 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
               ),
             );
     } else {
-      body = ListView(
+      // Toutes les sections sont construites : un conseil peut faire défiler jusqu'à la sienne.
+      body = SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        children: [
-          if (_isEdit) _rejectionBanner(),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_isEdit) _noteBanner(),
+          _scoreCard(),
           if (_errors.isNotEmpty) _errorBanner(),
           _mediaSection(),
           _generalSection(),
-          _stockSection(),
+          KeyedSubtree(key: _keys['in_stock'], child: _stockSection()),
           _priceSection(),
           _shippingSection(),
           _variantsSection(),
-          _specsSection(),
+          KeyedSubtree(key: _keys['specs_raw'], child: _specsSection()),
           _customizationSection(),
-        ],
+        ]),
       );
     }
 
@@ -1041,7 +1062,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
         child: Row(
           children: [
-            _circleBtn(Icons.arrow_back_rounded, _back),
+            _circleBtn(GsIcons.arrowLeft, _back),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1061,7 +1082,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                 ],
               ),
             ),
-            if (!(_isEdit && _pageLoading)) _circleBtn(Icons.visibility_outlined, _showPreview, tint: true),
+            if (!(_isEdit && _pageLoading)) _circleBtn(GsIcons.eye, _showPreview, tint: true),
           ],
         ),
       );
@@ -1115,7 +1136,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                             : Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const Icon(Icons.check_circle_outline_rounded, size: 18, color: Colors.white),
+                                  const Icon(GsIcons.circleCheck, size: 18, color: Colors.white),
                                   const SizedBox(width: 7),
                                   Flexible(
                                     child: Text(_isEdit ? 'Enregistrer et soumettre' : 'Soumettre',
@@ -1163,7 +1184,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
           children: [
             Row(
               children: [
-                const Icon(Icons.warning_amber_rounded, size: 19, color: _red),
+                const Icon(GsIcons.triangleAlert, size: 19, color: _red),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1339,7 +1360,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.add_rounded, size: 17, color: _orange),
+                const Icon(GsIcons.plus, size: 17, color: _orange),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(t, style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _orange)),
@@ -1358,7 +1379,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
             width: size,
             height: size,
             decoration: BoxDecoration(color: _redSoft, borderRadius: BorderRadius.circular(12)),
-            child: const Icon(Icons.delete_outline_rounded, size: 18, color: _red),
+            child: const Icon(GsIcons.trash2, size: 18, color: _red),
           ),
         ),
       );
@@ -1432,7 +1453,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
   // ═══════ Section : médias ═══════
   Widget _mediaSection() => _section(
         key: _keys['images'],
-        icon: Icons.image_outlined,
+        icon: GsIcons.image,
         title: 'Images & vidéo',
         children: [
           Wrap(
@@ -1453,7 +1474,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.add_photo_alternate_outlined, size: 24, color: _orange),
+                      const Icon(GsIcons.imagePlus, size: 24, color: _orange),
                       const SizedBox(height: 4),
                       Text('Ajouter', style: AppTheme.body(size: 11, weight: FontWeight.w700, color: _orange)),
                     ],
@@ -1524,7 +1545,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                     : Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.videocam_outlined, size: 24, color: _faint),
+                          const Icon(GsIcons.video, size: 24, color: _faint),
                           const SizedBox(height: 4),
                           Text('Ajouter une vidéo · MP4, MOV · max 100 Mo',
                               style: AppTheme.body(size: 11.5, color: _mute)),
@@ -1561,7 +1582,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                       width: 84,
                       height: 84,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: _faint)),
+                      errorBuilder: (_, __, ___) => const Icon(GsIcons.imageOff, color: _faint)),
             ),
             if (!im.uploading) ...[
               Positioned(
@@ -1573,7 +1594,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                     width: 22,
                     height: 22,
                     decoration: const BoxDecoration(color: Color(0x991E1E2D), shape: BoxShape.circle),
-                    child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+                    child: const Icon(GsIcons.x, size: 14, color: Colors.white),
                   ),
                 ),
               ),
@@ -1589,7 +1610,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                       color: im.primary ? _orange : const Color(0x991E1E2D),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(im.primary ? Icons.star_rounded : Icons.star_border_rounded,
+                    child: Icon(im.primary ? Icons.star_rounded : GsIcons.star,
                         size: 15, color: Colors.white),
                   ),
                 ),
@@ -1605,7 +1626,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     final catLabel = _categoryLabel(cats.valueOrNull ?? const []);
 
     return _section(
-      icon: Icons.inventory_2_outlined,
+      icon: GsIcons.package,
       title: 'Général',
       children: [
         Container(
@@ -1642,7 +1663,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                           style: AppTheme.body(size: 13.5, color: catLabel != null ? _ink : _faint),
                         ),
                       ),
-                      const Icon(Icons.keyboard_arrow_down_rounded, color: _mute),
+                      const Icon(GsIcons.chevronDown, color: _mute),
                     ],
                   ),
                 ),
@@ -1665,7 +1686,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
           ],
         ),
         _field('Référence', _reference, 'Ex : TS-180-BLK', helper: 'Code produit / fabricant (optionnel)'),
-        _field('Description', _description, 'Matière, finitions, taille du lot…', maxLines: 5),
+        KeyedSubtree(key: _keys['description'], child: _field('Description', _description, 'Matière, finitions, taille du lot…', maxLines: 5)),
 
       ],
     );
@@ -1765,7 +1786,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                   style: AppTheme.body(
                       size: 14, weight: on ? FontWeight.w700 : FontWeight.w500, color: on ? _orange : _ink)),
             ),
-            if (on) const Icon(Icons.check_rounded, size: 18, color: _orange),
+            if (on) const Icon(GsIcons.check, size: 18, color: _orange),
           ],
         ),
       ),
@@ -1831,7 +1852,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
               padding: const EdgeInsets.only(top: 4),
               child: Row(
                 children: [
-                  const Icon(Icons.warning_amber_rounded, size: 13, color: _red),
+                  const Icon(GsIcons.triangleAlert, size: 13, color: _red),
                   const SizedBox(width: 4),
                   Expanded(child: Text(errs[i]!, style: AppTheme.body(size: 11.5, color: _red))),
                 ],
@@ -1847,7 +1868,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
   // FORM_PRODUIT_V105
   // ═══════ Section : caractéristiques (comme le web) ═══════
   Widget _specsSection() => _section(
-        icon: Icons.list_alt_rounded,
+        icon: GsIcons.list,
         title: 'Caractéristiques',
         children: [
           for (final r in _specs)
@@ -1921,7 +1942,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     final unit = _unit.text.trim().isEmpty ? 'pièce' : _unit.text.trim();
     return _section(
       key: _keys['price_tiers'],
-      icon: Icons.sell_outlined,
+      icon: GsIcons.tag,
       title: _isRetail ? 'Prix à la pièce' : 'Prix de gros',
       trailing: _isRetail ? null : Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1934,14 +1955,14 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
           value: _isRetail,
           onChanged: _toggleRetail,
           title: 'Vente au détail (à la pièce)',
-          desc: 'Active si tu vends ce produit uniquement à l’unité : un seul prix, sans minimum. Le badge « Détail » s’affichera sur le produit.',
+          desc: 'Activez si vous vendez ce produit uniquement à l’unité : un seul prix, sans minimum. Le badge « Détail » s’affichera sur le produit.',
         ),
         const SizedBox(height: 12),
         if (_isRetail) ...[
           _retailEditor(),
           _errText(_errors['price_tiers']),
         ] else ...[
-        _info(Icons.sell_outlined,
+        _info(GsIcons.tag,
             'Fixe un prix qui baisse selon la quantité commandée, c’est le principe du gros. Ex : 1–9 à 25 TND, 10–49 à 22 TND, 50+ à 18 TND. La première tranche définit la quantité minimum de commande (MOQ).'),
         _tierEditor(_tiers),
         _errText(_errors['price_tiers']),
@@ -1964,16 +1985,16 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
     final named = _namedGroups;
     return _section(
       key: _keys['combos'],
-      icon: Icons.style_outlined,
+      icon: GsIcons.tags,
       title: 'Choix & variantes',
       children: [
-        _info(Icons.auto_awesome_outlined,
-            'Optionnel. Crée un choix (ex : Couleur) avec ses variantes (Rouge, Bleu…) si l’acheteur doit sélectionner une option. Tu pourras ensuite fixer un prix pour une combinaison précise.'),
+        _info(GsIcons.sparkles,
+            'Optionnel. Créez un choix (ex : Couleur) avec ses variantes (Rouge, Bleu…) si l’acheteur doit sélectionner une option. Vous pourrez ensuite fixer un prix pour une combinaison précise.'),
         for (var gi = 0; gi < _groups.length; gi++) _groupCard(gi),
         _addBtn('Ajouter un choix (${_groups.length}/20)',
             _groups.length >= 20 ? null : () => setState(() => _groups.add(_Group()))),
         if (named.isEmpty)
-          _helper('Ajoute au moins un choix avec ses variantes pour fixer un prix spécifique à une combinaison.')
+          _helper('Ajoutez au moins un choix avec ses variantes pour fixer un prix spécifique à une combinaison.')
         else ...[
           const SizedBox(height: 18),
           const Divider(color: _line, height: 1),
@@ -2042,7 +2063,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                             )
                           : v.imageUrl.isNotEmpty
                               ? Image.network(v.imageUrl, fit: BoxFit.cover)
-                              : const Icon(Icons.add_photo_alternate_outlined, size: 18, color: _faint),
+                              : const Icon(GsIcons.imagePlus, size: 18, color: _faint),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -2116,7 +2137,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
           child: DropdownButton<String>(
             value: value,
             hint: Text(hint, style: AppTheme.body(size: 13, color: _faint)),
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _mute),
+            icon: const Icon(GsIcons.chevronDown, color: _mute),
             borderRadius: BorderRadius.circular(14),
             style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _ink),
             items: items.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
@@ -2139,7 +2160,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
               onChanged: (v) => setState(() => _custAllow = v),
               title: 'Autoriser la personnalisation',
               desc: "L'acheteur pourra remplir des champs (nom, photo, fichier…) avant de commander.",
-              icon: Icons.auto_awesome_outlined,
+              icon: GsIcons.sparkles,
             ),
             if (_custAllow) ...[
               const SizedBox(height: 16),
@@ -2162,8 +2183,8 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                 _field('Surcoût par unité (TND)', _custExtra, '0.000',
                     number: true, helper: 'Laisser à 0 si le prix perso est déjà inclus.'),
               ] else
-                _info(Icons.warning_amber_rounded,
-                    'Chaque demande arrivera dans ta messagerie. Tu répondras avec un prix et une validité. L’acheteur pourra accepter pour ajouter au panier.',
+                _info(GsIcons.triangleAlert,
+                    'Chaque demande arrivera dans votre messagerie. Vous répondrez avec un prix et une validité. L’acheteur pourra accepter pour ajouter au panier.',
                     warn: true),
               const Divider(color: _line, height: 1),
               const SizedBox(height: 14),
@@ -2327,7 +2348,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
           child: DropdownButton<String>(
             value: value,
             isExpanded: true,
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _mute),
+            icon: const Icon(GsIcons.chevronDown, color: _mute),
             borderRadius: BorderRadius.circular(14),
             style: AppTheme.body(size: 13, weight: FontWeight.w600, color: _ink),
             items: items.map((o) => DropdownMenuItem(value: o.$1, child: Text(o.$2))).toList(),
@@ -2338,7 +2359,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
 
   // ═══════ Section : disponibilité ═══════
   Widget _stockSection() => _section(
-        icon: Icons.layers_outlined,
+        icon: GsIcons.layers,
         title: 'Disponibilité',
         children: [
           _seg<bool>(const [(true, 'En stock'), (false, 'Hors stock')], _inStock,
@@ -2350,7 +2371,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
   // ═══════ Section : livraison ═══════
   Widget _shippingSection() => _section(
         key: _keys['shipping'],
-        icon: Icons.local_shipping_outlined,
+        icon: GsIcons.truck,
         title: 'Livraison',
         children: [
           if (_storeForfait != null) ...[
@@ -2518,7 +2539,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                   if (primary != null)
                     Image.network(primary.url, fit: BoxFit.cover)
                   else
-                    const Center(child: Icon(Icons.image_outlined, size: 40, color: _faint)),
+                    const Center(child: Icon(GsIcons.image, size: 40, color: _faint)),
                   Positioned(
                     top: 10,
                     left: 10,
@@ -2542,7 +2563,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.auto_awesome, size: 12, color: _orange),
+                            const Icon(GsIcons.sparkles, size: 12, color: _orange),
                             const SizedBox(width: 4),
                             Text('Perso', style: AppTheme.body(size: 10.5, weight: FontWeight.w700, color: _orange)),
                           ],
@@ -2567,7 +2588,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
             child: _priceHidden
                 ? Row(
                     children: [
-                      const Icon(Icons.lock_outline_rounded, size: 15, color: _amber),
+                      const Icon(GsIcons.lock, size: 15, color: _amber),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text('Prix réservé aux boutiques vérifiées',
@@ -2576,7 +2597,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
                     ],
                   )
                 : firstTier == null
-                    ? Text('Ajoute une tranche de prix…', style: AppTheme.body(size: 12.5, color: _faint))
+                    ? Text('Ajoutez une tranche de prix…', style: AppTheme.body(size: 12.5, color: _faint))
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -2620,7 +2641,7 @@ class _SupplierProductFormScreenState extends ConsumerState<SupplierProductFormS
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(Icons.local_shipping_outlined, size: 15, color: _faint),
+              const Icon(GsIcons.truck, size: 15, color: _faint),
               const SizedBox(width: 6),
               Expanded(
                 child: Text('$ship · ${_deliveryDays.text.trim().isEmpty ? 3 : _deliveryDays.text.trim()} j',

@@ -76,7 +76,9 @@ class _CsrfRefreshInterceptor extends QueuedInterceptor {
     final recentlyRefreshed = _lastRefresh != null &&
         DateTime.now().difference(_lastRefresh!) < const Duration(seconds: 10);
 
-    final ok = recentlyRefreshed || await _refresh();
+    final ok = recentlyRefreshed ? true : await _refresh();
+    // Réseau coupé pendant le renouvellement : la session est toujours bonne, on ne déconnecte pas.
+    if (ok == null) return handler.next(response);
     if (!ok) {
       // Refresh refusé (refresh token expiré ou révoqué, ex. après un
       // changement de mot de passe sur un autre appareil) → session morte.
@@ -98,7 +100,8 @@ class _CsrfRefreshInterceptor extends QueuedInterceptor {
     handler.next(err);
   }
 
-  Future<bool> _refresh() async {
+  /// true = renouvelée, false = refusée par le serveur, null = serveur injoignable.
+  Future<bool?> _refresh() async {
     try {
       final csrf = await _store.read('csrftoken', _base);
       final r = await _raw.post('/auth/refresh/',
@@ -107,7 +110,7 @@ class _CsrfRefreshInterceptor extends QueuedInterceptor {
       if (ok) _lastRefresh = DateTime.now();
       return ok;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 

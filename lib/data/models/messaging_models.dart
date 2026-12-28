@@ -38,9 +38,35 @@ class ChatBuyer {
       );
 }
 
+/// Produit dont parle un message.
+class ChatProduct {
+  final String id, name;
+  final String? image;
+  final bool inMedical;
+  final double price, oldPrice; // connus seulement quand on vient de la fiche
+  const ChatProduct({required this.id, required this.name, this.image, this.inMedical = false, this.price = 0, this.oldPrice = 0});
+
+  String get route => inMedical ? '/medical/produit/$id' : '/produit/$id';
+
+  static ChatProduct? from(dynamic j) => j is Map && j['id'] != null
+      ? ChatProduct(
+          id: '${j['id']}',
+          name: '${j['name'] ?? ''}',
+          image: (j['image']?.toString().isEmpty ?? true) ? null : j['image'].toString(),
+          inMedical: j['in_medical'] == true,
+        )
+      : null;
+}
+
+/// État d'un de MES messages.
+enum SendStatus { sending, failed, sent, delivered, seen }
+
 class ChatMessage {
+  final ChatProduct? product;
+  final SendStatus? local; // sending / failed : pas encore confirmé par le serveur
   final String id, senderId, content;
   final String? attachmentUrl, messageType;
+  final Map<String, dynamic>? quote; // devis (demande de personnalisation)
   final bool isRead;
   final DateTime? createdAt;
 
@@ -52,11 +78,23 @@ class ChatMessage {
     this.messageType,
     this.isRead = false,
     this.createdAt,
+    this.product,
+    this.local,
+    this.quote,
   });
+
+  SendStatus status(DateTime? deliveredAt) =>
+      local ??
+      (isRead
+          ? SendStatus.seen
+          : (deliveredAt != null && createdAt != null && !deliveredAt.isBefore(createdAt!)
+              ? SendStatus.delivered
+              : SendStatus.sent));
 
   bool get isText => messageType == null || messageType == 'text';
 
-  ChatMessage copyWith({bool? isRead}) => ChatMessage(
+  ChatMessage copyWith({bool? isRead, SendStatus? local}) => ChatMessage(
+        product: product, quote: quote, local: local ?? this.local,
         id: id, senderId: senderId, content: content,
         attachmentUrl: attachmentUrl, messageType: messageType,
         isRead: isRead ?? this.isRead, createdAt: createdAt,
@@ -70,10 +108,15 @@ class ChatMessage {
         messageType: j['message_type']?.toString(),
         isRead: _b(j['is_read']),
         createdAt: _dt(j['created_at']),
+        product: ChatProduct.from(j['product']),
+        quote: j['quote'] is Map ? (j['quote'] as Map).cast<String, dynamic>() : null,
       );
 }
 
 class Conversation {
+  final String? lastSenderId;
+  final SendStatus? lastStatus; // seulement quand le dernier message est de moi
+  final List<String> productNames;
   final String id;
   final ChatSupplierInfo? supplier;
   final ChatBuyer? buyer;
@@ -96,7 +139,16 @@ class Conversation {
     this.unreadCount = 0,
     this.productName,
     this.productId,
+    this.lastSenderId,
+    this.lastStatus,
+    this.productNames = const [],
   });
+
+  Conversation read() => Conversation(
+        id: id, supplier: supplier, buyer: buyer, supplierName: supplierName, buyerName: buyerName,
+        lastMessage: lastMessage, lastMsgAt: lastMsgAt, productName: productName, productId: productId,
+        lastSenderId: lastSenderId, lastStatus: lastStatus, productNames: productNames,
+      );
 
   // Alias pour compat avec l'écran fournisseur.
   String? get lastMessagePreview => lastMessage;
@@ -114,6 +166,16 @@ class Conversation {
       lastMessage: (lm is Map) ? lm['content']?.toString() : null,
       lastMsgAt: _dt(j['last_msg_at']) ?? (lm is Map ? _dt(lm['created_at']) : null),
       unreadCount: _i(j['unread_count']),
+      lastSenderId: lm is Map && lm['sender_id'] != null ? '${lm['sender_id']}' : null,
+      lastStatus: lm is Map
+          ? switch (lm['status']) {
+              'seen' => SendStatus.seen,
+              'delivered' => SendStatus.delivered,
+              'sent' => SendStatus.sent,
+              _ => lm['is_read'] == true ? SendStatus.seen : SendStatus.sent,
+            }
+          : null,
+      productNames: j['product_names'] is List ? (j['product_names'] as List).map((e) => '$e').toList() : const [],
       productName: j['product_name']?.toString(),
       productId: j['product_id'] == null ? null : '${j['product_id']}',
     );
@@ -126,6 +188,8 @@ class ConversationDetail {
   final ChatBuyer? buyer;
   final String supplierName, buyerName, supplierSlug;
   final String? productName, productId;
+  final ChatProduct? contextProduct; // produit choisi mais dont on n'a pas encore parlé
+  final DateTime? deliveredAt;
   final List<ChatMessage> messages;
   final DateTime? serverTime;
   /// ⭐ Déc. 2026 : j'ai bloqué l'autre personne / elle m'a bloqué.
@@ -142,6 +206,8 @@ class ConversationDetail {
     this.productId,
     this.messages = const [],
     this.serverTime,
+    this.contextProduct,
+    this.deliveredAt,
     this.blockedByMe = false,
     this.blockedMe = false,
   });
@@ -162,6 +228,8 @@ class ConversationDetail {
           ? (j['messages'] as List).whereType<Map>().map(ChatMessage.fromJson).toList()
           : const [],
       serverTime: _dt(j['server_time']),
+      contextProduct: ChatProduct.from(j['context_product']),
+      deliveredAt: _dt(j['delivered_at']),
       blockedByMe: j['blocked_by_me'] == true,
       blockedMe: j['blocked_me'] == true,
     );
@@ -171,14 +239,15 @@ class ConversationDetail {
 class PollResult {
   final List<ChatMessage> messages;
   final List<String> readIds;
-  final DateTime? serverTime;
-  const PollResult({this.messages = const [], this.readIds = const [], this.serverTime});
+  final DateTime? serverTime, deliveredAt;
+  const PollResult({this.messages = const [], this.readIds = const [], this.serverTime, this.deliveredAt});
 
   factory PollResult.fromJson(Map j) => PollResult(
         messages: (j['messages'] is List)
             ? (j['messages'] as List).whereType<Map>().map(ChatMessage.fromJson).toList()
             : const [],
         readIds: (j['read_ids'] is List) ? (j['read_ids'] as List).map((e) => '$e').toList() : const [],
+        deliveredAt: _dt(j['delivered_at']),
         serverTime: _dt(j['server_time']),
       );
 }

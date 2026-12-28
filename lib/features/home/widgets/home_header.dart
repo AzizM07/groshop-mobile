@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' hide Category;
@@ -8,11 +9,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:lottie/lottie.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/category.dart';
+import '../../../state/auth_provider.dart';
+import '../../../state/cart_provider.dart';
 import '../../../state/notif_inbox_provider.dart';
+import '../../shell/bottom_bar.dart' show CountDot;
+import '../../search/pick_search_image.dart';
 import '../../search/search_screen.dart' show CatalogPrefetch;
 import '../../../widgets/snow_cap.dart'; // SNOW_CAP_V1 : neige sur la barre (15 déc. → 10 janv.)
 
@@ -24,7 +28,7 @@ import '../../../widgets/snow_cap.dart'; // SNOW_CAP_V1 : neige sur la barre (15
 const _hideLogoOnScroll = true;
 
 /// Hauteur du logo dans le header.
-const _logoHeight = 30.0;
+const _logoHeight = 34.0;
 
 /// L'ancienne animation Lottie du logo au lancement.
 /// false = remplacée par le logo fixe à gauche (nouveau design).
@@ -181,7 +185,7 @@ class HomeHeader extends ConsumerWidget {
                       ),
                     Padding(
                       padding: EdgeInsets.fromLTRB(12, (showIntro || showLogo) ? 6 : 8, 12, 4),
-                      child: SnowCap(height: 46, seed: 23, child: HomeSearchBar(query: initialQuery, branded: true)),
+                      child: SnowCap(height: 46, seed: 23, child: HomeSearchBar(query: initialQuery)),
                     ),
                     _CategoryTabs(
                       tabs: tabs,
@@ -326,22 +330,38 @@ class _HeaderBackground extends StatelessWidget {
   }
 }
 
-/// Cloche (notifications) avec pastille orange.
+/// Notifications, compte et panier (même place que sur le site).
 class _HeaderActions extends ConsumerWidget {
   const _HeaderActions();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notif = ref.watch(notifUnreadProvider);
+    final cart = ref.watch(cartProvider.select((c) => c.count));
+    final auth = ref.watch(authProvider).valueOrNull;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _ActionIcon(
-          icon: Icons.notifications_none_rounded,
+          icon: GsIcons.bell,
           label: 'Notifications',
           count: notif,
           onTap: () => context.push('/notifications'),
         ),
+        if (!(auth?.isSupplier ?? false)) ...[
+          _ActionIcon(
+            icon: GsIcons.user,
+            label: 'Compte',
+            count: 0,
+            onTap: () => (auth?.isAuthenticated ?? false) ? context.go('/dashboard') : context.push('/login'),
+          ),
+          _ActionIcon(
+            icon: GsIcons.shoppingCart,
+            label: 'Panier',
+            count: cart,
+            onTap: () => context.go('/panier'),
+          ),
+        ],
       ],
     );
   }
@@ -363,30 +383,18 @@ class _ActionIcon extends StatelessWidget {
         onTap: onTap,
         customBorder: const CircleBorder(),
         child: SizedBox(
-          width: 44,
+          width: 42,
           height: 40,
           child: Stack(
             alignment: Alignment.center,
             clipBehavior: Clip.none,
             children: [
-              Icon(icon, size: 25, color: const Color(0xFF1F2937)),
+              Icon(icon, size: 23, color: const Color(0xFF0F1419)),
               if (count > 0)
                 Positioned(
                   top: 2,
-                  right: 4,
-                  child: Container(
-                    constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                    child: Text(count > 9 ? '9+' : '$count',
-                        style: const TextStyle(
-                            color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700, height: 1.1)),
-                  ),
+                  right: 1,
+                  child: CountDot(count),
                 ),
             ],
           ),
@@ -457,72 +465,19 @@ class _RenderMeasureSize extends RenderProxyBox {
   }
 }
 
-/// Barre de recherche GROSHOP : texte + recherche par photo + bouton loupe orange.
-/// Publique : réutilisée par l'accueil (dans [HomeHeader]) ET l'écran Catégories.
-/// [dark] = true sur fond orange (pas de bordure), false sur fond blanc (bordure grise).
+/// Barre de recherche de l'accueil : photo, texte qui change, bouton loupe orange.
 class HomeSearchBar extends StatefulWidget {
-  final bool dark;
   final String? query;
-
-  /// false = pas de bouton loupe orange à droite ; une loupe grise est
-  /// affichée à gauche à la place (header de l'accueil, nouveau design).
-  final bool showSearchButton;
-
-  /// true = style de l'accueil : bordure orange + bouton « Rechercher » orange.
-  final bool branded;
-  const HomeSearchBar({
-    super.key,
-    this.dark = false,
-    this.query,
-    this.showSearchButton = true,
-    this.branded = false,
-  });
+  const HomeSearchBar({super.key, this.query});
 
   @override
   State<HomeSearchBar> createState() => _HomeSearchBarState();
 }
 
 class _HomeSearchBarState extends State<HomeSearchBar> {
-  final _picker = ImagePicker();
-
   void _openEntry() => context.push('/recherche', extra: widget.query);
 
-  Future<void> _visualSearch() async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 6),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choisir dans la galerie'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Prendre une photo'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-            const SizedBox(height: 6),
-          ],
-        ),
-      ),
-    );
-    if (source == null) return;
-    try {
-      final x = await _picker.pickImage(source: source, imageQuality: 85);
-      if (x == null || !mounted) return;
-      context.push('/visual-search', extra: x.path);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Impossible d’ouvrir l’image.')),
-        );
-      }
-    }
-  }
+  Future<void> _visualSearch() => pickSearchImage(context);
 
   /// SEARCH_HOME_V36 (comme le site) : contour orange, appareil photo à gauche,
   /// « Rechercher » + un mot qui change tout seul, bouton rond orange avec la loupe.
@@ -542,7 +497,7 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
           behavior: HitTestBehavior.opaque,
           child: const Padding(
             padding: EdgeInsetsDirectional.only(start: 2, end: 8, top: 8, bottom: 8),
-            child: Icon(Icons.photo_camera_outlined, size: 20, color: muted),
+            child: Icon(GsIcons.camera, size: 20, color: muted),
           ),
         ),
         Container(width: 1, height: 18, color: const Color(0xFFDCE0E5)),
@@ -573,7 +528,7 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
               color: const Color(0xFFFF7A2B),
               borderRadius: BorderRadius.circular(999),
             ),
-            child: const Icon(Icons.search_rounded, size: 20, color: Colors.white),
+            child: const Icon(GsIcons.search, size: 20, color: Colors.white),
           ),
         ),
       ]),
@@ -581,73 +536,7 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final hasQuery = (widget.query ?? '').trim().isNotEmpty;
-    if (widget.branded) return _brandedBar(hasQuery);
-    final withButton = widget.showSearchButton;
-    return Container(
-      height: 42,
-      padding: EdgeInsetsDirectional.only(start: withButton ? 16 : 12, end: withButton ? 4 : 6),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(21),
-        border: widget.dark ? null : Border.all(color: const Color(0xFFD1D5DB), width: 1.4),
-        boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 8, offset: Offset(0, 2))],
-      ),
-      child: Row(children: [
-        if (!withButton)
-          GestureDetector(
-            onTap: _openEntry,
-            behavior: HitTestBehavior.opaque,
-            child: const Padding(
-              padding: EdgeInsetsDirectional.only(end: 8),
-              child: Icon(Icons.search_rounded, size: 21, color: Color(0xFF6B7280)),
-            ),
-          ),
-        Expanded(
-          child: GestureDetector(
-            onTap: _openEntry,
-            behavior: HitTestBehavior.opaque,
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(
-                hasQuery ? widget.query!.trim() : 'Rechercher sur Groshop.tn',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(
-                  size: 14,
-                  color: hasQuery ? const Color(0xFF0F1419) : const Color(0xFF8A939E),
-                ),
-              ),
-            ),
-          ),
-        ),
-        GestureDetector(
-          onTap: _visualSearch,
-          behavior: HitTestBehavior.opaque,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Icon(Icons.photo_camera_outlined, size: 22, color: Color(0xFF374151)),
-          ),
-        ),
-        if (withButton) ...[
-          const SizedBox(width: 2),
-          GestureDetector(
-            onTap: _openEntry,
-            child: Container(
-              width: 48,
-              height: 34,
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                borderRadius: BorderRadius.circular(17),
-              ),
-              child: const Icon(Icons.search_rounded, size: 21, color: Colors.white),
-            ),
-          ),
-        ],
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => _brandedBar((widget.query ?? '').trim().isNotEmpty);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -770,7 +659,7 @@ class _CategoryTabsState extends State<_CategoryTabs> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (var i = 0; i < tabs.length; i++)
+                for (var i = 0; i < tabs.length; i++) ...[
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => _tap(i),
@@ -802,6 +691,8 @@ class _CategoryTabsState extends State<_CategoryTabs> {
                       ),
                     ),
                   ),
+                  if (i == 0) const _WantedTab(), // « Je cherche », juste après « Pour vous »
+                ],
               ],
             ),
             if (showBar)
@@ -815,7 +706,7 @@ class _CategoryTabsState extends State<_CategoryTabs> {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     // « Pour vous » : trait orange ; une catégorie : trait noir
-                    color: active == 0 ? const Color(0xFFFF7F02) : const Color(0xFF0F1419),
+                    color: active == 0 ? const Color(0xFFFF7A2B) : const Color(0xFF0F1419),
                     borderRadius: const BorderRadius.all(Radius.circular(2)),
                   ),
                 ),
@@ -825,6 +716,75 @@ class _CategoryTabsState extends State<_CategoryTabs> {
       ),
     );
   }
+}
+
+/// Onglet « Je cherche » : dégradé GROSHOP, mégaphone qui sonne toutes les 3 s.
+class _WantedTab extends StatefulWidget {
+  const _WantedTab();
+  @override
+  State<_WantedTab> createState() => _WantedTabState();
+}
+
+class _WantedTabState extends State<_WantedTab> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 3));
+
+  static final _angle = TweenSequence<double>([
+    for (final a in const [-16.0, 14.0, -16.0, 14.0, -16.0, 14.0]) TweenSequenceItem(tween: Tween(begin: a, end: a), weight: 4),
+    TweenSequenceItem(tween: ConstantTween(0), weight: 76),
+  ]);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final off = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (off) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        child: GestureDetector(
+          onTap: () => context.push('/je-cherche'),
+          child: Container(
+            height: 34,
+            margin: const EdgeInsets.only(top: 4, left: 4, right: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: const BoxDecoration(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(5)),
+              gradient: LinearGradient(
+                colors: [Color(0xFFFF8A00), Color(0xFFF2466F), Color(0xFFC23BE0)],
+                stops: [0, .6, 1],
+              ),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _c,
+                  builder: (_, child) {
+                    final a = _angle.transform(_c.value);
+                    return Transform.rotate(angle: a * 3.14159 / 180, child: Transform.scale(scale: a == 0 ? 1 : 1.12, child: child));
+                  },
+                  child: const Icon(GsIcons.megaphone, size: 16, color: Colors.white),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text('Je cherche',
+                  maxLines: 1,
+                  style: AppTheme.body(size: 14.5, weight: FontWeight.w600, color: Colors.white).copyWith(height: 1.2)),
+            ]),
+          ),
+        ),
+      );
 }
 
 /// « Rechercher une valise / un vase / un porte-clés » : le mot change toutes les 3 s
@@ -880,7 +840,7 @@ class _RotatingSearchWordsState extends State<_RotatingSearchWords> with SingleT
       builder: (context, lang, _) {
         final (prefix, words) = _words[lang] ?? _words['fr']!;
         final list = [...words, words.first];
-        return Row(children: [
+        return Row(textDirection: lang == 'ar' ? TextDirection.rtl : null, children: [
           Text.raw(prefix, maxLines: 1, style: AppTheme.body(size: 16, color: const Color(0xFF6B7785))),
           const SizedBox(width: 5),
           Expanded(

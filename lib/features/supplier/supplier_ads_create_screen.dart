@@ -2,6 +2,7 @@
 //   1. Format (produit sponsorisé ou bannière)   2. Contenu (produit — ou image + lien)
 //   3. Durée et date (disponibilité vérifiée en direct)   4. Paiement (D17 ou espèces)
 // La place est réservée 48 h ; le site choisit lui-même où afficher la publicité.
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
@@ -20,7 +21,7 @@ const _ink = Color(0xFF0A0A2A);
 const _mute = Color(0xFF5B6075);
 const _faint = Color(0xFF9AA3AE);
 const _line = Color(0xFFECEEF2);
-const _orange = Color(0xFFFF5E00);
+const _orange = Color(0xFFFF8A00);
 const _orangeSoft = Color(0xFFFFF1E8);
 const _green = Color(0xFF127A45);
 const _greenSoft = Color(0xFFE8F7EE);
@@ -285,7 +286,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
               ),
               if (trailing != null) ...[const SizedBox(width: 8), trailing],
               const SizedBox(width: 6),
-              Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+              Icon(selected ? Icons.radio_button_checked_rounded : GsIcons.circle,
                   color: selected ? _orange : _faint),
             ]),
           ),
@@ -298,11 +299,11 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
           width: w,
           height: h,
           child: url.isEmpty
-              ? Container(color: _line, child: const Icon(Icons.inventory_2_outlined, color: _faint, size: 20))
+              ? Container(color: _line, child: const Icon(GsIcons.package, color: _faint, size: 20))
               : Image.network(url,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) =>
-                      Container(color: _line, child: const Icon(Icons.inventory_2_outlined, color: _faint, size: 20))),
+                      Container(color: _line, child: const Icon(GsIcons.package, color: _faint, size: 20))),
         ),
       );
 
@@ -344,7 +345,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
               _type = 'product';
               _invalidateAvail();
             }),
-            leading: _iconBox(Icons.sell_outlined),
+            leading: _iconBox(GsIcons.tag),
             title: tr('Produit sponsorisé'),
             sub: tr('Votre produit apparaît en tête de la recherche, sur les fiches et sur l’accueil.'),
             trailing: Text.raw('${tr('dès')} ${_fmtTnd(_productOffer!.prices[7] ?? 0)} TND',
@@ -357,7 +358,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
               _type = 'banner';
               _invalidateAvail();
             }),
-            leading: _iconBox(Icons.image_outlined),
+            leading: _iconBox(GsIcons.image),
             title: tr('Bannière'),
             sub: tr('Une grande image en haut de votre catégorie.'),
             trailing: Text.raw('${tr('dès')} ${_fmtTnd(_bannerOffer!.prices[7] ?? 0)} TND',
@@ -398,7 +399,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
                 ? const Center(child: CircularProgressIndicator(color: _orange))
                 : _bannerUrl.isEmpty
                     ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        const Icon(Icons.add_photo_alternate_outlined, color: _orange, size: 28),
+                        const Icon(GsIcons.imagePlus, color: _orange, size: 28),
                         const SizedBox(height: 4),
                         Text('Choisir une image', style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _orange)),
                       ])
@@ -425,7 +426,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
           _linkTo = 'shop';
           _invalidateAvail();
         }),
-        leading: _iconBox(Icons.storefront_outlined),
+        leading: _iconBox(GsIcons.store),
         title: tr('Ma boutique'),
       ),
       _choice(
@@ -434,7 +435,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
           _linkTo = 'product';
           _invalidateAvail();
         }),
-        leading: _iconBox(Icons.sell_outlined),
+        leading: _iconBox(GsIcons.tag),
         title: tr('Un produit'),
       ),
       if (_linkTo == 'product') ...[
@@ -494,13 +495,13 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
           setState(() => _startMode = 'asap');
           _checkAvailability();
         },
-        leading: _iconBox(Icons.flash_on_rounded),
+        leading: _iconBox(GsIcons.zap),
         title: tr('Dès la validation du paiement'),
       ),
       _choice(
         selected: _startMode == 'date',
         onTap: _pickDate,
-        leading: _iconBox(Icons.event_outlined),
+        leading: _iconBox(GsIcons.calendar),
         title: _start == null ? tr('À une date précise') : '${tr('Le')} ${_fr(_iso(_start!))}',
         sub: tr('Jusqu’à 60 jours à l’avance.'),
       ),
@@ -526,7 +527,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(color: ok ? _greenSoft : _redSoft, borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
-          Icon(ok ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 18, color: ok ? _green : _red),
+          Icon(ok ? Icons.check_circle_rounded : GsIcons.circleAlert, size: 18, color: ok ? _green : _red),
           const SizedBox(width: 8),
           Expanded(child: Text.raw(t, style: AppTheme.body(size: 13, color: ok ? _green : _red))),
         ]),
@@ -569,14 +570,14 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
       _choice(
         selected: _method == 'd17',
         onTap: () => setState(() => _method = 'd17'),
-        leading: _iconBox(Icons.phone_iphone_rounded),
+        leading: _iconBox(GsIcons.smartphone),
         title: 'D17',
         sub: tr("Payez depuis l'application D17 puis indiquez la référence."),
       ),
       _choice(
         selected: _method == 'cash',
         onTap: () => setState(() => _method = 'cash'),
-        leading: _iconBox(Icons.payments_outlined),
+        leading: _iconBox(GsIcons.banknote),
         title: tr('Espèces'),
         sub: tr('Remettez le montant à l’équipe GROSHOP en citant la référence.'),
       ),
@@ -727,7 +728,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
                 onPressed: _canNext ? _next : null,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _orange,
-                  disabledBackgroundColor: const Color(0xFFFFC9A6),
+                  disabledBackgroundColor: const Color(0xFFFFD9AC),
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: const StadiumBorder(),
@@ -756,7 +757,7 @@ class _SupplierAdsCreateScreenState extends ConsumerState<SupplierAdsCreateScree
           elevation: 0,
           foregroundColor: _ink,
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded),
+            icon: const Icon(GsIcons.arrowLeft),
             onPressed: _booked != null ? () => context.pop(true) : _back,
           ),
           title: Text('Créer une campagne', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),

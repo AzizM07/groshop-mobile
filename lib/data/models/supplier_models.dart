@@ -282,8 +282,20 @@ class MyProduct {
   /// Disponibilité réelle (case « En stock » du produit) — c'est elle que le site affiche.
   /// stock_qty n'est pas tenu à jour par les fournisseurs (souvent 0).
   final bool inStock;
+  /// Note de la fiche sur 100 (null si le serveur ne la renvoie pas).
+  final int? score;
+  /// Motif de refus ou note de l'équipe, et si le fournisseur a déjà répondu.
+  final String teamNote;
+  final bool noteAnswered;
+  final String createdAt;
+
+  bool get noteOpen => teamNote.isNotEmpty && !noteAnswered;
 
   const MyProduct({
+    this.score,
+    this.teamNote = '',
+    this.noteAnswered = false,
+    this.createdAt = '',
     this.inStock = true,
     this.id = '',
     this.name = '',
@@ -311,6 +323,10 @@ class MyProduct {
         primaryImage: m['primary_image']?.toString(),
         viewCount: (m['view_count'] is num) ? (m['view_count'] as num).toInt() : null,
         inStock: (m['in_stock'] is bool) ? m['in_stock'] as bool : _i(m['stock_qty']) > 0,
+        score: (m['score'] is num) ? (m['score'] as num).round() : null,
+        teamNote: (m['rejection_reason'] ?? '').toString().trim(),
+        noteAnswered: (m['review_ack_at'] ?? '').toString().isNotEmpty,
+        createdAt: (m['created_at'] ?? '').toString(),
       );
 
   MyProduct copyWith({bool? inStock}) => MyProduct(
@@ -326,6 +342,10 @@ class MyProduct {
         primaryImage: primaryImage,
         viewCount: viewCount,
         inStock: inStock ?? this.inStock,
+        score: score,
+        teamNote: teamNote,
+        noteAnswered: noteAnswered,
+        createdAt: createdAt,
       );
 }
 

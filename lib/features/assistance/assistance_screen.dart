@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide Text;
@@ -27,11 +28,11 @@ const _agentBg = Color(0xFFFFE4D4);
 const _userBg = Color(0xFFF0F0EC);
 const _hair = Color(0xFFF1ECE7);
 const _faq = <(String, IconData, Color)>[
-  ('Où en est ma commande ?', Icons.inventory_2_outlined, Color(0xFFFF7F02)),
-  ('Comment payer en gros ?', Icons.credit_card_outlined, Color(0xFF2D7FF9)),
-  ('Comment devenir fournisseur ?', Icons.storefront_outlined, Color(0xFF12A150)),
-  ('Délais et frais de livraison', Icons.local_shipping_outlined, Color(0xFF8B5CF6)),
-  ('Modifier ou annuler une commande', Icons.edit_outlined, Color(0xFFEC4899)),
+  ('Où en est ma commande ?', GsIcons.package, Color(0xFFFF7A2B)),
+  ('Comment payer en gros ?', GsIcons.creditCard, Color(0xFF2D7FF9)),
+  ('Comment devenir fournisseur ?', GsIcons.store, Color(0xFF12A150)),
+  ('Délais et frais de livraison', GsIcons.truck, Color(0xFF8B5CF6)),
+  ('Modifier ou annuler une commande', GsIcons.pencil, Color(0xFFEC4899)),
 ];
 const _topics = ['Suivi de commande', 'Paiement', 'Livraison', 'Autre sujet'];
 
@@ -231,12 +232,12 @@ class _AssistanceScreenState extends ConsumerState<AssistanceScreen> {
                     shape: BoxShape.circle,
                     border: Border.all(color: const Color(0xFFFFB98A), width: 1.5),
                     boxShadow: const [
-                      BoxShadow(color: Color(0x0FFF7F02), spreadRadius: 12),
-                      BoxShadow(color: Color(0x09FF7F02), spreadRadius: 26),
-                      BoxShadow(color: Color(0x47FF7F02), blurRadius: 50, offset: Offset(0, 18)),
+                      BoxShadow(color: Color(0x0FFF7A2B), spreadRadius: 12),
+                      BoxShadow(color: Color(0x09FF7A2B), spreadRadius: 26),
+                      BoxShadow(color: Color(0x47FF7A2B), blurRadius: 50, offset: Offset(0, 18)),
                     ],
                   ),
-                  child: const Icon(Icons.headset_mic_outlined, size: 56, color: SavedColors.orange),
+                  child: const Icon(GsIcons.headphones, size: 56, color: SavedColors.orange),
                 ),
                 const SizedBox(height: 38),
                 Text('Bonjour !\nComment peut-on vous aider ?',
@@ -249,7 +250,7 @@ class _AssistanceScreenState extends ConsumerState<AssistanceScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(999),
-                    boxShadow: const [BoxShadow(color: Color(0x1AFF7F02), blurRadius: 8, offset: Offset(0, 1))],
+                    boxShadow: const [BoxShadow(color: Color(0x1AFF7A2B), blurRadius: 8, offset: Offset(0, 1))],
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Container(
@@ -309,7 +310,7 @@ class _AssistanceScreenState extends ConsumerState<AssistanceScreen> {
                                   style: AppTheme.body(size: 15, weight: FontWeight.w500, color: SavedColors.ink)
                                       .copyWith(height: 1.3)),
                             ),
-                            const Icon(Icons.chevron_right_rounded, size: 20, color: Color(0xFFB9B9B4)),
+                            const Icon(GsIcons.chevronRight, size: 20, color: Color(0xFFB9B9B4)),
                           ]),
                         ),
                       ),
@@ -329,7 +330,7 @@ class _AssistanceScreenState extends ConsumerState<AssistanceScreen> {
           onTap: () => context.canPop() ? context.pop() : context.go('/dashboard'),
           child: const SizedBox(
             width: 44, height: 44,
-            child: Icon(Icons.chevron_left_rounded, size: 26, color: SavedColors.ink),
+            child: Icon(GsIcons.chevronLeft, size: 26, color: SavedColors.ink),
           ),
         ),
       );
@@ -351,7 +352,7 @@ class _AssistanceScreenState extends ConsumerState<AssistanceScreen> {
                 shape: BoxShape.circle,
                 border: Border.all(color: const Color(0xFFFFB98A), width: 1.5),
               ),
-              child: const Icon(Icons.headset_mic_outlined, size: 22, color: SavedColors.orange),
+              child: const Icon(GsIcons.headphones, size: 22, color: SavedColors.orange),
             ),
             Positioned(
               right: -1, bottom: -1,
@@ -442,7 +443,7 @@ class _AssistanceScreenState extends ConsumerState<AssistanceScreen> {
                   Padding(
                     padding: EdgeInsets.only(top: m.content.isNotEmpty ? 6 : 0),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.attach_file, size: 15, color: SavedColors.ink),
+                      const Icon(GsIcons.paperclip, size: 15, color: SavedColors.ink),
                       const SizedBox(width: 4),
                       Text('Pièce jointe', style: AppTheme.body(size: 13, color: SavedColors.ink)),
                     ]),
@@ -470,7 +471,7 @@ class _AssistanceScreenState extends ConsumerState<AssistanceScreen> {
         borderRadius: BorderRadius.circular(big ? 27 : 25),
         border: Border.all(color: big ? const Color(0xFFF1E3D8) : const Color(0xFFEDE5DE)),
         boxShadow: big
-            ? const [BoxShadow(color: Color(0x14FF7F02), blurRadius: 28, offset: Offset(0, 8))]
+            ? const [BoxShadow(color: Color(0x14FF7A2B), blurRadius: 28, offset: Offset(0, 8))]
             : null,
       ),
       child: Row(children: [
@@ -497,7 +498,7 @@ class _AssistanceScreenState extends ConsumerState<AssistanceScreen> {
               color: _sending ? const Color(0xFFFDA36B) : SavedColors.orange,
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.send_rounded, size: 20, color: Colors.white),
+            child: const Icon(GsIcons.send, size: 20, color: Colors.white),
           ),
         ),
       ]),

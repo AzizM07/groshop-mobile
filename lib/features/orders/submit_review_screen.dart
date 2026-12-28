@@ -4,10 +4,12 @@
 //   { order_item_id, product_name, product_image, variant_id, … }
 //   Envoi : POST /products/reviews/create/ { order_item_id, rating, comment, variant_id, photos[] }
 //   Photos facultatives (6 max) : POST /products/upload-image/ puis URLs.
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/widgets/page_kit.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -110,12 +112,7 @@ class _SubmitReviewScreenState extends ConsumerState<SubmitReviewScreen> {
     final it = widget.item;
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: const Text('Votre avis'),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-      ),
+      appBar: const PageAppBar('Votre avis', fallback: '/dashboard/orders'),
       body: it == null
           ? const Center(child: Text('Achat introuvable.'))
           : ListView(
@@ -145,7 +142,7 @@ class _SubmitReviewScreenState extends ConsumerState<SubmitReviewScreen> {
                       IconButton(
                         onPressed: () => setState(() => _rating = i),
                         iconSize: 38,
-                        icon: Icon(i <= _rating ? Icons.star_rounded : Icons.star_outline_rounded,
+                        icon: Icon(i <= _rating ? Icons.star_rounded : GsIcons.star,
                             color: i <= _rating ? const Color(0xFFFF9500) : const Color(0xFFDBE0E6)),
                       ),
                   ]),
@@ -174,7 +171,7 @@ class _SubmitReviewScreenState extends ConsumerState<SubmitReviewScreen> {
                         right: 2,
                         child: GestureDetector(
                           onTap: () => setState(() => _photos.remove(u)),
-                          child: const CircleAvatar(radius: 10, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 13, color: Colors.white)),
+                          child: const CircleAvatar(radius: 10, backgroundColor: Colors.black54, child: Icon(GsIcons.x, size: 13, color: Colors.white)),
                         ),
                       ),
                     ]),
@@ -188,7 +185,7 @@ class _SubmitReviewScreenState extends ConsumerState<SubmitReviewScreen> {
                         decoration: BoxDecoration(border: Border.all(color: SavedColors.line), borderRadius: BorderRadius.circular(10)),
                         child: _uploading
                             ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
-                            : const Icon(Icons.add_a_photo_outlined, color: SavedColors.mute),
+                            : const Icon(GsIcons.camera, color: SavedColors.mute),
                       ),
                     ),
                 ]),

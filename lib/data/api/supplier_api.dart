@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/supplier_models.dart';
+import '../models/product_perf.dart';
 import '../models/supplier_profile_models.dart';
 import '../models/product.dart';
 import 'api_client.dart';
@@ -46,10 +47,41 @@ class SupplierApi {
   }
 
   // GET /analytics/supplier/stats/
-  Future<SupplierStats> stats() async {
-    final d = _decode((await _dio.get('/analytics/supplier/stats/')).data);
+  Future<SupplierStats> stats({int? days}) async {
+    final d = _decode((await _dio.get('/analytics/supplier/stats/', queryParameters: {if (days != null) 'days': days})).data);
     return (d is Map) ? SupplierStats.fromJson(d) : const SupplierStats();
   }
+
+  Map<String, dynamic> _ok(Response r) {
+    final d = _decode(r.data);
+    if ((r.statusCode ?? 500) >= 300 || d is! Map) throw SupplierApiError('Les chiffres ne se chargent pas.');
+    return d.cast<String, dynamic>();
+  }
+
+  /// Chiffres de chaque produit sur une période ({period: '30d'} ou {from, to}).
+  Future<PerfTable> productTable(PerfPeriod p) async =>
+      PerfTable.fromJson(_ok(await _dio.get('/analytics/supplier/products/table/', queryParameters: p.query)));
+
+  /// Fiche d'un produit : chiffres, note, conseils, caractéristiques.
+  Future<Map<String, dynamic>> productSheet(String id, PerfPeriod p) async =>
+      _ok(await _dio.get('/analytics/supplier/products/$id/sheet/', queryParameters: p.query));
+
+  /// Qui a vu la boutique et ses produits (30 jours).
+  Future<Map<String, dynamic>> visitors(Map<String, dynamic> query) async =>
+      _ok(await _dio.get('/analytics/supplier/visitors/', queryParameters: query));
+
+  Future<Map<String, dynamic>> visitorDetail(String key) async =>
+      _ok(await _dio.get('/analytics/supplier/visitors/detail/', queryParameters: {'k': key, 'days': 30}));
+
+  /// Notes de l'équipe pas encore traitées.
+  Future<List<ProductNote>> productNotes() async {
+    final d = _ok(await _dio.get('/products/mine/notes/'));
+    return [for (final m in (d['results'] is List ? d['results'] as List : const []).whereType<Map>()) ProductNote.fromJson(m)];
+  }
+
+  /// Répondre à une note de l'équipe.
+  Future<void> answerNote(String id, String message) async =>
+      _ok(await _dio.post('/products/mine/$id/review/ack/', data: {'message': message}));
 
   // GET /analytics/supplier/active-users/
   Future<ActiveUsers> activeUsers() async {
@@ -265,6 +297,15 @@ final supplierOrdersProvider =
     FutureProvider<List<SubOrder>>((ref) => ref.read(supplierApiProvider).orders());
 final supplierStatsProvider =
     FutureProvider<SupplierStats>((ref) => ref.read(supplierApiProvider).stats());
+/// 180 jours : assez pour comparer 90 jours avec les 90 d'avant (accueil).
+final supplierLongStatsProvider =
+    FutureProvider<SupplierStats>((ref) => ref.read(supplierApiProvider).stats(days: 180));
+final productNotesProvider =
+    FutureProvider<List<ProductNote>>((ref) => ref.read(supplierApiProvider).productNotes());
+final productTableProvider = FutureProvider.family<PerfTable, PerfPeriod>(
+    (ref, p) => ref.read(supplierApiProvider).productTable(p));
+final productSheetProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, (String, PerfPeriod)>(
+    (ref, k) => ref.read(supplierApiProvider).productSheet(k.$1, k.$2));
 final supplierMyProductsProvider =
     FutureProvider<List<MyProduct>>((ref) => ref.read(supplierApiProvider).myProducts());
 final supplierProfileProvider =

@@ -16,7 +16,9 @@ class SubPlan {
   final double commissionPct;
   final int? maxProducts;
   final int durationDays;
+  final List<String> features;
   const SubPlan({
+    this.features = const [],
     required this.id,
     required this.name,
     this.priceTnd = 0,
@@ -32,6 +34,7 @@ class SubPlan {
         commissionPct: _d(m['commission_pct']),
         maxProducts: m['max_products'] == null ? null : (m['max_products'] as num?)?.toInt(),
         durationDays: (m['duration_days'] as num?)?.toInt() ?? 30,
+        features: m['features'] is List ? [for (final f in m['features'] as List) '$f'] : const [],
       );
 }
 

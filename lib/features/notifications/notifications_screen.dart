@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/widgets/page_kit.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -45,17 +46,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final inbox = ref.watch(notifInboxProvider);
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        elevation: 0,
-        title: Text('Notifications',
-            style: AppTheme.body(size: 18, weight: FontWeight.w700, color: const Color(0xFF0F1419))),
-        iconTheme: const IconThemeData(color: Color(0xFF0F1419)),
-      ),
+      appBar: const PageAppBar('Notifications', fallback: '/'),
       body: inbox.when(
-        loading: () => const Center(child: CircularProgressIndicator(color: Color(0xFFFF7F02))),
-        error: (_, __) => const SizedBox.shrink(),
+        loading: () => const Center(child: CircularProgressIndicator(color: Color(0xFFFF7A2B))),
+        error: (_, __) => Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Impossible de charger vos notifications.', style: AppTheme.body(size: 14, color: const Color(0xFF6B7280))),
+            const SizedBox(height: 12),
+            PillButton('Réessayer', onTap: () => ref.invalidate(notifInboxProvider)),
+          ]),
+        ),
         data: (box) {
           if (box.items.isEmpty) {
             return Center(
@@ -64,7 +64,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             );
           }
           return RefreshIndicator(
-            color: const Color(0xFFFF7F02),
+            color: const Color(0xFFFF7A2B),
             onRefresh: () async {
               ref.invalidate(notifInboxProvider);
               await ref.read(notifInboxProvider.future);
@@ -87,7 +87,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                           height: 8,
                           margin: const EdgeInsetsDirectional.only(top: 6, end: 10),
                           decoration: BoxDecoration(
-                            color: n.read ? Colors.transparent : const Color(0xFFFF7F02),
+                            color: n.read ? Colors.transparent : const Color(0xFFFF7A2B),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -95,14 +95,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(n.title,
+                              Text.raw(n.title,
                                   style: AppTheme.body(
                                       size: 14.5,
                                       weight: n.read ? FontWeight.w500 : FontWeight.w700,
                                       color: const Color(0xFF0F1419))),
                               if (n.body.isNotEmpty) ...[
                                 const SizedBox(height: 2),
-                                Text(n.body,
+                                Text.raw(n.body,
                                     maxLines: 3,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTheme.body(size: 13, color: const Color(0xFF4B5563))),

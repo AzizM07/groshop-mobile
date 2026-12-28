@@ -1,11 +1,13 @@
 // lib/features/supplier/supplier_badge_screen.dart — BADGE_APP_V113
 // Achat du badge Vérifié (99 DT / an) : D17 ou virement + reçu -> validation par l'équipe.
 //   GET /store/badge/   POST /store/badge/pay/
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/widgets/page_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -195,17 +197,8 @@ class _SupplierBadgeScreenState extends ConsumerState<SupplierBadgeScreen> {
   Widget build(BuildContext context) {
     final async = ref.watch(_badgeProvider);
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFAFB),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        foregroundColor: _ink,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/supplier/settings'),
-        ),
-        title: Text('Badge Vérifié', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
-      ),
+      backgroundColor: Colors.white,
+      appBar: const PageAppBar('Badge Vérifié'),
       body: async.when(
         loading: () => const Center(child: CircularProgressIndicator(color: _orange)),
         error: (_, __) => Center(
@@ -273,7 +266,7 @@ class _SupplierBadgeScreenState extends ConsumerState<SupplierBadgeScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Icon(Icons.check_rounded, size: 18, color: _orange),
+                  const Icon(GsIcons.check, size: 18, color: _orange),
                   const SizedBox(width: 8),
                   Expanded(child: Text(t, style: AppTheme.body(size: 13.5, color: _ink))),
                 ]),

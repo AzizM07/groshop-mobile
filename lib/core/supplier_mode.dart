@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:go_router/go_router.dart';
 import 'package:groshop/core/i18n/text.dart';
@@ -29,7 +30,7 @@ class BackToBuyerButton extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.arrow_back_rounded, size: 19, color: Colors.white), // RETOUR_BLANC_V107
+                  Icon(GsIcons.arrowLeft, size: 19, color: Colors.white), // RETOUR_BLANC_V107
                   SizedBox(width: 8),
                   Flexible(
                     child: Text('Retour à GROSHOP',
@@ -64,7 +65,7 @@ class SupplierBackBanner extends StatelessWidget {
                 height: 40,
                 child: Row(children: const [
                   SizedBox(width: 14),
-                  Icon(Icons.arrow_back_rounded, size: 18, color: Colors.white),
+                  Icon(GsIcons.arrowLeft, size: 18, color: Colors.white),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text('Retour à mon espace fournisseur',

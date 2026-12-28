@@ -1,9 +1,10 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide Text;
+import 'package:groshop/core/i18n/i18n.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
@@ -12,10 +13,12 @@ import '../../state/favorites_provider.dart'; // FAV_HEART_V36
 import '../../data/api/products_api.dart';
 import '../../data/models/product.dart';
 import '../../state/cart_provider.dart';
+import '../../widgets/page_kit.dart';
 import '../../widgets/product_card.dart';
+import '../messages/chat_parts.dart' show ChatLoadError;
 import '../../widgets/neutral_refresh.dart';
 
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF7A2B);
 const _ink = Color(0xFF0F1419);
 const _mute = Color(0xFF6B7785);
 const _faint = Color(0xFF9AA3AE);
@@ -38,7 +41,7 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
 
   List<Product>? _list; // favoris
   List<Product>? _reco;
-  bool _editing = false;
+  bool _editing = false, _drops = false, _failed = false;
   final Set<String> _selected = {};
 
   @override
@@ -51,7 +54,7 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
     final account = ref.read(accountApiProvider);
     final products = ref.read(productsApiProvider);
     account.favorites().then((d) { if (mounted) setState(() => _list = d); })
-        .catchError((_) { if (mounted) setState(() => _list = <Product>[]); });
+        .catchError((_) { if (mounted && _list == null) setState(() => _failed = true); });
     products.recommended().then((d) { if (mounted) setState(() => _reco = d); })
         .catchError((_) { if (mounted) setState(() => _reco = <Product>[]); });
   }
@@ -72,7 +75,7 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
     for (final id in ids) {
       await _removeOne(id);
     }
-    if (mounted) setState(() { _selected.clear(); _editing = false; });
+    if (mounted) setState(() { _selected.clear(); _editing = false; _drops = false; });
   }
 
   void _toggleSel(String id) => setState(() {
@@ -98,7 +101,8 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
     final reco = (_reco ?? const <Product>[]).take(10).toList();
     final isEmpty = !loading && list.isEmpty;
     final showList = !loading && list.isNotEmpty;
-    final cartCount = ref.watch(cartProvider).count;
+    final drops = list.where(_dropped).toList();
+    final shown = _drops && drops.isNotEmpty ? drops : list;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -107,33 +111,31 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // ── En-tête ──
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
-              child: Row(children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back, color: _ink),
-                  onPressed: () => context.canPop() ? context.pop() : context.go('/dashboard'),
-                ),
-                Expanded(child: Text('Favoris', style: AppTheme.body(size: 21, weight: FontWeight.w700, color: _ink))),
-                _cartButton(cartCount),
-                IconButton(
-                  icon: Icon(Icons.checklist, color: _editing ? _orange : _ink),
-                  onPressed: () => _toggleEdit(),
-                ),
-              ]),
-            ),
-
-            // ── Onglet ──
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: Align(alignment: AlignmentDirectional.centerStart, child: _tab(list.length)),
-            ),
+            PageBar('Favoris',
+                count: list.length,
+                trailing: showList
+                    ? TextButton(
+                        onPressed: _toggleEdit,
+                        child: Text(_editing ? 'Terminé' : 'Modifier',
+                            style: AppTheme.body(size: 14, color: _editing ? _orange : _mute)),
+                      )
+                    : null),
+            if (drops.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                child: Row(children: [
+                  _chip('Tous', !_drops, () => setState(() => _drops = false)),
+                  const SizedBox(width: 7),
+                  _chip('Prix baissé · ${drops.length}', _drops, () => setState(() => _drops = true)),
+                ]),
+              ),
 
             // ── Contenu ──
             Expanded(
               child: loading
-                  ? const _Skeleton()
+                  ? _failed
+                      ? ChatLoadError(onRetry: () { setState(() => _failed = false); _load(); })
+                      : const _Skeleton()
                   : isEmpty
                       ? const _EmptyState()
                       : NeutralRefresh(
@@ -143,10 +145,11 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
                           },
                           child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
                           children: [
-                            for (final p in list)
+                            for (final p in shown)
                               _FavRow(
+                                key: ValueKey(p.id),
                                 p: p,
                                 editing: _editing,
                                 selected: _selected.contains(p.id),
@@ -171,45 +174,27 @@ class _FavorisScreenState extends ConsumerState<FavorisScreen> with LangReload<F
     );
   }
 
-  Widget _cartButton(int count) => GestureDetector(
-        onTap: () => context.go('/panier'),
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Stack(clipBehavior: Clip.none, children: [
-            const Icon(Icons.shopping_cart_outlined, color: _ink, size: 22),
-            if (count > 0)
-              Positioned(top: -6, right: -8, child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                constraints: const BoxConstraints(minWidth: 16), height: 16,
-                decoration: BoxDecoration(color: _orange, borderRadius: BorderRadius.circular(20)),
-                alignment: Alignment.center,
-                child: Text(count > 99 ? '99+' : '$count',
-                    style: AppTheme.body(size: 10, weight: FontWeight.w800, color: Colors.white)),
-              )),
-          ]),
-        ),
-      );
+  static bool _dropped(Product p) => p.oldPrice != null && p.oldPrice! > p.basePrice;
 
-  Widget _tab(int count) => IntrinsicWidth(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text('Tous les articles ($count)',
-                style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink)),
-          ),
-          Container(height: 3, decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(2))),
-        ]),
+  Widget _chip(String label, bool on, VoidCallback tap) => GestureDetector(
+        onTap: tap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(color: on ? const Color(0xFFFFF1E8) : const Color(0xFFF2F3F5), borderRadius: BorderRadius.circular(99)),
+          child: Text(label, style: AppTheme.body(size: 12.5, weight: on ? FontWeight.w600 : FontWeight.w400,
+              color: on ? const Color(0xFFD4520A) : const Color(0xFF3D4853))),
+        ),
       );
 }
 
-/// Ligne favori (mobile) : image · nom · prix · Ajouter au panier + recherche visuelle.
+/// Ligne favori : photo · nom · boutique et minimum · prix · panier rond.
 class _FavRow extends ConsumerStatefulWidget {
   final Product p;
   final bool editing;
   final bool selected;
   final VoidCallback onToggleSel;
   const _FavRow({
+    super.key,
     required this.p,
     required this.editing,
     required this.selected,
@@ -222,118 +207,102 @@ class _FavRow extends ConsumerStatefulWidget {
 class _FavRowState extends ConsumerState<_FavRow> {
   bool _busy = false;
   bool _done = false;
-  bool _searching = false;
 
-  void _snack(String msg) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  void _open() => context.push(widget.p.inMedical ? '/medical/produit/${widget.p.id}' : '/produit/${widget.p.id}');
 
   Future<void> _add() async {
     if (_busy) return;
+    if (widget.p.priceLocked) return _open();
     setState(() => _busy = true);
+    var ok = false;
     try {
-      final ok = await ref.read(cartProvider.notifier).add(widget.p.id, widget.p.moq ?? 1);
-      if (ok && mounted) {
-        setState(() => _done = true);
-        Future.delayed(const Duration(milliseconds: 1500), () { if (mounted) setState(() => _done = false); });
-      }
-    } catch (_) {
-      if (mounted) _snack("Impossible d'ajouter au panier.");
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  /// Recherche visuelle à partir de la photo du produit : on récupère le
-  /// fichier depuis le cache de CachedNetworkImage (déjà téléchargé puisque
-  /// l'image est affichée) et on ouvre /visual-search comme la barre de recherche.
-  Future<void> _visualSearch() async {
-    if (_searching) return;
-    final url = widget.p.primaryImage;
-    if (url == null || url.isEmpty) {
-      _snack("Ce produit n'a pas d'image.");
+      ok = await ref.read(cartProvider.notifier).add(widget.p.id, widget.p.moq ?? 1);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _done = ok;
+    });
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Impossible d'ajouter au panier.")));
       return;
     }
-    setState(() => _searching = true);
-    try {
-      final file = await AppImageCache.instance.getSingleFile(url);
-      if (!mounted) return;
-      context.push('/visual-search', extra: file.path);
-    } catch (_) {
-      if (mounted) _snack("Impossible de charger l'image.");
-    } finally {
-      if (mounted) setState(() => _searching = false);
-    }
+    Future.delayed(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _done = false);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.p;
-    final old = (p.oldPrice != null && p.oldPrice! > p.basePrice) ? _fmt(p.oldPrice!) : null;
-
+    final img = p.primaryImage ?? '';
+    final shop = (p.supplierName ?? '').trim();
+    const empty = ColoredBox(color: _bg, child: Icon(GsIcons.package, color: _faint));
     return GestureDetector(
-      onTap: widget.editing ? widget.onToggleSel : () => context.push('/produit/${p.id}'),
+      onTap: widget.editing ? widget.onToggleSel : _open,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (widget.editing) Padding(
-            padding: const EdgeInsetsDirectional.only(end: 12, top: 50),
-            child: _Checkbox(checked: widget.selected),
-          ),
+        child: Row(children: [
+          if (widget.editing) Padding(padding: const EdgeInsetsDirectional.only(end: 12), child: _Checkbox(checked: widget.selected)),
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: SizedBox(width: 116, height: 116,
-              child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                  ? CachedNetworkImage(imageUrl: p.primaryImage!, fit: BoxFit.cover,
-                      placeholder: (_, __) => const ColoredBox(color: _bg),
-                      errorWidget: (_, __, ___) => const ColoredBox(color: _bg,
-                          child: Icon(Icons.inventory_2_outlined, color: _faint)))
-                  : const ColoredBox(color: _bg,
-                      child: Icon(Icons.inventory_2_outlined, color: _faint))),
+            child: SizedBox(
+                width: 95, height: 95,
+                child: img.isEmpty
+                    ? empty
+                    : CachedNetworkImage(
+                        cacheManager: AppImageCache.instance, imageUrl: img, fit: BoxFit.cover, memCacheWidth: 285,
+                        placeholder: (_, __) => const ColoredBox(color: _bg), errorWidget: (_, __, ___) => empty)),
           ),
           const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: AppTheme.body(size: 15, color: _ink).copyWith(height: 1.35)),
-            const SizedBox(height: 10),
-            Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 7, children: [
-              Text('TND ${_fmt(p.basePrice)}', style: AppTheme.body(size: 17, weight: FontWeight.w800, color: _ink)),
-              if (old != null) Text('TND $old',
-                  style: AppTheme.body(size: 12.5, color: _faint).copyWith(decoration: TextDecoration.lineThrough)),
-            ]),
-            if (!widget.editing) Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Row(children: [
-                Expanded(child: GestureDetector(
-                  onTap: _add,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    height: 40, alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: _done ? _green : _orange, borderRadius: BorderRadius.circular(999)),
-                    child: Opacity(opacity: _busy ? 0.7 : 1, child: Text(
-                      _busy ? 'Ajout…' : (_done ? '✓ Ajouté' : 'Ajouter au panier'),
-                      style: AppTheme.body(size: 13, weight: FontWeight.w700, color: Colors.white))),
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 95),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text.raw(p.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 14, color: _ink).copyWith(height: 1.35)),
+                  const SizedBox(height: 3),
+                  Text('${shop.isEmpty ? '' : '$shop · '}Min. ${p.moq ?? 1}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 12, color: _mute)),
+                ]),
+                Row(children: [
+                  Expanded(
+                    child: p.priceLocked
+                        ? Text('Prix réservé', style: AppTheme.body(size: 14, weight: FontWeight.w600, color: _orange))
+                        : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+                            Text.rich(TextSpan(
+                                text: _fmt(p.priceRange.$1),
+                                style: AppTheme.body(size: 17, weight: FontWeight.w600, color: _orange),
+                                children: [TextSpan(text: ' TND', style: AppTheme.body(size: 11.5, color: _orange))])),
+                            if (_FavorisScreenState._dropped(p))
+                              Text(_fmt(p.oldPrice!),
+                                  style: AppTheme.body(size: 12, color: _faint).copyWith(decoration: TextDecoration.lineThrough)),
+                          ]),
                   ),
-                )),
-                const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: _visualSearch,
-                  child: Container(
-                    width: 40, height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle,
-                        border: Border.all(color: _line)),
-                    child: _searching
-                        ? const SizedBox(width: 16, height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: _orange))
-                        : const Icon(Icons.image_search, size: 18, color: _ink),
-                  ),
-                ),
+                  if (!widget.editing)
+                    Semantics(
+                      button: true,
+                      label: tr('Ajouter au panier'),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _add,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 36, height: 36,
+                          decoration: BoxDecoration(shape: BoxShape.circle, color: _done ? _green : _orange),
+                          child: Opacity(
+                              opacity: _busy ? .5 : 1,
+                              child: Icon(_done ? GsIcons.check : GsIcons.shoppingCart, size: 17, color: Colors.white)),
+                        ),
+                      ),
+                    ),
+                ]),
               ]),
             ),
-          ])),
+          ),
         ]),
       ),
     );
@@ -351,7 +320,7 @@ class _Checkbox extends StatelessWidget {
           color: checked ? _orange : Colors.white,
           border: Border.all(color: checked ? _orange : const Color(0xFFCBD2D9), width: 2),
         ),
-        child: checked ? const Icon(Icons.check, size: 13, color: Colors.white) : null,
+        child: checked ? const Icon(GsIcons.check, size: 13, color: Colors.white) : null,
       );
 }
 
@@ -436,7 +405,7 @@ class _EmptyState extends StatelessWidget {
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: _line)),
             child: Column(children: [
-              const Icon(Icons.inventory_2_outlined, size: 40, color: _faint),
+              const Icon(GsIcons.package, size: 40, color: _faint),
               const SizedBox(height: 12),
               Text('Aucun produit en favori.', style: AppTheme.body(size: 15, color: _mute)),
               const SizedBox(height: 16),
@@ -469,7 +438,7 @@ class _Skeleton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 16),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          box(116, 116, 10),
+          box(95, 95, 10),
           const SizedBox(width: 12),
           Expanded(child: Padding(
             padding: const EdgeInsets.only(top: 4),

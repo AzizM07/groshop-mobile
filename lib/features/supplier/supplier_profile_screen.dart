@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart';
@@ -18,7 +19,7 @@ import '../messages/chat_screen.dart' show ChatHint;
 import 'package:groshop/core/i18n/i18n.dart';
 
 // ── Palette identique à la page produit (orange GROSHOP mobile + accents vifs) ──
-const _orange = Color(0xFFFF7F02);
+const _orange = Color(0xFFFF8A00);
 const _orangeTint = Color(0xFFFFF4EA);
 const _ink = Color(0xFF17171A);
 const _sub = Color(0xFF3A3A40);
@@ -315,12 +316,12 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
           Positioned(
             top: 10, left: 12, right: 12,
             child: Row(children: [
-              _glassCircle(Icons.chevron_left_rounded, 26,
+              _glassCircle(GsIcons.chevronLeft, 26,
                   () => context.canPop() ? context.pop() : context.go('/')),
               const Spacer(),
-              _glassCircle(Icons.search_rounded, 20, () => _goTo(1)),
+              _glassCircle(GsIcons.search, 20, () => _goTo(1)),
               const SizedBox(width: 8),
-              _glassCircle(_copied ? Icons.check_rounded : Icons.share_outlined, 20, _share,
+              _glassCircle(_copied ? GsIcons.check : GsIcons.share2, 20, _share,
                   color: _copied ? _green : _ink),
             ]),
           ),
@@ -399,7 +400,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: store.logoUrl != null && store.logoUrl!.isNotEmpty
-                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: store.logoUrl!, fit: BoxFit.cover,
+                    ? CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: store.logoUrl!, memCacheWidth: 320, fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => _logoFallback(sp.companyName))
                     : _logoFallback(sp.companyName),
               ),
@@ -440,7 +441,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         if (place.isNotEmpty) ...[
           const SizedBox(height: 3),
           Row(children: [
-            const Icon(Icons.location_on_outlined, size: 14, color: _mute),
+            const Icon(GsIcons.mapPin, size: 14, color: _mute),
             const SizedBox(width: 3),
             Flexible(child: Text(place,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 13.5, color: _mute))),
@@ -452,14 +453,14 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         Row(children: [
           Expanded(child: _followBtn(height: 46)),
           const SizedBox(width: 10),
-          Expanded(child: _filledBtn('Contacter', Icons.chat_bubble_outline_rounded, _contact, height: 46, loading: _contacting)),
+          Expanded(child: _filledBtn('Contacter', GsIcons.messageCircle, _contact, height: 46, loading: _contacting)),
         ]),
       ]),
     );
   }
 
   Widget _logoFallback(String name) =>
-      const Center(child: Icon(Icons.storefront_outlined, size: 30, color: _ink));
+      const Center(child: Icon(GsIcons.store, size: 30, color: _ink));
 
   /// 5 étoiles avec demi-étoile (même rendu que la page produit).
   Widget _stars(double v, double size) => Row(mainAxisSize: MainAxisSize.min,
@@ -596,7 +597,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                     : 'Ce fournisseur n’a pas encore complété son profil.',
                     style: AppTheme.body(size: 13, color: _mute)),
               ])),
-              const Icon(Icons.chevron_right_rounded, size: 22, color: _mute),
+              const Icon(GsIcons.chevronRight, size: 22, color: _mute),
             ]),
           ),
         ),
@@ -621,7 +622,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
             isDense: true,
             hintText: tr('Rechercher dans cette boutique'),
             hintStyle: AppTheme.body(size: 14, color: _faint),
-            prefixIcon: const Icon(Icons.search_rounded, size: 20, color: _mute),
+            prefixIcon: const Icon(GsIcons.search, size: 20, color: _mute),
             filled: true, fillColor: _chipBg,
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -739,7 +740,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                 separatorBuilder: (_, __) => const SizedBox(width: 10),
                 itemBuilder: (_, i) => ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: store.aboutImages[i], width: 160, height: 120, fit: BoxFit.cover,
+                  child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: store.aboutImages[i], memCacheWidth: 560, width: 160, height: 120, fit: BoxFit.cover,
                       placeholder: (_, __) => const ColoredBox(color: Color(0xFFF2F3F5)),
                       errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF2F3F5))),
                 ),
@@ -751,7 +752,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(color: _chipBg, borderRadius: BorderRadius.circular(8)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.workspace_premium_rounded, size: 14, color: _orange),
+                  const Icon(GsIcons.award, size: 14, color: _orange),
                   const SizedBox(width: 5),
                   Text(c, style: AppTheme.body(size: 12, weight: FontWeight.w700, color: _ink)),
                 ]),
@@ -830,7 +831,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (_, i) => ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: r.images[i], width: 72, height: 72, fit: BoxFit.cover,
+                  child: CachedNetworkImage(cacheManager: AppImageCache.instance, imageUrl: r.images[i], memCacheWidth: 300, width: 72, height: 72, fit: BoxFit.cover,
                       placeholder: (_, __) => const ColoredBox(color: Color(0xFFF2F3F5)),
                       errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF2F3F5))),
                 ),
@@ -847,7 +848,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
           child: Row(children: [
             Expanded(child: _outlineBtn('Catalogue', () => _goTo(1))),
             const SizedBox(width: 10),
-            Expanded(child: _filledBtn('Contacter', Icons.chat_bubble_outline_rounded, _contact, height: 46, loading: _contacting)),
+            Expanded(child: _filledBtn('Contacter', GsIcons.messageCircle, _contact, height: 46, loading: _contacting)),
           ]),
         )),
       );
@@ -919,7 +920,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
           child: SizedBox(
             height: height,
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(_following ? Icons.check_rounded : Icons.person_add_alt_1_outlined,
+              Icon(_following ? GsIcons.check : GsIcons.userPlus,
                   size: 17, color: _following ? _orange : _ink),
               const SizedBox(width: 6),
               Text(_following ? 'Abonné' : 'Suivre',

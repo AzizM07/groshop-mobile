@@ -3,6 +3,7 @@
 // (pages/MaBoutiquePage.jsx, PROFORM_V32). Un compte vérifié voit les prix
 // réservés aux revendeurs. Données : GET / PATCH /auth/business/.
 // Écrans : formulaire · « Demande envoyée » · « Compte pro vérifié ».
+import 'package:groshop/core/gs_icons.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -13,6 +14,7 @@ import 'package:groshop/core/i18n/text.dart';
 
 import '../../core/resellers.dart';
 import '../../core/theme.dart';
+import '../../widgets/page_kit.dart' show PageBar;
 import '../../data/api/business_api.dart';
 
 const _orange = Color(0xFFFF7A2B);
@@ -146,7 +148,7 @@ class _ProVerificationScreenState extends ConsumerState<ProVerificationScreen> {
       body = const Center(child: CircularProgressIndicator(strokeWidth: 2, color: _orange));
     } else if (_status == 'pending') {
       body = _result(
-        icon: Icons.schedule_rounded,
+        icon: GsIcons.clock,
         color: _orange,
         bg: _soft,
         title: 'Demande envoyée',
@@ -158,7 +160,7 @@ class _ProVerificationScreenState extends ConsumerState<ProVerificationScreen> {
       );
     } else if (_status == 'verified') {
       body = _result(
-        icon: Icons.check_rounded,
+        icon: GsIcons.check,
         color: _green,
         bg: const Color(0xFFE9FBF0),
         title: 'Compte pro vérifié',
@@ -173,15 +175,7 @@ class _ProVerificationScreenState extends ConsumerState<ProVerificationScreen> {
       maxScaleFactor: 1.3,
       child: Scaffold(
         backgroundColor: Colors.white,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          foregroundColor: _ink,
-          title: Text('Compte pro', style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink)),
-        ),
-        body: SafeArea(top: false, child: body),
+        body: SafeArea(child: Column(children: [const PageBar('Vérification professionnelle'), Expanded(child: body)])),
       ),
     );
   }
@@ -227,7 +221,7 @@ class _ProVerificationScreenState extends ConsumerState<ProVerificationScreen> {
             Text('PDF, JPG ou PNG, 10 Mo maximum', style: AppTheme.body(size: 14, color: _sub)),
           const SizedBox(height: 22),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.lock_outline_rounded, size: 18, color: _orange)),
+            const Padding(padding: EdgeInsets.only(top: 1), child: Icon(GsIcons.lock, size: 18, color: _orange)),
             const SizedBox(width: 10),
             Expanded(
               child: Text("Vos documents sont vus seulement par l'équipe GROSHOP, jamais par les fournisseurs.",
@@ -311,7 +305,7 @@ class _ProVerificationScreenState extends ConsumerState<ProVerificationScreen> {
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.photo_camera_outlined, size: 24, color: _orange),
+            const Icon(GsIcons.camera, size: 24, color: _orange),
             const SizedBox(width: 12),
             Flexible(child: Text('Ajouter une photo ou un PDF', style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink))),
           ]),
@@ -331,7 +325,7 @@ class _ProVerificationScreenState extends ConsumerState<ProVerificationScreen> {
           width: 46,
           height: 56,
           decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(9)),
-          child: const Icon(Icons.description_outlined, size: 22, color: _orange),
+          child: const Icon(GsIcons.fileText, size: 22, color: _orange),
         ),
         const SizedBox(width: 13),
         Expanded(

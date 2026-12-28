@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +16,7 @@ const _orange = Color(0xFFFF8A00);
 const _orangeSoft = Color(0xFFFFEEDB);
 const _star = Color(0xFFFFB800);
 const _starOff = Color(0xFFE5E5EC);
-const _bg = Color(0xFFFAFAFB);
+const _bg = Colors.white;
 const _ink = Color(0xFF1E1E2D);
 const _sub = Color(0xFF4A4A5A);
 const _mute = Color(0xFF8A8A99);
@@ -23,9 +24,6 @@ const _faint = Color(0xFFB5B5C3);
 const _tile = Color(0xFFF4F4F6);
 const _grid = Color(0xFFE9E9EF);
 
-const _shadow = <BoxShadow>[
-  BoxShadow(color: Color(0x0F1B1B3A), blurRadius: 24, offset: Offset(0, 8)),
-];
 
 const _pageSize = 8;
 const _months = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -111,12 +109,12 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
                 child: Center(child: CircularProgressIndicator(color: _orange)),
               )
             else if (async.hasError && !async.hasValue)
-              _state(Icons.error_outline_rounded, 'Une erreur est survenue', 'Tire vers le bas pour réessayer.')
+              _state(GsIcons.circleAlert, 'Une erreur est survenue', 'Tirez vers le bas pour réessayer.')
             else if (reviews.isEmpty)
-              _state(Icons.chat_bubble_outline_rounded, 'Aucun avis pour le moment',
+              _state(GsIcons.messageCircle, 'Aucun avis pour le moment',
                   'Les retours de vos clients apparaîtront ici.')
             else if (filtered.isEmpty)
-              _state(Icons.star_outline_rounded, 'Aucun avis ici', 'Aucun avis avec cette note.')
+              _state(GsIcons.star, 'Aucun avis ici', 'Aucun avis avec cette note.')
             else ...[
               ...rows.map(_card),
               if (_visible < filtered.length)
@@ -153,8 +151,8 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
                     child: Container(
                       width: 42,
                       height: 42,
-                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: _shadow),
-                      child: const Icon(Icons.arrow_back_rounded, size: 20, color: _ink),
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFFECEAE4))),
+                      child: const Icon(GsIcons.arrowLeft, size: 20, color: _ink),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -191,7 +189,7 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
   // ═══════ Résumé ═══════
   Widget _summary(double avg, int n, Map<int, int> counts, bool loading) => Container(
         padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24), boxShadow: _shadow),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24), border: Border.all(color: const Color(0xFFECEAE4))),
         child: Row(
           children: [
             SizedBox(
@@ -299,12 +297,12 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
   // ═══════ Carte d'avis ═══════
   Widget _card(SupplierReviewItem r) {
     final name = r.reviewerName.isEmpty ? 'Client' : r.reviewerName;
-    const ph = Icon(Icons.inventory_2_outlined, size: 16, color: _faint);
+    const ph = Icon(GsIcons.package, size: 16, color: _faint);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: _shadow),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: const Color(0xFFECEAE4))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -323,6 +321,7 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
                     decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
                     child: (r.productImage != null && r.productImage!.isNotEmpty)
                         ? Image.network(r.productImage!,
+                            cacheWidth: 160,
                             width: 34, height: 34, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: ph))
                         : const Center(child: ph),
                   ),
@@ -333,7 +332,7 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: _ink)),
                   ),
-                  const Icon(Icons.chevron_right_rounded, size: 18, color: _faint),
+                  const Icon(GsIcons.chevronRight, size: 18, color: _faint),
                 ],
               ),
             ),
@@ -416,6 +415,7 @@ class _SupplierReviewsScreenState extends ConsumerState<SupplierReviewsScreen> {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: Image.network(r.photos[i],
+                          cacheWidth: 260,
                           width: 62,
                           height: 62,
                           fit: BoxFit.cover,

@@ -20,6 +20,12 @@ class Product {
   final String? primaryImage;
   final List<String> images;
   final List<double> priceTiers;
+
+  /// Paliers avec leur quantité minimale (« -22 % dès 100 pcs », « Dégressif dès 50 pcs »).
+  final List<({int qty, double price})> qtyTiers;
+  final DateTime? createdAt;
+  final String? campaignId; // produit sponsorisé par son fournisseur
+  final bool inMedical; // produit de GROSHOP Médical : jamais mélangé au reste du catalogue
   final int? soldCount;
   final double? ratingAvg;
   final int? reviewCount;
@@ -59,6 +65,10 @@ class Product {
     this.primaryImage,
     this.images = const [],
     this.priceTiers = const [],
+    this.qtyTiers = const [],
+    this.createdAt,
+    this.inMedical = false,
+    this.campaignId,
     this.soldCount,
     this.ratingAvg,
     this.reviewCount,
@@ -104,16 +114,43 @@ class Product {
     return null;
   }
 
+  /// Remise réelle par quantité (accueil) : du 1er palier au moins cher.
+  ({int pct, int qty})? get bulkDeal {
+    final t = qtyTiers.where((e) => e.price > 0).toList();
+    if (t.length < 2) return null;
+    final first = t.reduce((a, b) => b.qty < a.qty ? b : a);
+    final best = t.reduce((a, b) => b.price < a.price ? b : a);
+    final pct = ((1 - best.price / first.price) * 100 + 1e-9).floor();
+    return pct >= 1 && best.qty > first.qty ? (pct: pct, qty: best.qty) : null;
+  }
+
+  /// Quantité à partir de laquelle le prix baisse (recherche).
+  int? get degressiveFrom {
+    if (qtyTiers.isEmpty) return null;
+    final t = [...qtyTiers]..sort((a, b) => a.qty - b.qty);
+    for (final e in t) {
+      if (e.qty > t.first.qty && e.price < t.first.price) return e.qty;
+    }
+    return null;
+  }
+
+  bool get sponsored => campaignId != null;
+
+  bool get isNew => createdAt != null && DateTime.now().difference(createdAt!).inDays < 14;
+
   bool get isPromo =>
       badgeFlash || (oldPrice != null && oldPrice! > basePrice);
 
   factory Product.fromJson(Map<String, dynamic> j) {
     final tiers = <double>[];
+    final qtyTiers = <({int qty, double price})>[];
     final rawTiers = j['price_tiers'];
     if (rawTiers is List) {
       for (final t in rawTiers) {
         final p = (t is Map) ? _toD(t['price_tnd']) : _toD(t);
         if (p != null) tiers.add(p);
+        final q = (t is Map) ? _toI(t['min_qty']) : null;
+        if (p != null && q != null) qtyTiers.add((qty: q, price: p));
       }
     }
 
@@ -135,6 +172,10 @@ class Product {
       primaryImage: j['primary_image'] ?? j['image'],
       images: imgs,
       priceTiers: tiers,
+      qtyTiers: qtyTiers,
+      createdAt: _toDate(j['created_at']),
+      inMedical: j['in_medical'] == true,
+      campaignId: j['sponsored'] == true ? '${j['campaign_id'] ?? ''}' : null,
       soldCount: _toI(j['sold_count']),
       ratingAvg: _toD(j['rating_avg']),
       reviewCount: _toI(j['rating_count'] ?? j['review_count']),

@@ -17,6 +17,12 @@ class Supplier {
 
   bool get isApproved => verificationStatus == 'approved';
 
+  Map<String, dynamic> toJson() => {
+        'id': id, 'company_name': companyName, 'slug': slug,
+        'verification_status': verificationStatus,
+        'has_active_subscription': hasActiveSubscription, 'followers_count': followersCount,
+      };
+
   factory Supplier.fromJson(Map<String, dynamic> j) => Supplier(
         id: '${j['id']}',
         companyName: j['company_name'] ?? '',

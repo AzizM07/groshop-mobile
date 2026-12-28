@@ -16,7 +16,12 @@ class CartApi {
     return list.whereType<Map>().map((e) => CartItem.fromJson(e.cast<String, dynamic>())).toList();
   }
 
-  Future<List<CartItem>> list() async => _parse((await _dio.get('/cart/')).data);
+  Future<List<CartItem>> list() async {
+    final r = await _dio.get('/cart/');
+    // Dio ne lève pas d'erreur sous 500 : sans ce test, un 4xx viderait le panier à l'écran.
+    if ((r.statusCode ?? 500) >= 300) throw Exception('cart ${r.statusCode}');
+    return _parse(r.data);
+  }
 
   /// [variantIds] = TOUTES les variantes choisies (couleur + taille…) ;
   /// [variantId] = ancien paramètre (une seule), gardé pour compatibilité.
@@ -31,8 +36,10 @@ class CartApi {
     return r.statusCode == 200 || r.statusCode == 201;
   }
 
-  Future<void> updateQty(String itemId, int quantity) =>
-      _dio.patch('/cart/$itemId/', data: {'quantity': quantity});
+  Future<void> updateQty(String itemId, int quantity) async {
+    final r = await _dio.patch('/cart/$itemId/', data: {'quantity': quantity});
+    if ((r.statusCode ?? 500) >= 300) throw Exception('cart ${r.statusCode}');
+  }
   Future<void> remove(String itemId) => _dio.delete('/cart/$itemId/');
   Future<void> clear() => _dio.delete('/cart/clear/');
 

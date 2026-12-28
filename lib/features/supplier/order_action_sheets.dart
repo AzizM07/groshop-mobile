@@ -2,6 +2,7 @@
 //   • Expédier : choix du transporteur (ou « Livraison par mes soins »), poids, service,
 //     montant à encaisser si paiement à la livraison (ShipOrderDrawer.jsx) ;
 //   • Annuler : motif + message d'excuse envoyé à l'acheteur (obligatoire côté serveur).
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/i18n.dart';
@@ -15,7 +16,7 @@ const _ink = Color(0xFF16161D);
 const _mute = Color(0xFF6B7280);
 const _faint = Color(0xFF9CA3AF);
 const _line = Color(0xFFE5E7EB);
-const _orange = Color(0xFFFF7A2B);
+const _orange = Color(0xFFFF8A00);
 const _orangeSoft = Color(0xFFFFF3EC);
 const _red = Color(0xFFDC2626);
 const _redSoft = Color(0xFFFEF2F2);
@@ -202,7 +203,7 @@ class _ShipSheetState extends ConsumerState<_ShipSheet> {
               ]),
             ),
             if (trailing != null) ...[const SizedBox(width: 6), trailing],
-            Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+            Icon(on ? Icons.radio_button_checked_rounded : GsIcons.circle,
                 color: on ? _orange : _faint, size: 20),
           ]),
         ),
@@ -251,7 +252,7 @@ class _ShipSheetState extends ConsumerState<_ShipSheet> {
             else ...[
               _option(_selfCode, tr('Livraison par mes soins'),
                   "Sans transporteur GROSHOP — je gère moi-même l'acheminement",
-                  icon: Icons.local_shipping_outlined),
+                  icon: GsIcons.truck),
               for (final r in rows)
                 _option(
                   r.code,
@@ -314,7 +315,7 @@ class _ShipSheetState extends ConsumerState<_ShipSheet> {
                 onPressed: (_busy || _picked == null) ? null : _submit,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _orange,
-                  disabledBackgroundColor: const Color(0xFFFFB98F),
+                  disabledBackgroundColor: const Color(0xFFFFD9AC),
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: const StadiumBorder(),
@@ -334,11 +335,11 @@ class _ShipSheetState extends ConsumerState<_ShipSheet> {
 
 // ═════════════════════════════ Annuler ═════════════════════════════
 const _reasons = [
-  ('out_of_stock', 'Rupture de stock', Icons.inventory_2_outlined),
-  ('pricing_error', 'Erreur de prix', Icons.sell_outlined),
-  ('unable_to_fulfill', 'Impossible à honorer', Icons.warning_amber_rounded),
-  ('buyer_request', "Demande de l'acheteur", Icons.person_off_outlined),
-  ('other', 'Autre', Icons.more_horiz_rounded),
+  ('out_of_stock', 'Rupture de stock', GsIcons.package),
+  ('pricing_error', 'Erreur de prix', GsIcons.tag),
+  ('unable_to_fulfill', 'Impossible à honorer', GsIcons.triangleAlert),
+  ('buyer_request', "Demande de l'acheteur", GsIcons.userX),
+  ('other', 'Autre', GsIcons.ellipsis),
 ];
 
 String _template(String reason, SubOrder o) {

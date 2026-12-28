@@ -4,6 +4,7 @@
 // Reproduit le design de la version web-mobile (LoginPage.jsx / SignupPage.jsx).
 // Remplace l'ancienne classe LoginScreenWidgets.
 
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -105,8 +106,8 @@ Future<String?> runSocialAuth(BuildContext context, String provider) async {
 }
 
 String _socialFail(String p) => p == 'google'
-    ? 'Connexion Google impossible. Réessaie.'
-    : 'Connexion Facebook impossible. Réessaie.';
+    ? 'Connexion Google impossible. Réessayez.'
+    : 'Connexion Facebook impossible. Réessayez.';
 
 // ═══════════════ Champ de saisie (bordure + halo au focus) ═══════════════
 
@@ -271,7 +272,7 @@ class AuthEyeToggle extends StatelessWidget {
       onPressed: onTap,
       tooltip: tr(shown ? 'Masquer le mot de passe' : 'Afficher le mot de passe'),
       icon: Icon(
-        shown ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+        shown ? GsIcons.eyeOff : GsIcons.eye,
         size: 20,
         color: AuthUI.muted,
       ),
@@ -295,7 +296,7 @@ class AuthFieldError extends StatelessWidget {
         children: [
           const Padding(
             padding: EdgeInsets.only(top: 1),
-            child: Icon(Icons.error_outline, size: 14, color: AuthUI.red),
+            child: Icon(GsIcons.circleAlert, size: 14, color: AuthUI.red),
           ),
           const SizedBox(width: 6),
           Expanded(
@@ -326,7 +327,7 @@ class AuthErrorBox extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, size: 16, color: AuthUI.red),
+          const Icon(GsIcons.circleAlert, size: 16, color: AuthUI.red),
           const SizedBox(width: 8),
           Expanded(
             child: Text(message,
@@ -438,11 +439,12 @@ class AuthOutlineButton extends StatelessWidget {
                   width: 22,
                   child: Align(alignment: AlignmentDirectional.centerStart, child: icon)),
             Expanded(
-              child: Text(label,
-                  textAlign: TextAlign.center,
-                  style: authText(14.5, weight: FontWeight.w600)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, maxLines: 1, style: authText(14.5, weight: FontWeight.w600)),
+              ),
             ),
-            if (icon != null) const SizedBox(width: 22),
+            if (icon != null) const SizedBox(width: 10),
           ],
         ),
       ),
@@ -551,7 +553,7 @@ class AuthEmailChip extends StatelessWidget {
             height: 30,
             decoration: const BoxDecoration(
                 color: AuthUI.primarySoft, shape: BoxShape.circle),
-            child: const Icon(Icons.person_outline,
+            child: const Icon(GsIcons.user,
                 size: 16, color: AppColors.primary),
           ),
           const SizedBox(width: 10),
@@ -680,6 +682,38 @@ class PasswordStrength extends StatelessWidget {
                 style: authText(11.5, weight: FontWeight.w600, color: color)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Langue de l'app, en haut des pages de connexion et d'inscription.
+class AuthLangPill extends StatelessWidget {
+  const AuthLangPill({super.key, required this.onTap, this.light = false});
+  final VoidCallback onTap;
+
+  /// Sur fond orange : pastille claire transparente.
+  final bool light;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = light ? Colors.white : AuthUI.text;
+    return Material(
+      color: light ? Colors.white.withOpacity(0.18) : Colors.white,
+      shape: StadiumBorder(side: BorderSide(color: light ? Colors.white.withOpacity(0.35) : AuthUI.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(GsIcons.globe, size: 16, color: fg, semanticLabel: tr('Langue')),
+            const SizedBox(width: 6),
+            Text.raw(I18n.lang.value.toUpperCase(), style: authText(13, weight: FontWeight.w600, color: fg)),
+            const SizedBox(width: 4),
+            Icon(GsIcons.chevronDown, size: 14, color: fg),
+          ]),
+        ),
       ),
     );
   }

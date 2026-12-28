@@ -94,6 +94,36 @@ class AccountApi {
     ));
   }
 
+  /// PATCH /auth/settings/profile/ { full_name }
+  Future<void> updateName(String fullName) async {
+    _ok(await _dio.patch('/auth/settings/profile/', data: {'full_name': fullName}));
+  }
+
+  /// POST /auth/phone/request-otp/ — true = numéro enregistré tout de suite (pas de SMS côté serveur).
+  Future<bool> requestPhoneCode(String phone) async {
+    final d = _ok(await _dio.post('/auth/phone/request-otp/', data: {'phone': phone})).data;
+    return d is Map && d['saved'] == true;
+  }
+
+  /// POST /auth/phone/verify-otp/ { code, phone }
+  Future<void> verifyPhoneCode(String phone, String code) async {
+    _ok(await _dio.post('/auth/phone/verify-otp/', data: {'code': code, 'phone': phone}));
+  }
+
+  /// Préférences (confidentialité, e-mails, publicité) : (valeurs, clés verrouillées).
+  Future<(Map<String, bool>, Set<String>)> preferences() async =>
+      _prefs(_ok(await _dio.get('/auth/settings/preferences/')).data);
+
+  Future<(Map<String, bool>, Set<String>)> setPreference(String key, bool value) async =>
+      _prefs(_ok(await _dio.patch('/auth/settings/preferences/', data: {key: value})).data);
+
+  static (Map<String, bool>, Set<String>) _prefs(dynamic d) {
+    final m = d is Map ? d : const {};
+    final p = m['preferences'] is Map ? m['preferences'] as Map : const {};
+    final l = m['locked'] is List ? m['locked'] as List : const [];
+    return ({for (final e in p.entries) '${e.key}': e.value == true}, {for (final k in l) '$k'});
+  }
+
   /// POST /auth/settings/email/change/ { new_email, password }
   /// Envoie un lien de confirmation à la nouvelle adresse (comme le site).
   /// Comptes Google / Facebook : mot de passe vide.

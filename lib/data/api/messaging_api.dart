@@ -6,6 +6,12 @@ import 'api_client.dart';
 
 final messagingApiProvider = Provider<MessagingApi>((ref) => MessagingApi(ref.read(dioProvider)));
 
+/// Message refusé par le serveur, avec sa raison.
+class MessageRefused implements Exception {
+  final String? reason;
+  const MessageRefused(this.reason);
+}
+
 class MessagingApi {
   final Dio _dio;
   MessagingApi(this._dio);
@@ -42,11 +48,36 @@ class MessagingApi {
     return (d is Map) ? PollResult.fromJson(d) : const PollResult();
   }
 
-  // POST /messaging/{id}/send/  { content, attachment_url }
-  Future<ChatMessage?> sendMessage(String id, String content, {String attachmentUrl = ''}) async {
-    final d = _decode((await _dio.post('/messaging/$id/send/',
-            data: {'content': content, 'attachment_url': attachmentUrl}))
+  /// POST /messaging/{id}/send/ — [product] : le produit dont parle ce message (null = aucun).
+  /// Lève une [MessageRefused] avec le texte du serveur (mot interdit, bloqué…).
+  Future<ChatMessage> sendMessage(String id, String content, {ChatProduct? product, bool supplier = false}) async {
+    final r = await _dio.post('/messaging/$id/send/', data: {
+      'content': content,
+      'attachment_url': '',
+      if (!supplier) 'product_id': product?.id, // le fournisseur répond, il ne choisit pas de produit
+    });
+    final d = _decode(r.data);
+    if (d is Map && d['id'] != null) return ChatMessage.fromJson(d);
+    throw MessageRefused(d is Map ? (d['error'] ?? d['detail'])?.toString() : null);
+  }
+
+  /// Discussion avec cette boutique, si elle existe déjà (une seule par fournisseur).
+  Future<({String? id, ChatSupplierInfo? supplier})> resolve(String slug, {String? productId}) async {
+    final d = _decode((await _dio.get('/messaging/resolve/$slug/',
+            queryParameters: {if (productId != null) 'product_id': productId}))
         .data);
-    return (d is Map) ? ChatMessage.fromJson(d) : null;
+    if (d is! Map) return (id: null, supplier: null);
+    final id = d['id'] ?? d['conversation_id'];
+    return (
+      id: id == null ? null : '$id',
+      supplier: d['supplier'] is Map ? ChatSupplierInfo.fromJson(d['supplier'] as Map) : null,
+    );
+  }
+
+  Future<String> start(String slug, {String? productId}) async {
+    final d = _decode((await _dio.post('/messaging/start/$slug/', data: {'product_id': productId})).data);
+    final id = d is Map ? d['id'] : null;
+    if (id == null) throw MessageRefused(d is Map ? (d['error'] ?? d['detail'])?.toString() : null);
+    return '$id';
   }
 }

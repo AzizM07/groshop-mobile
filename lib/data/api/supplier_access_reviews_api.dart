@@ -112,6 +112,27 @@ class SupplierAccessReviewsApi {
     return out;
   }
 
+  /// Ce que ce client voit de mes prix : unlock_type ∈ none, product, supplier, auto_verified, public.
+  Future<Map<String, dynamic>> check(String userId, {String? productId}) async {
+    final d = _decode((await _dio.get('/products/access/check/$userId/',
+            queryParameters: {if (productId != null) 'product_id': productId}))
+        .data);
+    return d is Map ? d.cast<String, dynamic>() : const {};
+  }
+
+  Future<void> unlock(String userId, {String? productId, int? days, String note = ''}) async {
+    final r = productId == null
+        ? await _dio.post('/products/access/unlock-supplier/$userId/', data: {'duration_days': days, 'note': note})
+        : await _dio.post('/products/access/unlock-product/$productId/',
+            data: {'user_id': userId, 'duration_days': days, 'note': note});
+    if ((r.statusCode ?? 500) >= 400) throw Exception('unlock ${r.statusCode}');
+  }
+
+  Future<void> revokeById(String scope, String id) async {
+    final r = await _dio.post('/products/access/revoke-$scope/$id/');
+    if ((r.statusCode ?? 500) >= 400) throw Exception('revoke ${r.statusCode}');
+  }
+
   // POST /products/access/revoke-supplier/<id>/  ou  revoke-product/<id>/
   Future<void> revoke(PriceUnlock u) => _dio.post(
         u.scope == 'supplier'

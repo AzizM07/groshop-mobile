@@ -22,6 +22,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'app_links.dart';
 import '../firebase_options.dart'; // généré par `flutterfire configure`
 
 /// Messages reçus app fermée / en arrière-plan : Android les affiche tout seul
@@ -50,9 +51,12 @@ class PushService {
   bool _inSupplierSpace() {
     try {
       final cur = _router?.routerDelegate.currentConfiguration.uri.path ?? '';
-      // Seulement les 5 onglets : eux seuls ont le bandeau (SupplierShell). Ailleurs (détail d'une commande,
-      // statistiques…) on garde la notification système, sinon l'alerte serait perdue.
-      const tabs = {'/supplier', '/supplier/orders', '/supplier/products', '/supplier/messages', '/supplier/settings'};
+      // Seulement les pages qui ont le bandeau (SupplierShell). Ailleurs (détail d'une commande,
+      // formulaire produit…) on garde la notification système, sinon l'alerte serait perdue.
+      const tabs = {
+        '/supplier', '/supplier/orders', '/supplier/products', '/supplier/messages', '/supplier/stats', '/supplier/settings',
+        '/supplier/reviews', '/supplier/access', '/supplier/ads', '/supplier/plan', '/supplier/badge', '/supplier/verification',
+      };
       return tabs.contains(cur);
     } catch (_) {
       return false;
@@ -204,7 +208,7 @@ class PushService {
           importance: Importance.high,
           priority: Priority.high,
           icon: '@mipmap/ic_launcher',
-          color: const Color(0xFFFF7F02),
+          color: const Color(0xFFFF7A2B),
           largeIcon: imgPath == null ? null : FilePathAndroidBitmap(imgPath),
           styleInformation: imgPath == null
               ? BigTextStyleInformation(n.body ?? '')
@@ -268,9 +272,7 @@ class PushService {
     final path = q < 0 ? p : p.substring(0, q);
     final query = q < 0 ? '' : p.substring(q);
     String? to;
-    if (path.startsWith('/medical/produit/')) {
-      to = path.replaceFirst('/medical', '');
-    } else if (path == '/dashboard/commandes') {
+    if (path == '/dashboard/commandes') {
       to = '/commandes';
     } else if (path.startsWith('/dashboard/commandes/') && path.endsWith('/confirmation')) {
       to = path.replaceFirst('/dashboard/commandes/', '/commande/');
@@ -284,6 +286,8 @@ class PushService {
       to = '/parametres';
     } else if (path == '/dashboard/addresses') {
       to = '/adresses';
+    } else if (path.startsWith('/dashboard/')) {
+      return appRouteFor(p) ?? '/dashboard';
     } else if (path == '/supplier/orders' && query.length > 1) {
       // Notification « Nouvelle commande » : /supplier/orders?order=<id> → détail de la commande
       try {
@@ -302,6 +306,18 @@ class PushService {
     var path = link.trim();
     final uri = Uri.tryParse(path);
     if (uri != null && uri.hasScheme) {
+      // Boutique (nom.groshop.tn) : l'adresse complète est nécessaire
+      if (uri.host.endsWith('.groshop.tn') && uri.host != 'www.groshop.tn') {
+        final shop = appRouteFor(path);
+        if (shop != null) {
+          if (_onSplash()) {
+            _pending = shop;
+          } else {
+            _pushPath(shop, link);
+          }
+          return;
+        }
+      }
       path = uri.path.isEmpty ? '/' : uri.path;
       if (uri.hasQuery) path = '$path?${uri.query}';
     }

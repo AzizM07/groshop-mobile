@@ -16,6 +16,25 @@ class CategoryBanner {
   const CategoryBanner({required this.imageUrl, this.link});
 }
 
+/// Une page de résultats de recherche, avec ce que le serveur propose en plus :
+/// recherche élargie, catégories proches et produits populaires quand il n'y a rien.
+class SearchBatch {
+  final List<Product> items;
+  final int page;
+  final bool hasMore;
+  final bool relaxed;
+  final List<Category> categories;
+  final List<Product> popular;
+  const SearchBatch({
+    this.items = const [],
+    this.page = 1,
+    this.hasMore = false,
+    this.relaxed = false,
+    this.categories = const [],
+    this.popular = const [],
+  });
+}
+
 class ProductsApi {
   final Dio _dio;
   ProductsApi(this._dio);
@@ -62,10 +81,12 @@ class ProductsApi {
     reviews(id).then((_) {}, onError: (_) {});
   }
 
-  List<Product> _parseList(dynamic data) {
+  /// [medical] : false = GROSHOP (sans les produits médicaux), true = GROSHOP Médical, null = tout.
+  List<Product> _parseList(dynamic data, {bool? medical = false}) {
     final list = (data is Map) ? (data['results'] ?? []) : (data ?? []);
     if (list is! List) return const [];
-    final out = list.whereType<Map>().map((e) => Product.fromJson(e.cast<String, dynamic>())).toList();
+    final out = list.whereType<Map>().map((e) => Product.fromJson(e.cast<String, dynamic>()))
+        .where((p) => medical == null || p.inMedical == medical).toList();
     warmImages(out.map((p) => p.primaryImage)); // photos prêtes avant l'affichage des cartes
     return out;
   }
@@ -93,11 +114,34 @@ class ProductsApi {
 
   // Recherche texte — équivalent web productsApi.search(query, { category_id, include_descendants }).
   // NB : chemin SANS /api (la base dio inclut déjà /api).
-  Future<List<Product>> search(String query, {String? categoryId, bool includeDescendants = false}) async {
-    final qp = <String, dynamic>{'q': query};
+  Future<SearchBatch> search(String query,
+      {String? categoryId, bool includeDescendants = false, int page = 1, bool medical = false}) async {
+    final qp = <String, dynamic>{'q': query, if (page > 1) 'page': page};
     if (categoryId != null) qp['category_id'] = categoryId;
     if (includeDescendants) qp['include_descendants'] = 1;
-    return _parseList((await _dio.get('/products/search/', queryParameters: qp)).data);
+    final d = (await _dio.get('/products/search/', queryParameters: qp)).data;
+    final f = d is Map && d['fallback'] is Map ? d['fallback'] as Map : const {};
+    final cats = f['categories'];
+    return SearchBatch(
+      items: _parseList(d, medical: medical),
+      page: page,
+      hasMore: d is Map && d['has_more'] == true,
+      relaxed: d is Map && d['relaxed'] == true,
+      categories: cats is List
+          ? cats.whereType<Map>().map((e) => Category.fromJson(e.cast<String, dynamic>())).toList()
+          : const [],
+      popular: _parseList(f['popular'], medical: medical),
+    );
+  }
+
+  /// Une page de catalogue avec filtres (GROSHOP Médical, 3D & services) + le nombre total.
+  Future<({List<Product> items, int total})> catalog(Map<String, dynamic> params, {bool? medical}) async {
+    final r = await _dio.get('/products/', queryParameters: params);
+    if ((r.statusCode ?? 500) >= 300) throw Exception('products ${r.statusCode}');
+    final d = r.data;
+    final items = _parseList(d, medical: medical);
+    final t = d is Map ? d['total'] ?? d['count'] : null;
+    return (items: items, total: t is num ? t.toInt() : items.length);
   }
 
   /// Bannière associée à un terme (nom de catégorie ou requête), ou null.
@@ -112,7 +156,7 @@ class ProductsApi {
   // ⭐ Recherche par image — équivalent web productsApi.visualSearch(file, topK).
   //    Upload multipart vers le proxy Django (CLIP+FAISS) : { results, count }.
   //    _parseList lit data['results'] (Product.fromJson ignore le visual_score).
-  Future<List<Product>> visualSearch(String imagePath, {int topK = 20}) async {
+  Future<List<Product>> visualSearch(String imagePath, {int topK = 20, bool medical = false}) async {
     final form = FormData.fromMap({
       'file': await MultipartFile.fromFile(imagePath),
     });
@@ -122,21 +166,27 @@ class ProductsApi {
       data: form,
       options: Options(sendTimeout: const Duration(seconds: 30), receiveTimeout: const Duration(seconds: 30)),
     );
-    return _parseList(res.data);
+    return _parseList(res.data, medical: medical);
   }
 
   // ⭐ Recherche par URL d'image publique — équivalent web productsApi.visualSearchByUrl.
   //    Sert au bouton « recherche visuelle » des Favoris / Historique (image produit).
-  Future<List<Product>> visualSearchByUrl(String imageUrl, {int topK = 20}) async {
+  Future<List<Product>> visualSearchByUrl(String imageUrl, {int topK = 20, bool medical = false}) async {
     final res = await _dio.post(
       '/products/visual-search-url/',
       data: {'image_url': imageUrl, 'top_k': topK},
       options: Options(receiveTimeout: const Duration(seconds: 30)),
     );
-    return _parseList(res.data);
+    return _parseList(res.data, medical: medical);
   }
 
-  Future<List<Category>> categories() async {
+  /// Menus de GROSHOP : sans « Santé & Médical », qui a son propre espace (comme le site).
+  Future<List<Category>> categories() async =>
+      (await allCategories()).where((c) => c.slug != medicalRootSlug).toList();
+
+  static const medicalRootSlug = 'sante-medical';
+
+  Future<List<Category>> allCategories() async {
     final data = (await _dio.get('/products/categories/')).data;
     final list = (data is Map) ? (data['results'] ?? []) : (data ?? []);
     if (list is! List) return const [];
@@ -152,9 +202,9 @@ class ProductsApi {
   }
 
   Future<List<Product>> similar(String id, {bool force = false}) => _cached('s:$id',
-      () async => _parseList((await _dio.get('/products/$id/similar/')).data), force: force);
+      () async => _parseList((await _dio.get('/products/$id/similar/')).data, medical: null), force: force);
   Future<List<Product>> recommendations(String id, {bool force = false}) => _cached('c:$id',
-      () async => _parseList((await _dio.get('/products/$id/recommendations/')).data), force: force);
+      () async => _parseList((await _dio.get('/products/$id/recommendations/')).data, medical: null), force: force);
 
   Future<List<Review>> reviews(String id, {bool force = false}) =>
       _cached('r:$id', () => _reviewsRaw(id), force: force);

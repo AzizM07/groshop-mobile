@@ -2,7 +2,7 @@ name: groshop
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.4+12
+version: 1.1.0+13
 environment:
   sdk: ^3.11.5
 
@@ -11,7 +11,6 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
-  lucide_icons_flutter: ^3.1.0
   dio: ^5.11.1
   go_router: ^17.5.0
   flutter_riverpod: ^2.6.1
@@ -22,12 +21,9 @@ dependencies:
   share_plus: ^13.3.1
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9
-  unity_levelplay_mediation: ^9.5.0
-  palette_generator: ^0.3.3+3
   shared_preferences: ^2.5.5
   http: ^1.6.0
   flutter_staggered_grid_view: ^0.7.0
-  flutter_svg: ^2.3.0
   image_picker: ^1.1.2
   google_sign_in: ^6.2.1
   flutter_web_auth_2: ^4.0.0
@@ -56,6 +52,12 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  # Icônes du site (Lucide), embarquées
+  fonts:
+    - family: GsIcons
+      fonts:
+        - asset: assets/fonts/GsIcons.ttf
+
   # iOS : utiliser CocoaPods au lieu de Swift Package Manager
   # (corrige l'erreur "Xcode failed to resolve Swift Package Manager dependencies")
   config:
@@ -64,11 +66,10 @@ flutter:
   assets:
     - assets/animations/
     - assets/images/
+    - assets/images/medical/
+    - assets/google_fonts/
     - assets/tunisia_regions.json
     - assets/i18n/
-    - assets/lottie/trophy.json
-    - assets/lottie/searchicon.json
-    - assets/lottie/sell.json
     - assets/lottie/logo_intro.json
     - assets/lottie/add_to_basket.json
     - assets/lottie/orderconfirmed.json

@@ -2,6 +2,7 @@
 // (src/pages/SupplierPlanPage.jsx → PaymentModal) :
 //   D17 (référence 6 chiffres + capture conseillée), virement bancaire (RIB + reçu),
 //   espèces (code remis par l'équipe → activation immédiate).
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -19,7 +20,7 @@ const _ink = Color(0xFF16161D);
 const _mute = Color(0xFF6B7280);
 const _faint = Color(0xFF9CA3AF);
 const _line = Color(0xFFE5E7EB);
-const _orange = Color(0xFFFF7A2B);
+const _orange = Color(0xFFFF8A00);
 const _orangeSoft = Color(0xFFFFF3EC);
 const _red = Color(0xFFDC2626);
 const _redSoft = Color(0xFFFEF2F2);
@@ -190,7 +191,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
           ),
           IconButton(
             tooltip: tr('Copier'),
-            icon: const Icon(Icons.copy_rounded, size: 19, color: _orange),
+            icon: const Icon(GsIcons.copy, size: 19, color: _orange),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: value));
               ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Copié')));
@@ -221,7 +222,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: _line)),
           child: Row(children: [
-            Icon(_proof == null ? Icons.add_photo_alternate_outlined : Icons.check_circle_rounded,
+            Icon(_proof == null ? GsIcons.imagePlus : Icons.check_circle_rounded,
                 color: _proof == null ? _orange : const Color(0xFF16A34A)),
             const SizedBox(width: 10),
             Expanded(
@@ -234,7 +235,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
             ),
             if (_proof != null)
               IconButton(
-                icon: const Icon(Icons.close_rounded, size: 18, color: _faint),
+                icon: const Icon(GsIcons.x, size: 18, color: _faint),
                 onPressed: _loading ? null : () => setState(() => _proof = null),
               ),
           ]),
@@ -248,7 +249,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
           onPressed: _loading ? null : onTap,
           style: ElevatedButton.styleFrom(
             backgroundColor: _orange,
-            disabledBackgroundColor: const Color(0xFFFFB98F),
+            disabledBackgroundColor: const Color(0xFFFFD9AC),
             foregroundColor: Colors.white,
             elevation: 0,
             shape: const StadiumBorder(),
@@ -302,7 +303,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
                 Text(note, style: AppTheme.body(size: 11.5, color: _faint)),
               ]),
             ),
-            Icon(sel ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: sel ? _orange : _faint),
+            Icon(sel ? Icons.radio_button_checked_rounded : GsIcons.circle, color: sel ? _orange : _faint),
           ]),
         ),
       ),
@@ -325,16 +326,16 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
     Widget body;
     if (_method == null) {
       body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _methodCard('d17', Icons.phone_iphone_rounded, 'D17', tr("Paiement mobile depuis l'application D17"),
+        _methodCard('d17', GsIcons.smartphone, 'D17', tr("Paiement mobile depuis l'application D17"),
             'Activation après vérification du paiement'),
         if (bankOk)
           _methodCard(
               'bank',
-              Icons.account_balance_outlined,
+              GsIcons.landmark,
               'Virement bancaire',
               '${tr('Virement sur le compte GROSHOP')}${info!.bankName.isNotEmpty ? ' (${info.bankName})' : ''}',
               'Activation après réception du virement'),
-        _methodCard('cash', Icons.payments_outlined, 'Espèces', tr('Payé en main propre à notre équipe'),
+        _methodCard('cash', GsIcons.banknote, 'Espèces', tr('Payé en main propre à notre équipe'),
             'Activation immédiate avec votre code'),
         if (_infoError)
           Padding(
@@ -354,7 +355,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
                     }),
             style: ElevatedButton.styleFrom(
               backgroundColor: _orange,
-              disabledBackgroundColor: const Color(0xFFFFB98F),
+              disabledBackgroundColor: const Color(0xFFFFD9AC),
               foregroundColor: Colors.white,
               elevation: 0,
               shape: const StadiumBorder(),
@@ -470,7 +471,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (_method != null)
                 IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded, color: _ink),
+                  icon: const Icon(GsIcons.arrowLeft, color: _ink),
                   onPressed: _loading
                       ? null
                       : () => setState(() {
@@ -487,7 +488,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
                 ]),
               ),
               IconButton(
-                icon: const Icon(Icons.close_rounded, color: _mute),
+                icon: const Icon(GsIcons.x, color: _mute),
                 onPressed: _loading ? null : () => Navigator.pop(context, false),
               ),
             ]),

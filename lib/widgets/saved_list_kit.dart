@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -14,7 +15,7 @@ import 'product_card.dart';
 
 class SavedColors {
   SavedColors._();
-  static const orange = Color(0xFFFF7F02);
+  static const orange = Color(0xFFFF7A2B);
   static const ink = Color(0xFF0F1419);
   static const mute = Color(0xFF6B7785);
   static const faint = Color(0xFF9AA3AE);
@@ -45,7 +46,7 @@ class SavedHeader extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
       child: Row(children: [
         IconButton(
-          icon: const Icon(Icons.arrow_back, color: SavedColors.ink),
+          icon: const Icon(GsIcons.arrowLeft, color: SavedColors.ink),
           onPressed: () => context.canPop() ? context.pop() : context.go('/dashboard'),
         ),
         Expanded(
@@ -58,7 +59,7 @@ class SavedHeader extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Stack(clipBehavior: Clip.none, children: [
-              const Icon(Icons.shopping_cart_outlined, color: SavedColors.ink, size: 22),
+              const Icon(GsIcons.shoppingCart, color: SavedColors.ink, size: 22),
               if (count > 0)
                 Positioned(
                   top: -6, right: -8,
@@ -76,7 +77,7 @@ class SavedHeader extends ConsumerWidget {
         ),
         if (onToggleEdit != null)
           IconButton(
-            icon: Icon(Icons.checklist, color: editing ? SavedColors.orange : SavedColors.ink),
+            icon: Icon(GsIcons.listChecks, color: editing ? SavedColors.orange : SavedColors.ink),
             onPressed: onToggleEdit,
           ),
       ]),
@@ -125,7 +126,7 @@ class SelectCheckbox extends StatelessWidget {
           color: checked ? SavedColors.orange : Colors.white,
           border: Border.all(color: checked ? SavedColors.orange : const Color(0xFFCBD2D9), width: 2),
         ),
-        child: checked ? const Icon(Icons.check, size: 13, color: Colors.white) : null,
+        child: checked ? const Icon(GsIcons.check, size: 13, color: Colors.white) : null,
       );
 }
 
@@ -247,7 +248,7 @@ class _ProductSavedRowState extends ConsumerState<ProductSavedRow> {
     final p = widget.p;
     final old = (p.oldPrice != null && p.oldPrice! > p.basePrice) ? fmtTnd(p.oldPrice!) : null;
     const placeholder = ColoredBox(color: SavedColors.bg);
-    const noImage = ColoredBox(color: SavedColors.bg, child: Icon(Icons.inventory_2_outlined, color: SavedColors.faint));
+    const noImage = ColoredBox(color: SavedColors.bg, child: Icon(GsIcons.package, color: SavedColors.faint));
 
     return GestureDetector(
       onTap: widget.editing ? widget.onToggleSel : () => context.push('/produit/${p.id}'),
@@ -267,7 +268,7 @@ class _ProductSavedRowState extends ConsumerState<ProductSavedRow> {
               width: 116, height: 116,
               child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
                   ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
-                      imageUrl: p.primaryImage!, fit: BoxFit.cover,
+                      imageUrl: p.primaryImage!, memCacheWidth: 400, fit: BoxFit.cover,
                       placeholder: (_, __) => placeholder,
                       errorWidget: (_, __, ___) => noImage)
                   : noImage,
@@ -276,7 +277,7 @@ class _ProductSavedRowState extends ConsumerState<ProductSavedRow> {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+              Text.raw(p.name, maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: AppTheme.body(size: 15, color: SavedColors.ink).copyWith(height: 1.35)),
               const SizedBox(height: 10),
               Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 7, children: [
@@ -317,7 +318,7 @@ class _ProductSavedRowState extends ConsumerState<ProductSavedRow> {
                           color: Colors.white, shape: BoxShape.circle,
                           border: Border.all(color: SavedColors.line),
                         ),
-                        child: const Icon(Icons.image_search, size: 18, color: SavedColors.ink),
+                        child: const Icon(GsIcons.scanSearch, size: 18, color: SavedColors.ink),
                       ),
                     ),
                   ]),

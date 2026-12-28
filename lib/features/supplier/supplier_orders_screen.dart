@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide Text;
@@ -6,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
+import 'perf/perf_parts.dart' show SThumb, amount;
+import 'perf/product_perf_table.dart' show SSearch;
 import '../../data/api/network_error.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
@@ -26,7 +29,7 @@ const _red = Color(0xFFDC2626);
 const _redSoft = Color(0xFFFEF2F2);
 const _violet = Color(0xFF8B5CF6);
 const _violetSoft = Color(0xFFF0EAFF);
-const _bg = Color(0xFFFAFAFB);
+const _bg = Colors.white;
 const _ink = Color(0xFF1E1E2D);
 const _mute = Color(0xFF8A8A99);
 const _faint = Color(0xFFB5B5C3);
@@ -84,7 +87,7 @@ class SupplierOrdersScreen extends ConsumerStatefulWidget {
 }
 
 class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
-  String _tab = 'all';
+  String _tab = 'all', _q = '';
   Timer? _tick;
 
   @override
@@ -233,7 +236,13 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
     }
 
     // Les commandes à accepter / refuser passent en premier (la plus ancienne = la plus urgente).
-    final filtered = all.where((o) => _tab == 'all' || o.status == _tab).toList()
+    final q = _q.trim().toLowerCase();
+    final filtered = all
+        .where((o) =>
+            (_tab == 'all' || o.status == _tab) &&
+            (q.isEmpty ||
+                '${o.buyerName ?? ''} ${o.displayRef} ${o.id} ${o.items.map((i) => i.productName).join(' ')}'.toLowerCase().contains(q)))
+        .toList()
       ..sort((a, b) {
         final pa = a.status == 'pending', pb = b.status == 'pending';
         if (pa != pb) return pa ? -1 : 1;
@@ -279,7 +288,9 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
               active: _tab,
               onTap: (key) => setState(() => _tab = key),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+            SSearch(hint: 'Client, produit, n°…', onChanged: (v) => setState(() => _q = v)),
+            const SizedBox(height: 10),
 
             // Onglets soulignés
             _UnderlineTabs(
@@ -296,13 +307,17 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                 child: Center(child: CircularProgressIndicator(color: _orange)),
               )
             else if (async.hasError && !async.hasValue)
-              _stateBox(Icons.error_outline_rounded, 'Une erreur est survenue',
-                  'Tire vers le bas pour réessayer.')
+              _stateBox(GsIcons.circleAlert, 'Une erreur est survenue',
+                  'Tirez vers le bas pour réessayer.')
             else if (filtered.isEmpty)
               _stateBox(
-                Icons.search_off_rounded,
-                all.isEmpty ? 'Aucune commande' : 'Aucune commande ici',
-                all.isEmpty ? 'Tes commandes clients apparaîtront ici.' : 'Aucune commande avec ce statut.',
+                GsIcons.searchX,
+                all.isEmpty ? 'Aucune commande' : q.isEmpty ? 'Aucune commande ici' : 'Aucun résultat',
+                all.isEmpty
+                    ? 'Vos commandes clients apparaîtront ici.'
+                    : q.isEmpty
+                        ? 'Aucune commande avec ce statut.'
+                        : 'Essayez une autre recherche.',
               )
             else
               ...filtered.map(_orderCard),
@@ -330,7 +345,6 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
     final first = o.items.isNotEmpty ? o.items.first.productName : '—';
     final label = o.itemsCount > 1 ? '$first +${o.itemsCount - 1}' : first;
     final st = _statusStyle[o.status] ?? _statusStyle['pending']!;
-    const placeholder = Icon(Icons.inventory_2_outlined, size: 26, color: _faint);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -346,8 +360,8 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
               borderRadius: BorderRadius.circular(22),
               boxShadow: _shadow,
               border: o.status == 'pending'
-                  ? Border.all(color: (orderIsOverdue(o) ? _red : _orange).withOpacity(0.45), width: 1.2)
-                  : null,
+                  ? Border.all(color: _orange.withOpacity(0.45), width: 1.2)
+                  : Border.all(color: _grid),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -355,21 +369,7 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 80,
-                  height: 80,
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(18)),
-                  child: (o.primaryImage != null && o.primaryImage!.isNotEmpty)
-                      ? Image.network(
-                          o.primaryImage!,
-                          width: 80,
-                          height: 80,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Center(child: placeholder),
-                        )
-                      : const Center(child: placeholder),
-                ),
+                SThumb(o.primaryImage, size: 80, radius: 18, empty: GsIcons.package),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -388,14 +388,14 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                             onTap: () => _openStatusSheet(o),
                             child: const Padding(
                               padding: EdgeInsets.all(2),
-                              child: Icon(Icons.more_vert_rounded, size: 18, color: _faint),
+                              child: Icon(GsIcons.ellipsisVertical, size: 18, color: _faint),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Prix : ${o.subtotalTnd.toStringAsFixed(3)} TND · ${o.itemsCount} article${o.itemsCount > 1 ? 's' : ''}',
+                        '${amount(o.subtotalTnd)} TND · ${o.itemsCount} article${o.itemsCount > 1 ? 's' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.body(size: 12, color: _mute),
@@ -427,7 +427,7 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
                           ),
                           if (o.paymentMethod != null) ...[
                             const SizedBox(width: 8),
-                            const Icon(Icons.credit_card_rounded, size: 12, color: _faint),
+                            const Icon(GsIcons.creditCard, size: 12, color: _faint),
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(orderPaymentLabel[o.paymentMethod] ?? o.paymentMethod!,
@@ -471,7 +471,7 @@ class _SupplierOrdersScreenState extends ConsumerState<SupplierOrdersScreen> {
             decoration: BoxDecoration(color: urgent ? _redSoft : _orangeSoft, borderRadius: BorderRadius.circular(12)),
             child: Row(
               children: [
-                Icon(overdue ? Icons.warning_amber_rounded : Icons.timer_outlined, size: 16, color: fg),
+                Icon(overdue ? GsIcons.triangleAlert : GsIcons.timer, size: 16, color: fg),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(msg,
@@ -579,7 +579,7 @@ class _KpiGrid extends StatelessWidget {
                   label: 'Commandes',
                   value: _fmt(total),
                   sub: 'reçues',
-                  icon: Icons.shopping_cart_outlined,
+                  icon: GsIcons.shoppingCart,
                   fg: _orange,
                   bg: _orangeSoft,
                   loading: loading,
@@ -593,7 +593,7 @@ class _KpiGrid extends StatelessWidget {
                   label: 'CA total',
                   value: _fmt(ca),
                   sub: 'TND',
-                  icon: Icons.payments_outlined,
+                  icon: GsIcons.banknote,
                   fg: _green,
                   bg: _greenSoft,
                   loading: loading,
@@ -612,7 +612,7 @@ class _KpiGrid extends StatelessWidget {
                   label: 'En attente',
                   value: _fmt(pending),
                   sub: 'à traiter',
-                  icon: Icons.schedule_rounded,
+                  icon: GsIcons.clock,
                   fg: _blue,
                   bg: _blueSoft,
                   loading: loading,
@@ -626,7 +626,7 @@ class _KpiGrid extends StatelessWidget {
                   label: 'Expédiées',
                   value: _fmt(shipped),
                   sub: 'en route',
-                  icon: Icons.local_shipping_outlined,
+                  icon: GsIcons.truck,
                   fg: _violet,
                   bg: _violetSoft,
                   loading: loading,
@@ -831,7 +831,7 @@ class _StatusOption extends StatelessWidget {
                       weight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: selected ? style.$2 : _ink)),
             ),
-            if (selected) Icon(Icons.check_rounded, size: 18, color: style.$2),
+            if (selected) Icon(GsIcons.check, size: 18, color: style.$2),
           ],
         ),
       ),

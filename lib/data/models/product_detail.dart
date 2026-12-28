@@ -146,6 +146,7 @@ class ProductDetail {
   // Variantes / perso
   final List<ChoiceGroup> choiceGroups;
   final List<VariantCombo> variantCombos;
+  final bool inMedical;
   final List<Spec> specs;
   final bool allowCustomization, customizationRequired;
   final String customizationMode;
@@ -163,6 +164,7 @@ class ProductDetail {
     this.videoUrl, this.videoPoster,
     this.supplierName, this.supplierSlug, this.supplierCity, this.supplierWilaya, this.supplierLogo,
     this.supplierBanner, this.supplierVerified = false, this.returnsAccepted = true, this.supplierLastActive, this.supplierRating, this.supplierRatingCount,
+    this.inMedical = false,
     this.choiceGroups = const [], this.variantCombos = const [], this.specs = const [],
     this.allowCustomization = false, this.customizationRequired = false,
     this.customizationMode = 'fixed', this.customizationExtra = 0,
@@ -228,6 +230,7 @@ class ProductDetail {
       supplierRatingCount: j['supplier_rating_count'] == null ? null : _i(j['supplier_rating_count']),
       choiceGroups: (j['choice_groups'] as List? ?? []).whereType<Map>().map(ChoiceGroup.fromJson).toList(),
       variantCombos: (j['variant_combos'] as List? ?? []).whereType<Map>().map(VariantCombo.fromJson).toList(),
+      inMedical: j['in_medical'] == true,
       specs: specs,
       allowCustomization: j['allow_customization'] == true,
       customizationRequired: j['customization_required'] == true,

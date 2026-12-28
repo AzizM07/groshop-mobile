@@ -2,6 +2,7 @@
 // RESELLERS_APP_V1 : Espace revendeurs (/revendeurs), comme le site (pages/ResellerPage.jsx).
 // Produits des boutiques de core/resellers.dart. Le serveur masque les prix
 // (price_locked) tant que le compte pro n'est pas vérifié. ?marque=<slug> ouvre une marque.
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,7 @@ import '../../data/models/product.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/neutral_refresh.dart';
 import '../../widgets/product_card.dart';
+import '../../widgets/search_header.dart';
 
 const _orange = Color(0xFFFF7A2B);
 const _ink = Color(0xFF0F1419);
@@ -104,7 +106,7 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
     Widget head;
     if (status == 'verified') {
       head = Row(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.check_rounded, size: 20, color: Color(0xFF22C55E)),
+        const Icon(GsIcons.check, size: 20, color: Color(0xFF22C55E)),
         const SizedBox(width: 8),
         Text('Compte pro vérifié', style: AppTheme.body(size: 16.5, weight: FontWeight.w700, color: _ink)),
       ]);
@@ -133,14 +135,9 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
       maxScaleFactor: 1.3,
       child: Scaffold(
         backgroundColor: Colors.white,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          foregroundColor: _ink,
-        ),
-        body: NeutralRefresh(
+        body: Column(children: [
+          const SearchHeader(),
+          Expanded(child: NeutralRefresh(
           onRefresh: () async {
             ref.invalidate(proStatusProvider);
             await _reload();
@@ -152,7 +149,7 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
             },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 40),
+              padding: const EdgeInsets.fromLTRB(14, 18, 14, 40),
               children: [
                 Text('Espace revendeurs',
                     style: AppTheme.body(size: 30, weight: FontWeight.w700, color: _ink).copyWith(height: 1.08, letterSpacing: -0.9)),
@@ -180,7 +177,7 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
               ],
             ),
           ),
-        ),
+        ))]),
       ),
     );
   }

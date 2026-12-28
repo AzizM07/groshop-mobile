@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -108,7 +109,7 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   child: Row(children: [
-                    Icon(_reason == r.$1 ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                    Icon(_reason == r.$1 ? Icons.radio_button_checked : GsIcons.circle,
                         size: 22, color: _reason == r.$1 ? SavedColors.orange : SavedColors.faint),
                     const SizedBox(width: 12),
                     Expanded(child: Text(r.$2, style: AppTheme.body(size: 15, color: SavedColors.ink))),
@@ -207,7 +208,7 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
             padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 14, 8),
             child: Row(children: [
               IconButton(
-                icon: const Icon(Icons.arrow_back, color: SavedColors.ink),
+                icon: const Icon(GsIcons.arrowLeft, color: SavedColors.ink),
                 onPressed: () => Navigator.of(context).maybePop(),
               ),
               Text('Utilisateurs bloqués',
@@ -245,7 +246,7 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
                                       border: Border(bottom: BorderSide(color: SavedColors.line)),
                                     ),
                                     child: Row(children: [
-                                      const Icon(Icons.block_outlined, size: 21, color: SavedColors.ink),
+                                      const Icon(GsIcons.ban, size: 21, color: SavedColors.ink),
                                       const SizedBox(width: 14),
                                       Expanded(
                                         child: Text.raw(u.name,

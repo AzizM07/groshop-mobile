@@ -10,18 +10,12 @@ import '../../data/models/category.dart';
 import '../../data/models/product.dart';
 import '../../widgets/async_view.dart';
 import '../../widgets/product_card.dart';
-import '../../widgets/native_ad_tile.dart';
 import '../search/search_screen.dart' show SearchResultsView;
-import '../../widgets/native_ad_pool.dart';
 import 'widgets/home_header.dart';
 import 'widgets/mobile_hero_grid.dart';
 import 'widgets/best_sellers.dart';
-import 'widgets/home_category_row.dart';
+import 'widgets/home_spaces.dart';
 import '../../widgets/neutral_refresh.dart';
-
-/// 1re pub du fil « Pour vous » : après ce nombre de produits (elle se charge dès l'ouverture de l'accueil),
-/// puis une pub tous les 15 produits. Augmente la valeur pour la placer plus bas dans le fil.
-const _firstAdAfter = 6; // ADS_V124
 
 /// Accueil : header FIXE + contenu qui glisse d'une catégorie à l'autre.
 ///
@@ -47,16 +41,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Hauteur du header superposé (les contenus démarrent dessous).
   final _inset = ValueNotifier<double>(0);
   bool _measured = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Précharge les pubs dès l'ouverture de l'accueil : quand on arrive à la 15e carte,
-    // la pub est déjà prête (aucun trou ni attente dans la liste de produits).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(nativeAdPoolProvider);
-    });
-  }
 
   @override
   void didChangeDependencies() {
@@ -364,20 +348,8 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     );
   }
 
-  /// ADS_V127 : emplacements pub fixes (plus de reconstruction du fil quand une pub échoue :
-  /// la case de cette pub se referme seule).
-  Widget _feed(List<Product> items, double top) => _feedInner(items, top);
-
-  Widget _feedInner(List<Product> items, double top) {
-    // Feed mixte : 1 annonce tous les 15 produits (jamais en dernière position).
-    final all = [...items, ..._extra];
-    final feed = <Product?>[];
-    for (var i = 0; i < all.length; i++) {
-      feed.add(all[i]);
-      final n = i + 1; // ADS_V120
-      final adSlot = n == _firstAdAfter || (n > _firstAdAfter && (n - _firstAdAfter) % 15 == 0);
-      if (adSlot && i != all.length - 1 && AdsConfig.enabled) feed.add(null);
-    }
+  Widget _feed(List<Product> items, double top) {
+    final feed = [...items, ..._extra];
     // Page 1 affichée : on prépare tout de suite la suivante.
     if (_extra.isEmpty && _hasMore && !_loadingMore && !_moreFailed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -391,41 +363,28 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       child: CustomScrollView(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        cacheExtent: 1200, // ADS_V126
+        cacheExtent: 1200,
         slivers: [
           const HeaderInsetSliver(),
           const SliverToBoxAdapter(child: MobileHeroGrid()),
-          // Catégories en UNE ligne qui défile horizontalement.
-          const SliverToBoxAdapter(child: HomeCategoryRow()),
+          // Revendeurs, Médical, 3D & services, Vendre (comme le site mobile).
+          const SliverToBoxAdapter(child: HomeSpaces()),
           const SliverToBoxAdapter(child: BestSellers()),
-          // Séparation nette entre « Best Sellers » et « Pour vous » : espace + bande grise.
+          // Séparation nette entre « Produits tendances » et le fil « Pour vous ».
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.only(top: 18),
-              child: ColoredBox(color: Color(0xFFF1F3F5), child: SizedBox(height: 8, width: double.infinity)),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Text('Pour vous',
-                  style: AppTheme.body(size: 19, weight: FontWeight.w700, color: const Color(0xFF0F1419))),
+              child: ColoredBox(color: Color(0xFFF5F6F7), child: SizedBox(height: 10, width: double.infinity)),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+            padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
             sliver: SliverMasonryGrid.count(
               crossAxisCount: 2,
-              crossAxisSpacing: 10,
+              crossAxisSpacing: 8,
               mainAxisSpacing: 12,
               childCount: feed.length,
-              itemBuilder: (context, i) {
-                final p = feed[i];
-                if (p == null) {
-                  return const NativeAdTile(autoHeight: true); // ADS_V119 : hauteur calculée par la tuile
-                }
-                return ProductCard(product: p);
-              },
+              itemBuilder: (context, i) => ProductCard(product: feed[i], style: CardStyle.home),
             ),
           ),
           // Bas de liste : chargement de la suite, ou « Réessayer » si le réseau a échoué
@@ -438,7 +397,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                       ? TextButton(onPressed: _loadMore, child: const Text('Réessayer'))
                       : const SizedBox(
                           width: 22, height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFFFF7F02)),
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFFFF7A2B)),
                         ),
                 ),
               ),

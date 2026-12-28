@@ -1,13 +1,16 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/app_image_cache.dart';
 import '../../core/theme.dart';
 import '../../data/api/search_api.dart';
 import 'package:groshop/core/i18n/i18n.dart';
+import 'pick_search_image.dart';
 
 /// Page de recherche dédiée (ouverte au tap sur la barre du header).
 /// Vide → recherches récentes. En frappe (≥2 car.) → autocomplétion.
@@ -22,12 +25,13 @@ class SearchEntryScreen extends ConsumerStatefulWidget {
 class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
-  final _picker = ImagePicker();
   Timer? _debounce;
 
   List<String> _recent = const [];
   AutoResult _auto = AutoResult.empty;
   bool _loadingAuto = false;
+  List<String> _pool = const []; // « Voir plus »
+  int _batch = 0;
 
   String get _q => _controller.text.trim();
   bool get _isRecentMode => _q.length < 2;
@@ -87,7 +91,31 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
     final local = await _readLocal();
     if (mounted && local.isNotEmpty) setState(() => _recent = _merge(local, const []));
     final server = await ref.read(searchApiProvider).recentSearches();
-    if (mounted) setState(() => _recent = _merge(local, server));
+    if (!mounted) return;
+    setState(() => _recent = _merge(local, server));
+    _loadMoreIdeas();
+  }
+
+  /// « Voir plus » : suites des dernières recherches + catégories pour vous.
+  Future<void> _loadMoreIdeas() async {
+    final api = ref.read(searchApiProvider);
+    final seeds = _recent.take(3).toList();
+    final res = await Future.wait([
+      for (final s in seeds) api.autocomplete(s).then((r) => r.completions),
+      api.categoriesForYou(),
+    ]);
+    final known = {for (final r in _recent) r.toLowerCase()};
+    final out = <String>[];
+    for (final s in res.expand((l) => l)) {
+      if (s.trim().isNotEmpty && known.add(s.trim().toLowerCase())) out.add(s.trim());
+    }
+    if (mounted) setState(() => _pool = out);
+  }
+
+  List<String> get _ideas {
+    if (_pool.isEmpty) return const [];
+    final start = (_batch * 9) % _pool.length;
+    return [..._pool.skip(start), ..._pool.take(start)].take(9).toList();
   }
 
   void _onChanged() {
@@ -119,9 +147,9 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
     context.pushReplacement('/search?q=${Uri.encodeComponent(t)}');
   }
 
-  void _goProduct(String id) {
+  void _goProduct(AutoProduct p) {
     _focus.unfocus();
-    context.push('/produit/$id');
+    context.push(p.inMedical ? '/medical/produit/${p.id}' : '/produit/${p.id}');
   }
 
   Future<void> _clearRecent() async {
@@ -133,42 +161,9 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
     if (mounted) setState(() => _recent = const []);
   }
 
-  Future<void> _visualSearch() async {
+  void _visualSearch() {
     _focus.unfocus();
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 6),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choisir dans la galerie'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Prendre une photo'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-            const SizedBox(height: 6),
-          ],
-        ),
-      ),
-    );
-    if (source == null) return;
-    try {
-      final x = await _picker.pickImage(source: source, imageQuality: 85);
-      if (x == null || !mounted) return;
-      context.push('/visual-search', extra: x.path);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Impossible d’ouvrir l’image.')),
-        );
-      }
-    }
+    pickSearchImage(context);
   }
 
   @override
@@ -189,135 +184,126 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
   }
 
   // ── Barre du haut : back + champ (caméra | input | bouton noir) ──
-  Widget _topBar() {
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 12, 8),
-      child: Row(
-        children: [
+  Widget _topBar() => Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(2, 8, 2, 8),
+        child: Row(children: [
           IconButton(
-            icon: const Icon(Icons.arrow_back, color: Color(0xFF0F1419)),
-            onPressed: () => context.pop(),
+            tooltip: tr('Retour'),
+            icon: const Icon(GsIcons.chevronLeft, size: 27, color: Color(0xFF0F1419)),
+            onPressed: () => context.canPop() ? context.pop() : context.go('/'),
           ),
           Expanded(
             child: Container(
               height: 44,
-              padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: const Color(0xFFDADDE1), width: 1.4),
-              ),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: _visualSearch,
-                    child: const Icon(Icons.photo_camera_outlined,
-                        size: 20, color: Color(0xFF6B7785)),
-                  ),
-                  Container(
-                    width: 1, height: 20,
-                    color: const Color(0xFFD9DEE3),
-                    margin: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      focusNode: _focus,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: _goSearch,
-                      style: AppTheme.body(size: 15, color: const Color(0xFF0F1419)),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                        hintText: tr('Rechercher un produit…'),
-                        hintStyle:
-                            AppTheme.body(size: 14.5, color: const Color(0xFF9AA3AE)),
-                      ),
+              padding: const EdgeInsetsDirectional.only(start: 16, end: 4),
+              decoration: BoxDecoration(color: const Color(0xFFF2F2F2), borderRadius: BorderRadius.circular(999)),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    focusNode: _focus,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: _goSearch,
+                    style: AppTheme.body(size: 16, color: const Color(0xFF0F1419)),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                      hintText: '\u2068${tr('Rechercher sur GROSHOP')}\u2069', // garde l'ordre des mots en arabe
+                      hintStyle: AppTheme.body(size: 16, color: const Color(0xFF9AA3AE)),
                     ),
                   ),
-                  GestureDetector(
-                    onTap: () => _goSearch(_controller.text),
-                    child: Container(
-                      width: 54,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F1419),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: const Icon(Icons.search, size: 18, color: Colors.white),
-                    ),
+                ),
+                if (_controller.text.isNotEmpty)
+                  IconButton(
+                    tooltip: tr('Effacer'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      _controller.clear();
+                      _focus.requestFocus();
+                    },
+                    icon: const Icon(GsIcons.circleX, size: 19, color: Color(0xFF9AA3AE)),
+                  )
+                else
+                  IconButton(
+                    tooltip: tr('Recherche par image'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _visualSearch,
+                    icon: const Icon(GsIcons.camera, size: 20, color: Color(0xFF6B7785)),
                   ),
-                ],
-              ),
+              ]),
             ),
           ),
-        ],
-      ),
-    );
-  }
+          IconButton(
+            tooltip: tr('Rechercher'),
+            icon: const Icon(GsIcons.search, size: 24, color: Color(0xFF0F1419)),
+            onPressed: () => _goSearch(_controller.text),
+          ),
+        ]),
+      );
 
-  // ── Vue "vide" : recherches récentes ──
+  // ── Vue « vide » : historique + idées ──
   Widget _recentView() {
-    if (_recent.isEmpty) {
-      return const SizedBox.shrink();
+    final ideas = _ideas;
+    if (_recent.isEmpty && ideas.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 44, 24, 0),
+        child: Text('Tapez un produit, une marque ou une catégorie.',
+            textAlign: TextAlign.center, style: AppTheme.body(size: 14, color: const Color(0xFF9AA3AE))),
+      );
     }
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + MediaQuery.viewPaddingOf(context).bottom),
       children: [
-        Row(
-          children: [
-            Text('Recherches récentes',
-                style: AppTheme.body(
-                    size: 15, weight: FontWeight.w700, color: const Color(0xFF0F1419))),
-            const Spacer(),
-            GestureDetector(
-              onTap: _clearRecent,
-              child: const Icon(Icons.delete_outline, size: 20, color: Color(0xFF9AA3AE)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: _recent
-              .map((t) => GestureDetector(
-                    onTap: () => _goSearch(t),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF1F2F4),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(t,
-                          style: AppTheme.body(size: 13.5, color: const Color(0xFF3D4853))),
-                    ),
-                  ))
-              .toList(),
-        ),
+        if (_recent.isNotEmpty) ...[
+          _title('Historique de recherche', GsIcons.trash2, "Effacer l'historique", _clearRecent),
+          _chips(_recent),
+          const SizedBox(height: 16),
+        ],
+        if (ideas.isNotEmpty) ...[
+          _title('Voir plus', GsIcons.refreshCw, 'Autres suggestions', () => setState(() => _batch++)),
+          _chips(ideas),
+        ],
       ],
     );
   }
 
+  Widget _title(String t, IconData icon, String tip, VoidCallback tap) => Row(children: [
+        Expanded(child: Text(t, style: AppTheme.body(size: 17, weight: FontWeight.w700, color: const Color(0xFF0F1419)))),
+        IconButton(
+            tooltip: tr(tip), visualDensity: VisualDensity.compact, onPressed: tap, icon: Icon(icon, size: 20, color: const Color(0xFF9AA3AE))),
+      ]);
+
+  Widget _chips(List<String> items) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final t in items)
+            Material(
+              color: const Color(0xFFF2F2F2),
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => _goSearch(t),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+                  child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 14.5, color: const Color(0xFF0F1419)).copyWith(height: 1.3)),
+                ),
+              ),
+            ),
+        ]),
+      );
+
   // ── Vue "frappe" : autocomplétion ──
   Widget _autocompleteView() {
-    if (_loadingAuto && _auto.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(top: 40),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (_auto.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final rows = <Widget>[];
+    // Toujours proposer la recherche telle quelle
+    final rows = <Widget>[_completionRow(_q)];
 
     // Complétions
-    for (final c in _auto.completions) {
+    for (final c in _auto.completions.where((c) => c.toLowerCase() != _q.toLowerCase())) {
       rows.add(_completionRow(c));
     }
     // Produits
@@ -369,7 +355,7 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
         child: Row(
           children: [
-            const Icon(Icons.search, size: 16, color: Color(0xFFBBBBBB)),
+            const Icon(GsIcons.search, size: 16, color: Color(0xFFBBBBBB)),
             const SizedBox(width: 12),
             Expanded(child: content),
           ],
@@ -380,7 +366,7 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
 
   Widget _productRow(AutoProduct p) {
     return InkWell(
-      onTap: () => _goProduct(p.id),
+      onTap: () => _goProduct(p),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
         child: Row(
@@ -392,14 +378,15 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
                 height: 38,
                 color: const Color(0xFFF4F5F7),
                 child: (p.image != null && p.image!.isNotEmpty)
-                    ? Image.network(p.image!, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox())
+                    ? CachedNetworkImage(
+                        cacheManager: AppImageCache.instance, imageUrl: p.image!, fit: BoxFit.cover, memCacheWidth: 114,
+                        errorWidget: (_, __, ___) => const SizedBox())
                     : const SizedBox(),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(p.name,
+              child: Text.raw(p.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTheme.body(size: 14, color: const Color(0xFF333333))),
@@ -418,12 +405,15 @@ class _SearchEntryScreenState extends ConsumerState<SearchEntryScreen> {
 
   Widget _categoryRow(AutoCategory c) {
     return InkWell(
-      onTap: () => _goSearch(c.name),
+      onTap: () {
+        _focus.unfocus();
+        context.pushReplacement('/search?cat=${c.id}');
+      },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
         child: Row(
           children: [
-            const Icon(Icons.grid_view_outlined, size: 16, color: Color(0xFF9AA3AE)),
+            const Icon(GsIcons.layoutGrid, size: 16, color: Color(0xFF9AA3AE)),
             const SizedBox(width: 12),
             Expanded(
               child: Text(c.name,

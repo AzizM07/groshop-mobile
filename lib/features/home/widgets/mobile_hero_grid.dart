@@ -3,12 +3,9 @@ import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-import 'package:palette_generator/palette_generator.dart';
-import 'package:url_launcher/url_launcher_string.dart';
+import '../../../core/app_links.dart';
 import '../../../data/api/api_client.dart';
 import '../../../data/storage/shared_preferences_provider.dart';
 
@@ -29,11 +26,6 @@ const _radius = 0.0;
 /// Mets la proportion réelle de tes visuels (ex. 1200×560 → 2.14) pour
 /// qu'ils ne soient pas recadrés.
 const _aspect = 2.14;
-
-/// Couleur dominante de l'image du hero actuellement affichée.
-/// Le header l'utilise pour un léger reflet (couleurs chaudes uniquement).
-/// `null` = pas d'image.
-final heroColorProvider = StateProvider<Color?>((ref) => null);
 
 /// Chemin relatif — dioProvider porte déjà la base URL, qui inclut déjà `/api`
 /// (base = https://api.groshop.tn/api). Donc PAS de `/api` ici, sinon on tape
@@ -145,11 +137,8 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
   late final PageController _controller;
   int _i = 0;
   bool _paused = false;
+  bool _waiting = true; // toute première ouverture : la place de la bannière est gardée
   Timer? _timer;
-
-  // Cache couleur par URL (évite de relancer PaletteGenerator à chaque tour).
-  final Map<String, Color> _colorCache = {};
-  int _paletteToken = 0; // ignore les calculs obsolètes
 
   @override
   void initState() {
@@ -160,12 +149,6 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     _slides = _decodeSlides(prefs.getString(_heroSlidesCacheKey));
 
     _controller = PageController(initialPage: 0);
-
-    // Publie la couleur de la 1re slide dès le 1er frame (on ne peut pas
-    // toucher un provider pendant initState).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _publishCurrentColor();
-    });
 
     _startAutoScroll();
     _refreshInBackground();
@@ -178,79 +161,42 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     super.dispose();
   }
 
-  Color _pickHeaderColor(PaletteGenerator p) {
-    return p.vibrantColor?.color ??
-        p.lightVibrantColor?.color ??
-        p.dominantColor?.color ??
-        p.mutedColor?.color ??
-        const Color(0xFFFF8A15);
-  }
-
-  // Détermine la couleur de la slide _i et la pousse dans le provider.
-  void _publishCurrentColor() {
-    final url = (_i >= 0 && _i < _slides.length) ? _slides[_i].url : '';
-    if (url.isEmpty) {
-      ref.read(heroColorProvider.notifier).state = null;
-      return;
-    }
-    final cached = _colorCache[url];
-    if (cached != null) {
-      ref.read(heroColorProvider.notifier).state = cached;
-      return;
-    }
-    _computeColor(url);
-  }
-
-  String _hex(Color c) =>
-      '#${c.value.toRadixString(16).padLeft(8, '0').toUpperCase()}';
-
-  Future<void> _computeColor(String url) async {
-    final token = ++_paletteToken;
-    try {
-      final palette = await PaletteGenerator.fromImageProvider(
-        // même cache que l'affichage → une seule descente réseau par image.
-        CachedNetworkImageProvider(cacheManager: AppImageCache.instance, url),
-        size: const Size(140, 90), // downscale → rapide
-        maximumColorCount: 12,
-      );
-      final color = _pickHeaderColor(palette);
-      if (kDebugMode) debugPrint('HERO COLOR = ${_hex(color)}  ←  $url');
-
-      _colorCache[url] = color;
-      if (!mounted || token != _paletteToken) return;
-      ref.read(heroColorProvider.notifier).state = color;
-    } catch (_) {
-      // on garde la couleur précédente
-    }
-  }
-
   // Rafraîchit en arrière-plan et met le cache à jour.
   Future<void> _refreshInBackground() async {
     try {
       final dio = ref.read(dioProvider);
       final res = await dio.get(_bannersPath);
       if (!mounted) return;
+      // Serveur occupé : on garde les bannières déjà connues.
+      if ((res.statusCode ?? 500) >= 300) {
+        setState(() => _waiting = false);
+        return;
+      }
 
       final slides = _parseBanners(res.data);
 
+      // Mêmes bannières qu'au dernier lancement : rien à redessiner.
+      final raw = jsonEncode(slides.map((s) => s.toJson()).toList());
+      if (raw == jsonEncode(_slides.map((s) => s.toJson()).toList())) {
+        if (_waiting) setState(() => _waiting = false);
+        return;
+      }
+
       setState(() {
         _slides = slides;
+        _waiting = false;
         _i = 0;
       });
-      _publishCurrentColor();
 
       final prefs = ref.read(sharedPreferencesProvider);
-      await prefs.setString(
-        _heroSlidesCacheKey,
-        jsonEncode(slides.map((s) => s.toJson()).toList()),
-      );
+      await prefs.setString(_heroSlidesCacheKey, raw);
 
       if (_controller.hasClients) {
         _controller.jumpToPage(0);
       }
       _startAutoScroll();
     } catch (_) {
-      // silencieux, comme le .catch(() => {}) côté web
+      if (mounted && _waiting) setState(() => _waiting = false);
     }
   }
 
@@ -276,18 +222,20 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     );
   }
 
-  Future<void> _openLink(String link) async {
-    if (link.isEmpty) return;
-    if (link.startsWith('http://') || link.startsWith('https://')) {
-      await launchUrlString(link, mode: LaunchMode.externalApplication);
-    } else {
-      if (mounted) context.push(link);
-    }
-  }
+  void _openLink(String link) => openLink(context, link);
 
   @override
   Widget build(BuildContext context) {
-    if (_slides.isEmpty) return const SizedBox.shrink();
+    if (_slides.isEmpty) {
+      if (!_waiting) return const SizedBox.shrink();
+      return LayoutBuilder(
+        builder: (_, c) => Container(
+          height: (c.maxWidth - _sideMargin * 2) / _aspect,
+          margin: const EdgeInsets.fromLTRB(_sideMargin, _topGap, _sideMargin, 0),
+          decoration: BoxDecoration(color: const Color(0xFFF4F5F7), borderRadius: BorderRadius.circular(_radius)),
+        ),
+      );
+    }
 
     return LayoutBuilder(builder: (context, c) {
       final cardW = c.maxWidth - _sideMargin * 2;
@@ -324,7 +272,6 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
                           itemCount: _slides.length,
                           onPageChanged: (idx) {
                             setState(() => _i = idx);
-                            _publishCurrentColor();
                           },
                           itemBuilder: (_, k) {
                             final s = _slides[k];

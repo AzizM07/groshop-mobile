@@ -6,6 +6,7 @@
 //   étape 2     : mot de passe (compte existant)
 //   étape 2 bis : aucun compte → proposer l'inscription
 
+import 'package:groshop/core/gs_icons.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -18,6 +19,7 @@ import '../../core/config.dart';
 import '../../core/theme.dart';
 import '../../data/api/auth_api.dart';
 import '../../state/auth_provider.dart';
+import '../settings/settings_screen.dart' show pickAppLanguage;
 import 'auth_widgets.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
@@ -134,7 +136,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   String _mapError(Object e) {
     if (e is DioException) {
-      return 'Pas de connexion au serveur. Vérifie ton internet.';
+      return 'Pas de connexion au serveur. Vérifiez votre internet.';
     }
     final raw = e is AuthException
         ? e.message
@@ -146,7 +148,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         m.contains('too many') ||
         m.contains('throttl') ||
         m.contains('limit')) {
-      return 'Trop de tentatives. Réessaie dans quelques minutes.';
+      return 'Trop de tentatives. Réessayez dans quelques minutes.';
     }
     if (m.contains('incorrect') || m.contains('invalid')) {
       return 'Email ou mot de passe incorrect.';
@@ -155,7 +157,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return 'Ce compte a été désactivé.';
     }
     if (m.contains('obligatoire')) {
-      return 'Saisis ton email et ton mot de passe.';
+      return 'Saisissez votre e-mail et votre mot de passe.';
     }
     return raw.isEmpty ? 'Connexion impossible.' : raw;
   }
@@ -326,7 +328,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           IconButton(
             onPressed: _close,
             tooltip: tr('Fermer'),
-            icon: const Icon(Icons.close, size: 24, color: AuthUI.sub),
+            icon: const Icon(GsIcons.x, size: 24, color: AuthUI.sub),
           ),
           const SizedBox(width: 2),
           Flexible(
@@ -342,6 +344,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
           ),
+          const SizedBox(width: 10),
+          AuthLangPill(onTap: () => pickAppLanguage(context, ref)),
         ],
       ),
     );
@@ -358,14 +362,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       children: [
         Text('Connectez-vous à votre compte', style: _titleStyle),
         const SizedBox(height: 10),
-        Text('Achetez en gros auprès de +500 fournisseurs tunisiens.',
+        Text('Achetez en gros directement auprès de fournisseurs tunisiens vérifiés.',
             style: authText(14, color: AuthUI.sub, height: 1.5)),
         const SizedBox(height: 26),
         if (_error != null) AuthErrorBox(_error!),
         AuthTextField(
           controller: _email,
           focusNode: _emailFocus,
-          label: 'Email',
+          label: 'E-mail',
           hint: 'votre@email.com',
           keyboardType: TextInputType.emailAddress,
           textInputAction: TextInputAction.go,
@@ -481,7 +485,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             height: 48,
             decoration: const BoxDecoration(
                 color: AuthUI.primarySoft, shape: BoxShape.circle),
-            child: const Icon(Icons.person_add_alt_1_outlined,
+            child: const Icon(GsIcons.userPlus,
                 size: 22, color: AppColors.primary),
           ),
         ),
@@ -553,10 +557,10 @@ class _ForgotSheetState extends ConsumerState<_ForgotSheet> {
     } on AuthException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.statusCode == 429
-          ? 'Trop de demandes. Réessaie dans un moment.'
+          ? 'Trop de demandes. Réessayez dans un moment.'
           : e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Pas de connexion. Réessaie.');
+      if (mounted) setState(() => _error = 'Pas de connexion. Réessayez.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -589,7 +593,7 @@ class _ForgotSheetState extends ConsumerState<_ForgotSheet> {
                 height: 52,
                 decoration: const BoxDecoration(
                     color: AuthUI.primarySoft, shape: BoxShape.circle),
-                child: const Icon(Icons.key_outlined,
+                child: const Icon(GsIcons.key,
                     size: 24, color: AppColors.primary),
               ),
             ),

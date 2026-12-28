@@ -3,6 +3,7 @@
 // (components/MobileAccount.jsx, ACCOUNT_CARDS_V35) : profil, compteurs, commande
 // en cours (sinon panier), adresse manquante, mes commandes, Espace revendeurs,
 // raccourcis, favoris, vendre sur GROSHOP, explorer plus (fil infini).
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -14,8 +15,8 @@ import 'package:groshop/core/i18n/i18n.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lottie/lottie.dart';
 import '../../core/links.dart';
 import '../../core/resellers.dart';
 import '../../core/theme.dart';
@@ -47,9 +48,6 @@ const _orangeText = Color(0xFFD4520A);
 
 /// Rouge vif et lumineux des pastilles de notification (jamais foncé).
 const _badgeRed = Color(0xFFFF3B30);
-
-/// Animation Lottie à gauche de « Vendre sur GROSHOP ».
-const _sellLottie = 'assets/lottie/sell.json';
 
 /// « Explorer plus » : fil infini, 10 produits par page.
 const _recoPageSize = 10;
@@ -194,7 +192,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
   Future<void> _loadOrders() {
     final orders = ref.read(ordersApiProvider);
     return Future.wait([
-      orders.list().then((d) => _safeSet(() => _orders = d)).catchError((_) => _safeSet(() => _orders = [])),
+      orders.list().then((d) => _safeSet(() => _orders = d)).catchError((_) => _safeSet(() => _orders ??= [])),
       orders.toReview().then((d) => _safeSet(() => _toReview = d)).catchError((_) => _safeSet(() => _toReview = [])),
     ]);
   }
@@ -346,12 +344,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
     }.take(2).toList();
 
     final statuses = [
-      ('En attente', Icons.account_balance_wallet_outlined,
+      ('En attente', GsIcons.wallet,
           _countBy((o) => o['status'] == 'pending' || o['status'] == 'confirmed' || o['status'] == 'call_confirmed'), 'pending'),
-      ('Production', Icons.inventory_2_outlined, _countBy((o) => o['status'] == 'in_production'), 'in_production'),
-      ('Expédiées', Icons.local_shipping_outlined, _countBy((o) => o['status'] == 'shipped'), 'shipped'),
-      ('À évaluer', Icons.star_outline_rounded, (_toReview ?? const []).length, 'review'),
-      ('Livrées', Icons.check_circle_outline, _countBy((o) => o['status'] == 'delivered'), 'delivered'),
+      ('Production', GsIcons.package, _countBy((o) => o['status'] == 'in_production'), 'in_production'),
+      ('Expédiées', GsIcons.truck, _countBy((o) => o['status'] == 'shipped'), 'shipped'),
+      ('À évaluer', GsIcons.star, (_toReview ?? const []).length, 'review'),
+      ('Livrées', GsIcons.circleCheck, _countBy((o) => o['status'] == 'delivered'), 'delivered'),
     ];
 
     // Police système très agrandie → on plafonne à 1.3× sur cet écran.
@@ -374,10 +372,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                     if (_recoMore && !_recoLoading && _reco != null && n.metrics.extentAfter < 500) _loadMoreReco();
                     return false;
                   },
-                  child: ListView(
+                  child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
-                    children: [
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                        sliver: SliverList.list(children: [
                       // ═══ COMPTEURS ═══
                       _card(
                         padding: const EdgeInsets.symmetric(vertical: 13),
@@ -412,7 +412,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                       if (needsAddress)
                         _gap(_card(
                           child: Row(children: [
-                            const Icon(Icons.location_on_outlined, size: 26, color: _ink),
+                            const Icon(GsIcons.mapPin, size: 26, color: _ink),
                             const SizedBox(width: 12),
                             Expanded(child: _rowText('Ajouter une adresse', 'Pour la livraison')),
                             const SizedBox(width: 10),
@@ -437,14 +437,30 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
 
                       // ═══ RACCOURCIS ═══
                       _gap(Row(children: [
-                        Expanded(child: _shortcut(Icons.history_rounded, 'Historique', () => _open('/historique'))),
+                        Expanded(child: _shortcut(GsIcons.history, 'Historique', () => _open('/historique'))),
                         const SizedBox(width: 10),
-                        Expanded(child: _shortcut(Icons.storefront_outlined, 'Boutiques', () => _open('/boutiques-suivies'), count: _newShopProducts)),
+                        Expanded(child: _shortcut(GsIcons.store, 'Boutiques', () => _open('/boutiques-suivies'), count: _newShopProducts)),
                         const SizedBox(width: 10),
-                        Expanded(child: _shortcut(Icons.location_on_outlined, 'Adresses', () => _open('/adresses'))),
+                        Expanded(child: _shortcut(GsIcons.mapPin, 'Adresses', () => _open('/adresses'))),
                         const SizedBox(width: 10),
-                        Expanded(child: _shortcut(Icons.headset_mic_outlined, 'Aide', () => _open('/assistance'), count: _supportUnread)),
+                        Expanded(child: _shortcut(GsIcons.headphones, 'Aide', () => _open('/assistance'), count: _supportUnread)),
                       ])),
+
+                      // ═══ JE CHERCHE ═══
+                      if (!isSupplier)
+                        _gap(GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _open('/je-cherche'),
+                          child: _card(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                            child: Row(children: [
+                              const Icon(GsIcons.megaphone, size: 25, color: _orange),
+                              const SizedBox(width: 12),
+                              Expanded(child: _rowText('Je cherche', 'Demandez un produit, recevez des prix')),
+                              const _Chevron(size: 20, color: _mute),
+                            ]),
+                          ),
+                        )),
 
                       // ═══ FAVORIS ═══
                       if (_favorites != null && _favorites!.isNotEmpty)
@@ -475,7 +491,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                         child: _card(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                           child: Row(children: [
-                            const _SellLottie(size: 34),
+                            const Icon(GsIcons.store, size: 25, color: _ink),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(isSupplier ? 'Mon espace fournisseur' : 'Vendre sur GROSHOP',
@@ -500,11 +516,26 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           child: Center(child: Text('Aucune recommandation', style: AppTheme.body(size: 12, color: _faint))),
-                        )
-                      else ...[
-                        _masonry(_reco!),
-                        if (_recoMore) const SizedBox(height: 48, child: Center(child: _Spinner(size: 18))),
-                      ],
+                        ),
+                        ]),
+                      ),
+                      // Seules les cartes visibles sont construites : le défilement reste fluide.
+                      if ((_reco ?? const []).isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          sliver: SliverMasonryGrid.count(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 12,
+                            crossAxisSpacing: 10,
+                            childCount: _reco!.length,
+                            itemBuilder: (_, i) => ProductCard(product: _reco![i]),
+                          ),
+                        ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                            height: 56,
+                            child: _recoMore && (_reco ?? const []).isNotEmpty ? const Center(child: _Spinner(size: 18)) : null),
+                      ),
                     ],
                   ),
                 ),
@@ -533,7 +564,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
             width: 46,
             height: 46,
             decoration: const BoxDecoration(color: _soft, shape: BoxShape.circle),
-            child: const Icon(Icons.person_outline_rounded, size: 27, color: _orange),
+            child: const Icon(GsIcons.user, size: 27, color: _orange),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -543,7 +574,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
               const SizedBox(height: 1),
               Row(children: [
                 if (verified) ...[
-                  const Icon(Icons.check_circle_outline, size: 15, color: _green),
+                  const Icon(GsIcons.circleCheck, size: 15, color: _green),
                   const SizedBox(width: 5),
                 ],
                 Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 14, color: _mute))),
@@ -560,7 +591,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
               child: SizedBox(
                 width: 44,
                 height: 44,
-                child: Icon(Icons.settings_outlined, size: 22, color: _ink, semanticLabel: tr('Paramètres')),
+                child: Icon(GsIcons.settings, size: 22, color: _ink, semanticLabel: tr('Paramètres')),
               ),
             ),
           ),
@@ -575,7 +606,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
       _ => 'Pour voir les prix réservés',
     };
     final Widget action = switch (status) {
-      'verified' => const Icon(Icons.check_circle_outline, size: 26, color: _green),
+      'verified' => const Icon(GsIcons.circleCheck, size: 26, color: _green),
       'pending' => _pill('Voir', _openPro, soft: true),
       'rejected' => _pill('Corriger', _openPro),
       _ => _pill('Vérifier', _openPro),
@@ -591,7 +622,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
               shape: BoxShape.circle,
               gradient: LinearGradient(colors: [Color(0xFFF2466F), Color(0xFFC23BE0)]),
             ),
-            child: const Icon(Icons.inventory_2_outlined, size: 23, color: Colors.white),
+            child: const Icon(GsIcons.package, size: 23, color: Colors.white),
           ),
           const SizedBox(width: 12),
           Expanded(child: _rowText('Espace revendeurs', sub, subColor: status == 'rejected' ? const Color(0xFFD92D20) : _mute)),
@@ -625,11 +656,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
               child: AspectRatio(
                 aspectRatio: 1,
                 child: Stack(fit: StackFit.expand, children: [
-                  const ColoredBox(color: _bg, child: Icon(Icons.inventory_2_outlined, size: 26, color: _faint)),
+                  const ColoredBox(color: _bg, child: Icon(GsIcons.package, size: 26, color: _faint)),
                   if ((p.primaryImage ?? '').isNotEmpty)
                     CachedNetworkImage(
                       cacheManager: AppImageCache.instance,
                       imageUrl: p.primaryImage!,
+                      memCacheWidth: 520,
                       fit: BoxFit.cover,
                       errorWidget: (_, __, ___) => const SizedBox.shrink(),
                     ),
@@ -706,10 +738,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
       );
 
   Widget _cardTitle(String title, String more, VoidCallback onMore, {int count = 0}) => Row(children: [
-        Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25))),
-        if (count > 0) ...[const SizedBox(width: 8), _Badge(count: count)],
-        const Spacer(),
+        Expanded(
+          child: Row(children: [
+            Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25))),
+            if (count > 0) ...[const SizedBox(width: 8), _Badge(count: count)],
+          ]),
+        ),
+        const SizedBox(width: 8),
         GestureDetector(
           onTap: onMore,
           behavior: HitTestBehavior.opaque,
@@ -752,8 +788,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
             child: _BadgeIcon(icon: icon, count: count),
           ),
           const SizedBox(height: 7),
-          Text(label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: AppTheme.body(size: 12, color: _ink).copyWith(height: 1.2)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, maxLines: 1, style: AppTheme.body(size: 12, color: _ink).copyWith(height: 1.2)),
+          ),
         ]),
       );
 
@@ -768,8 +806,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
             child: Column(children: [
               _BadgeIcon(icon: icon, count: count, size: 25),
               const SizedBox(height: 8),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: AppTheme.body(size: 14, weight: FontWeight.w500, color: _ink)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, maxLines: 1, style: AppTheme.body(size: 14, weight: FontWeight.w500, color: _ink)),
+              ),
             ]),
           ),
         ),
@@ -794,6 +834,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                 child: CachedNetworkImage(
                   cacheManager: AppImageCache.instance,
                   imageUrl: urls[k],
+                  memCacheWidth: 200,
                   fit: BoxFit.cover,
                   errorWidget: (_, __, ___) => const SizedBox.shrink(),
                 ),
@@ -804,21 +845,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
 }
 
 /// Colonnes gauche/droite en alternance, sans hauteur imposée.
-Widget _masonry(List<Product> items) {
-  final left = <Widget>[], right = <Widget>[];
-  for (var i = 0; i < items.length; i++) {
-    (i.isEven ? left : right).add(Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: ProductCard(product: items[i]),
-    ));
-  }
-  return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: left)),
-    const SizedBox(width: 10),
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: right)),
-  ]);
-}
-
 /// Commande en cours : photo, étape actuelle, « Suivre », puis 4 étapes.
 class _OrderTracking extends StatefulWidget {
   final Map<String, dynamic> order;
@@ -873,11 +899,12 @@ class _OrderTrackingState extends State<_OrderTracking> with SingleTickerProvide
               width: 58,
               height: 58,
               child: Stack(fit: StackFit.expand, children: [
-                const ColoredBox(color: _bg, child: Icon(Icons.inventory_2_outlined, size: 24, color: _faint)),
+                const ColoredBox(color: _bg, child: Icon(GsIcons.package, size: 24, color: _faint)),
                 if (img.isNotEmpty)
                   CachedNetworkImage(
                     cacheManager: AppImageCache.instance,
                     imageUrl: img,
+                    memCacheWidth: 260,
                     fit: BoxFit.cover,
                     errorWidget: (_, __, ___) => const SizedBox.shrink(),
                   ),
@@ -958,7 +985,7 @@ class _OrderTrackingState extends State<_OrderTracking> with SingleTickerProvide
             height: 24,
             decoration: BoxDecoration(shape: BoxShape.circle, color: dot),
             child: reached
-                ? Icon(current && k == 2 ? Icons.local_shipping_rounded : Icons.check_rounded, size: 14, color: Colors.white)
+                ? Icon(current && k == 2 ? GsIcons.truck : GsIcons.check, size: 14, color: Colors.white)
                 : null,
           ),
         ]),
@@ -973,25 +1000,6 @@ class _OrderTrackingState extends State<_OrderTracking> with SingleTickerProvide
 
 /// Animation Lottie du bloc « Vendre sur GROSHOP ».
 /// Fichier introuvable → icône boutique.
-class _SellLottie extends StatelessWidget {
-  final double size;
-  const _SellLottie({this.size = 34});
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: size,
-        height: size,
-        child: Lottie.asset(
-          _sellLottie,
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          repeat: true,
-          errorBuilder: (_, __, ___) => Icon(Icons.storefront_outlined, size: size * .75, color: _ink),
-        ),
-      );
-}
-
 /// Flèche « suite », retournée en arabe.
 class _Chevron extends StatelessWidget {
   final double size;
@@ -999,7 +1007,7 @@ class _Chevron extends StatelessWidget {
   const _Chevron({this.size = 18, this.color = _mute});
   @override
   Widget build(BuildContext context) =>
-      Icon(I18n.isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, size: size, color: color);
+      Icon(I18n.isRtl ? GsIcons.chevronLeft : GsIcons.chevronRight, size: size, color: color);
 }
 
 class _Spinner extends StatelessWidget {

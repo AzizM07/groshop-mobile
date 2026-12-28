@@ -1,4 +1,5 @@
 // STATS_APP_V111
+import 'package:groshop/core/gs_icons.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -10,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
+import 'perf/visitors_card.dart';
 import '../../data/api/network_error.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
@@ -28,7 +30,7 @@ const _greenSoft = Color(0xFFE2F8EE);
 const _violet = Color(0xFF8B5CF6);
 const _violetSoft = Color(0xFFF0EAFF);
 const _star = Color(0xFFFFB800);
-const _bg = Color(0xFFFAFAFB);
+const _bg = Colors.white;
 const _ink = Color(0xFF1E1E2D);
 const _mute = Color(0xFF8A8A99);
 const _faint = Color(0xFFB5B5C3);
@@ -61,7 +63,7 @@ const _statusLabel = {
   'cancelled': 'Annulées',
 };
 const _statusColor = {
-  'pending': _pink,
+  'pending': _orange,
   'confirmed': _blue,
   'in_production': Color(0xFF7FA0FF),
   'shipped': _violet,
@@ -170,6 +172,7 @@ class _SupplierStatsScreenState extends ConsumerState<SupplierStatsScreen> {
     ref.invalidate(supplierActiveUsersProvider);
     ref.invalidate(supplierRegionsProvider);
     ref.invalidate(supplierMyProductsProvider);
+    ref.invalidate(supplierVisitorsProvider);
   }
 
   Future<void> _refresh() async {
@@ -177,14 +180,6 @@ class _SupplierStatsScreenState extends ConsumerState<SupplierStatsScreen> {
     try {
       await ref.read(supplierOrdersProvider.future);
     } catch (_) {}
-  }
-
-  void _back() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/supplier');
-    }
   }
 
   @override
@@ -224,26 +219,28 @@ class _SupplierStatsScreenState extends ConsumerState<SupplierStatsScreen> {
                 ),
               ),
             _KpiGrid(orders: orders, paid: paid, stats: stats, loading: ordersLoading),
-            const SizedBox(height: 16),
-            _RevenueCard(paid: paid, loading: ordersLoading),
-            const SizedBox(height: 16),
-            _ActiveUsersCard(active: activeAsync.valueOrNull, loading: first(activeAsync)),
-            const SizedBox(height: 16),
-            _RegionsCard(regions: regionsAsync.valueOrNull ?? const [], loading: first(regionsAsync)),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            VisitorsCard(total: stats?.uniqueVisitors),
+            const SizedBox(height: 14),
             _FunnelCard(stats: stats, loading: statsLoading),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            _ChannelsCard(stats: stats, loading: statsLoading),
+            const SizedBox(height: 14),
             _TopProductsCard(
               products: prodsAsync.valueOrNull ?? const [],
               ranked: stats?.productViewsRanked ?? const [],
               loading: first(prodsAsync),
             ),
-            const SizedBox(height: 16),
-            _CategoriesCard(paid: paid, loading: ordersLoading),
-            const SizedBox(height: 16),
-            _ChannelsCard(stats: stats, loading: statsLoading),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            _RevenueCard(paid: paid, loading: ordersLoading),
+            const SizedBox(height: 14),
             _StatusCard(orders: orders, loading: ordersLoading),
+            const SizedBox(height: 14),
+            _RegionsCard(regions: regionsAsync.valueOrNull ?? const [], loading: first(regionsAsync)),
+            const SizedBox(height: 14),
+            _ActiveUsersCard(active: activeAsync.valueOrNull, loading: first(activeAsync)),
+            const SizedBox(height: 14),
+            _CategoriesCard(paid: paid, loading: ordersLoading),
           ],
         ),
       );
@@ -260,22 +257,12 @@ class _SupplierStatsScreenState extends ConsumerState<SupplierStatsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
               child: Row(
                 children: [
-                  GestureDetector(
-                    onTap: _back,
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: _shadow),
-                      child: const Icon(Icons.arrow_back_rounded, size: 20, color: _ink),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Statistiques', style: AppTheme.body(size: 22, weight: FontWeight.w800, color: _ink)),
-                        Text('Revenus, trafic et conversions', style: AppTheme.body(size: 12, color: _mute)),
+                        Text('Statistiques', style: AppTheme.body(size: 21, weight: FontWeight.w600, color: _ink)),
+                        Text('Revenus, trafic, visiteurs et conversions', style: AppTheme.body(size: 12, color: _mute)),
                       ],
                     ),
                   ),
@@ -298,7 +285,8 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: _shadow),
+        decoration: BoxDecoration(
+            color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFECEAE4))),
         child: child,
       );
 }
@@ -354,7 +342,7 @@ Widget _trendPill(double? v) {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (!flat) Icon(up ? Icons.trending_up_rounded : Icons.trending_down_rounded, size: 12, color: fg),
+        if (!flat) Icon(up ? GsIcons.trendingUp : GsIcons.trendingDown, size: 12, color: fg),
         if (!flat) const SizedBox(width: 3),
         Text('${up ? '+' : ''}$r%', style: AppTheme.body(size: 10.5, weight: FontWeight.w700, color: fg)),
       ],
@@ -466,18 +454,16 @@ class _KpiGrid extends StatelessWidget {
             label: 'Ventes totales',
             value: _fmt(sum(paid)),
             unit: 'TND',
-            icon: Icons.payments_outlined,
+            icon: GsIcons.dollarSign,
             fg: _green,
-            bg: _greenSoft,
             footer: _trendPill(_pctChange(sum(curM), sum(prvM))),
             loading: loading,
           ),
           _KpiTile(
-            label: 'Commandes totales',
+            label: 'Commandes',
             value: _fmt(orders.length),
-            icon: Icons.shopping_cart_outlined,
+            icon: GsIcons.shoppingBag,
             fg: _orange,
-            bg: _orangeSoft,
             footer: _trendPill(_pctChange(curM.length, prvM.length)),
             loading: loading,
           ),
@@ -485,11 +471,10 @@ class _KpiGrid extends StatelessWidget {
         const SizedBox(height: 12),
         row(
           _KpiTile(
-            label: 'Visiteurs (ce mois)',
+            label: 'Visiteurs',
             value: s == null ? '—' : _fmt(s.viewsMonth),
-            icon: Icons.people_outline_rounded,
+            icon: GsIcons.users,
             fg: _blue,
-            bg: _blueSoft,
             footer: Text(s == null ? 'ce mois' : '${_fmt(s.uniqueVisitors)} uniques',
                 style: AppTheme.body(size: 11, color: _mute)),
             loading: loading && s == null,
@@ -497,10 +482,9 @@ class _KpiGrid extends StatelessWidget {
           _KpiTile(
             label: 'Conversion',
             value: s == null ? '—' : '${s.conversionRate}%',
-            icon: Icons.track_changes_rounded,
+            icon: GsIcons.target,
             fg: _violet,
-            bg: _violetSoft,
-            footer: Text('visites → commandes', style: AppTheme.body(size: 11, color: _mute)),
+            footer: Text('taux', style: AppTheme.body(size: 11, color: _mute)),
             loading: loading && s == null,
           ),
         ),
@@ -515,7 +499,6 @@ class _KpiTile extends StatelessWidget {
   final String? unit;
   final IconData icon;
   final Color fg;
-  final Color bg;
   final Widget footer;
   final bool loading;
   const _KpiTile({
@@ -524,7 +507,6 @@ class _KpiTile extends StatelessWidget {
     this.unit,
     required this.icon,
     required this.fg,
-    required this.bg,
     required this.footer,
     required this.loading,
   });
@@ -533,34 +515,30 @@ class _KpiTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(22)),
+      decoration: BoxDecoration(
+          color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFECEAE4))),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
-                child: Icon(icon, size: 16, color: Colors.white),
-              ),
+              Icon(icon, size: 22, color: fg),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTheme.body(size: 12.5, weight: FontWeight.w600, color: _ink)),
+                    style: AppTheme.body(size: 13, weight: FontWeight.w400, color: const Color(0xFF6B7280))),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           if (loading)
             Container(
               height: 26,
               width: 70,
-              decoration: BoxDecoration(color: Colors.white.withOpacity(0.6), borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: const Color(0xFFF1F0EC), borderRadius: BorderRadius.circular(8)),
             )
           else
             FittedBox(
@@ -571,7 +549,7 @@ class _KpiTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(value, style: AppTheme.body(size: 24, weight: FontWeight.w800, color: _ink)),
+                  Text(value, style: AppTheme.body(size: 27, weight: FontWeight.w700, color: _ink)),
                   if (unit != null) ...[
                     const SizedBox(width: 4),
                     Text(unit!, style: AppTheme.body(size: 11, weight: FontWeight.w500, color: _mute)),
@@ -667,7 +645,7 @@ class _RevenueCardState extends State<_RevenueCard> {
           if (widget.loading)
             _loader(200)
           else if (!hasData)
-            _empty(Icons.show_chart_rounded, 'Aucune vente sur cette période.')
+            _empty(GsIcons.chartLine, 'Aucune vente sur cette période.')
           else
             SizedBox(
               height: 220,
@@ -864,7 +842,7 @@ class _ActiveUsersCardState extends State<_ActiveUsersCard> {
           if (widget.loading)
             _loader(150)
           else if (a == null)
-            _empty(Icons.people_outline_rounded, 'Suivi non disponible.')
+            _empty(GsIcons.users, 'Suivi non disponible.')
           else ...[
             Container(
               padding: const EdgeInsets.all(3),
@@ -1063,7 +1041,7 @@ class _RegionsCardState extends ConsumerState<_RegionsCard> {
           if (widget.loading)
             _loader(220)
           else if (regions.isEmpty)
-            _empty(Icons.location_on_outlined, 'Aucune vente géolocalisée pour le moment.')
+            _empty(GsIcons.mapPin, 'Aucune vente géolocalisée pour le moment.')
           else ...[
             // Info région touchée
             AnimatedSize(
@@ -1077,7 +1055,7 @@ class _RegionsCardState extends ConsumerState<_RegionsCard> {
                       decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(14)),
                       child: Row(
                         children: [
-                          const Icon(Icons.location_on_rounded, size: 16, color: _orange),
+                          const Icon(GsIcons.mapPin, size: 16, color: _orange),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(selRegion.name,
@@ -1101,7 +1079,7 @@ class _RegionsCardState extends ConsumerState<_RegionsCard> {
                   flex: 5,
                   child: mapAsync.when(
                     loading: () => _loader(220),
-                    error: (_, __) => _empty(Icons.map_outlined, 'Carte indisponible.'),
+                    error: (_, __) => _empty(GsIcons.map, 'Carte indisponible.'),
                     data: (m) => _TunisiaMap(
                       data: m,
                       fill: (g) => fillForStat(statFor(g)),
@@ -1253,10 +1231,10 @@ class _FunnelCard extends StatelessWidget {
     final steps = s == null
         ? const <({String label, int value, IconData icon})>[]
         : [
-            (label: 'Pages vues', value: s.viewsMonth, icon: Icons.visibility_outlined),
-            (label: 'Visiteurs uniques', value: s.uniqueVisitors, icon: Icons.people_outline_rounded),
-            (label: 'Sessions', value: s.sessionsCount, icon: Icons.ads_click_rounded),
-            (label: 'Commandes', value: s.convertedCount, icon: Icons.shopping_bag_outlined),
+            (label: 'Pages vues', value: s.viewsMonth, icon: GsIcons.eye),
+            (label: 'Visiteurs uniques', value: s.uniqueVisitors, icon: GsIcons.users),
+            (label: 'Sessions', value: s.sessionsCount, icon: GsIcons.mousePointerClick),
+            (label: 'Commandes', value: s.convertedCount, icon: GsIcons.shoppingBag),
           ];
 
     return _Card(
@@ -1279,7 +1257,7 @@ class _FunnelCard extends StatelessWidget {
           if (loading)
             _loader(150)
           else if (s == null || steps.every((e) => e.value == 0))
-            _empty(Icons.filter_alt_outlined, 'Pas encore assez de données.')
+            _empty(GsIcons.slidersHorizontal, 'Pas encore assez de données.')
           else ...[
             for (var i = 0; i < steps.length; i++) ...[
               _funnelRow(steps, i, base),
@@ -1368,7 +1346,7 @@ class _CategoriesCard extends StatelessWidget {
           if (loading)
             _loader(180)
           else if (top.isEmpty)
-            _empty(Icons.pie_chart_outline_rounded, 'Aucune vente par catégorie.')
+            _empty(GsIcons.chartPie, 'Aucune vente par catégorie.')
           else ...[
             Center(
               child: SizedBox(
@@ -1493,7 +1471,7 @@ class _ChannelsCard extends StatelessWidget {
           if (loading)
             _loader(180)
           else if (channels.isEmpty || total == 0)
-            _empty(Icons.podcasts_rounded, 'Aucune donnée de canal.')
+            _empty(GsIcons.radio, 'Aucune donnée de canal.')
           else ...[
             Text('Pages vues', style: AppTheme.body(size: 11.5, color: _mute)),
             Text(_fmt(total), style: AppTheme.body(size: 24, weight: FontWeight.w800, color: _ink)),
@@ -1633,7 +1611,7 @@ class _StatusCardState extends State<_StatusCard> {
           if (widget.loading)
             _loader(140)
           else if (rows.isEmpty)
-            _empty(Icons.assignment_outlined, 'Aucune commande.')
+            _empty(GsIcons.clipboardList, 'Aucune commande.')
           else ...[
             Text('Total commandes', style: AppTheme.body(size: 11.5, color: _mute)),
             Text(_fmt(total), style: AppTheme.body(size: 24, weight: FontWeight.w800, color: _ink)),
@@ -1755,7 +1733,7 @@ class _TopProductsCardState extends State<_TopProductsCard> {
             decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(999)),
             child: Row(
               children: [
-                const Icon(Icons.search_rounded, size: 18, color: _faint),
+                const Icon(GsIcons.search, size: 18, color: _faint),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
@@ -1784,7 +1762,7 @@ class _TopProductsCardState extends State<_TopProductsCard> {
           if (widget.loading)
             _loader(160)
           else if (top.isEmpty)
-            _empty(Icons.inventory_2_outlined, widget.products.isEmpty ? 'Aucun produit.' : 'Aucun produit ne correspond.')
+            _empty(GsIcons.package, widget.products.isEmpty ? 'Aucun produit.' : 'Aucun produit ne correspond.')
           else
             for (final p in top) _productCard(p),
         ],
@@ -1799,7 +1777,7 @@ class _TopProductsCardState extends State<_TopProductsCard> {
       );
 
   Widget _thumb(MyProduct p, double size) {
-    const ph = Icon(Icons.inventory_2_outlined, size: 22, color: _faint);
+    const ph = Icon(GsIcons.package, size: 22, color: _faint);
     return Container(
       width: size,
       height: size,
@@ -1807,7 +1785,7 @@ class _TopProductsCardState extends State<_TopProductsCard> {
       decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(size / 4)),
       child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
           ? Image.network(p.primaryImage!,
-              width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: ph))
+              cacheWidth: 240, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: ph))
           : const Center(child: ph),
     );
   }
@@ -1831,7 +1809,7 @@ class _TopProductsCardState extends State<_TopProductsCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(p.name,
+                    Text.raw(p.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: _ink)),
@@ -1943,19 +1921,20 @@ class _ProductSheet extends StatelessWidget {
                   decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(16)),
                   child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
                       ? Image.network(p.primaryImage!,
+                          cacheWidth: 260,
                           width: 60,
                           height: 60,
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) =>
-                              const Center(child: Icon(Icons.inventory_2_outlined, size: 22, color: _faint)))
-                      : const Center(child: Icon(Icons.inventory_2_outlined, size: 22, color: _faint)),
+                              const Center(child: Icon(GsIcons.package, size: 22, color: _faint)))
+                      : const Center(child: Icon(GsIcons.package, size: 22, color: _faint)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(p.name,
+                      Text.raw(p.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppTheme.body(size: 16, weight: FontWeight.w800, color: _ink)),
@@ -1972,7 +1951,7 @@ class _ProductSheet extends StatelessWidget {
                     width: 38,
                     height: 38,
                     decoration: const BoxDecoration(color: _tile, shape: BoxShape.circle),
-                    child: const Icon(Icons.close_rounded, size: 18, color: _ink),
+                    child: const Icon(GsIcons.x, size: 18, color: _ink),
                   ),
                 ),
               ],

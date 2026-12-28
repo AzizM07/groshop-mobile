@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -90,7 +91,7 @@ class _BoutiquesSuiviesScreenState extends ConsumerState<BoutiquesSuiviesScreen>
                 ? const RowSkeleton(imageSize: 52, circle: true)
                 : list.isEmpty
                     ? const SavedEmpty(
-                        icon: Icons.storefront_outlined,
+                        icon: GsIcons.store,
                         message: 'Vous ne suivez aucune boutique pour le moment.',
                       )
                     : NeutralRefresh(
@@ -200,7 +201,7 @@ class _ShopRow extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8),
                         child: i < s.previewImages.length
                             ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
-                                imageUrl: s.previewImages[i], fit: BoxFit.cover,
+                                imageUrl: s.previewImages[i], memCacheWidth: 360, fit: BoxFit.cover,
                                 placeholder: (_, __) => const ColoredBox(color: SavedColors.bg),
                                 errorWidget: (_, __, ___) => const ColoredBox(color: SavedColors.bg))
                             : const ColoredBox(color: SavedColors.bg),
@@ -223,7 +224,7 @@ class _Logo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final initial = const Center(
-      child: Icon(Icons.storefront_outlined, size: 28, color: SavedColors.ink),
+      child: Icon(GsIcons.store, size: 28, color: SavedColors.ink),
     );
     return ClipOval(
       child: SizedBox(

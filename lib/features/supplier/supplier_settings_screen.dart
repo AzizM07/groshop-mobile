@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import '../../core/supplier_mode.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -63,7 +64,7 @@ class _Verif {
 const _verif = {
   'approved': _Verif('Compte validé', _green, _greenSoft, Icons.check_circle_rounded),
   'verified': _Verif('Compte vérifié', _blue, _blueSoft, Icons.verified_rounded),
-  'pending': _Verif('Vérification en cours', _orange, _orangeSoft, Icons.schedule_rounded),
+  'pending': _Verif('Vérification en cours', _orange, _orangeSoft, GsIcons.clock),
   'rejected': _Verif('Vérification refusée', _pink, _pinkSoft, Icons.cancel_rounded),
 };
 
@@ -144,18 +145,18 @@ class SupplierSettingsScreen extends ConsumerWidget {
             _SettingsGroup(
               title: 'Ma boutique',
               rows: [
-                _RowData(Icons.star_outline_rounded, _orange, _orangeSoft, 'Avis clients', '',
+                _RowData(GsIcons.star, _orange, _orangeSoft, 'Avis clients', '',
                     onTap: () => context.push('/supplier/reviews')),
-                _RowData(Icons.lock_open_rounded, _violet, _violetSoft, 'Accès accordés', 'Prix masqués',
+                _RowData(GsIcons.lockOpen, _violet, _violetSoft, 'Accès accordés', 'Prix masqués',
                     onTap: () => context.push('/supplier/access')),
-                _RowData(Icons.insights_rounded, _blue, _blueSoft, 'Statistiques', '',
+                _RowData(GsIcons.chartNoAxesColumn, _blue, _blueSoft, 'Statistiques', '',
                     onTap: () => context.push('/supplier/stats')),
-                _RowData(Icons.workspace_premium_rounded, _orange, _orangeSoft, 'Badge Vérifié', '99 DT / an',
+                _RowData(GsIcons.award, _orange, _orangeSoft, 'Badge Vérifié', '99 DT / an',
                     onTap: () => context.push('/supplier/badge')),
-                _RowData(Icons.campaign_outlined, _pink, _pinkSoft, 'Publicités', '',
+                _RowData(GsIcons.megaphone, _pink, _pinkSoft, 'Publicités', '',
                     onTap: () => context.push('/supplier/ads')),
                 _RowData(
-                  (p.verificationStatus == 'approved' || p.verificationStatus == 'verified') ? Icons.check_circle_rounded : Icons.fact_check_outlined,
+                  (p.verificationStatus == 'approved' || p.verificationStatus == 'verified') ? Icons.check_circle_rounded : GsIcons.clipboardCheck,
                   (p.verificationStatus == 'approved' || p.verificationStatus == 'verified') ? _green : _orange,
                   (p.verificationStatus == 'approved' || p.verificationStatus == 'verified') ? _greenSoft : _orangeSoft,
                   'Vérification',
@@ -170,17 +171,17 @@ class SupplierSettingsScreen extends ConsumerWidget {
             _SettingsGroup(
               title: 'Informations de la boutique',
               rows: [
-                _RowData(Icons.storefront_outlined, _orange, _orangeSoft, 'Nom de la boutique',
+                _RowData(GsIcons.store, _orange, _orangeSoft, 'Nom de la boutique',
                     p.companyName.isNotEmpty ? p.companyName : '—'),
-                _RowData(Icons.location_on_outlined, _blue, _blueSoft, 'Ville', place.isEmpty ? '—' : place),
-                _RowData(Icons.home_work_outlined, _violet, _violetSoft, 'Adresse',
+                _RowData(GsIcons.mapPin, _blue, _blueSoft, 'Ville', place.isEmpty ? '—' : place),
+                _RowData(GsIcons.building2, _violet, _violetSoft, 'Adresse',
                     p.address?.isNotEmpty == true ? p.address! : '—'),
-                _RowData(Icons.description_outlined, _green, _greenSoft, 'Registre de commerce',
+                _RowData(GsIcons.fileText, _green, _greenSoft, 'Registre de commerce',
                     p.rcNumber?.isNotEmpty == true ? p.rcNumber! : (p.rneProvided ? 'Extrait RNE fourni' : '—'),
                     onTap: p.rneProvided ? null : () => context.push('/supplier/verification')),
-                _RowData(Icons.receipt_long_outlined, _pink, _pinkSoft, 'Matricule fiscal',
+                _RowData(GsIcons.receipt, _pink, _pinkSoft, 'Matricule fiscal',
                     p.taxNumber?.isNotEmpty == true ? p.taxNumber! : '—'),
-                _RowData(Icons.shopping_bag_outlined, _orange, _orangeSoft, 'Commande minimum',
+                _RowData(GsIcons.shoppingBag, _orange, _orangeSoft, 'Commande minimum',
                     p.minOrderTnd != null ? '${_fmtTnd(p.minOrderTnd!)} TND' : '—'),
               ],
             ),
@@ -188,11 +189,11 @@ class SupplierSettingsScreen extends ConsumerWidget {
             _SettingsGroup(
               title: 'Sécurité du compte',
               rows: [
-                _RowData(Icons.lock_outline_rounded, _violet, _violetSoft, 'Mot de passe', '',
+                _RowData(GsIcons.lock, _violet, _violetSoft, 'Mot de passe', '',
                     onTap: () => showChangePasswordDialog(context)),
-                _RowData(Icons.mail_outline_rounded, _blue, _blueSoft, 'Adresse e-mail', _maskEmail(p.email),
+                _RowData(GsIcons.mail, _blue, _blueSoft, 'Adresse e-mail', _maskEmail(p.email),
                     onTap: () => showChangeEmailDialog(context)),
-                _RowData(Icons.phone_outlined, _green, _greenSoft, 'Téléphone',
+                _RowData(GsIcons.phone, _green, _greenSoft, 'Téléphone',
                     p.phone?.isNotEmpty == true ? p.phone! : '—'),
               ],
             ),
@@ -200,21 +201,21 @@ class SupplierSettingsScreen extends ConsumerWidget {
             _SettingsGroup(
               title: 'Préférences',
               rows: [
-                _RowData(Icons.storefront_outlined, _blue, _blueSoft, 'Retour à GROSHOP', 'Boutique acheteur',
+                _RowData(GsIcons.store, _blue, _blueSoft, 'Retour à GROSHOP', 'Boutique acheteur',
                     onTap: () {
                       supplierBrowsing.value = true;
                       context.go('/');
                     }),
-                _RowData(Icons.translate_rounded, _orange, _orangeSoft, 'Langue', appLanguageLabel(),
+                _RowData(GsIcons.languages, _orange, _orangeSoft, 'Langue', appLanguageLabel(),
                     onTap: () async {
                       await pickAppLanguage(context, ref);
                       ref.invalidate(supplierProfileProvider);
                     }),
-                _RowData(Icons.notifications_none_rounded, _violet, _violetSoft, 'Notifications', '',
+                _RowData(GsIcons.bell, _violet, _violetSoft, 'Notifications', '',
                     onTap: () => context.push('/parametres/notifications')),
-                _RowData(Icons.history_rounded, _orange, _orangeSoft, 'Historique des notifications', '',
+                _RowData(GsIcons.history, _orange, _orangeSoft, 'Historique des notifications', '',
                     onTap: () => context.push('/notifications')),
-                _RowData(Icons.headset_mic_outlined, _blue, _blueSoft, 'Aide et assistance', '',
+                _RowData(GsIcons.headphones, _blue, _blueSoft, 'Aide et assistance', '',
                     onTap: () => context.push('/assistance')),
               ],
             ),
@@ -239,7 +240,7 @@ class SupplierSettingsScreen extends ConsumerWidget {
                     ),
                     child: Row(
                       children: [
-                        _iconCircle(Icons.logout_rounded, _pink, _pinkSoft),
+                        _iconCircle(GsIcons.logOut, _pink, _pinkSoft),
                         const SizedBox(width: 12),
                         Text('Se déconnecter',
                             style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _pink)),
@@ -386,7 +387,7 @@ class _Hero extends StatelessWidget {
                 const Positioned(
                   right: -10,
                   top: -6,
-                  child: Icon(Icons.storefront_rounded, size: 110, color: Color(0x26FFFFFF)),
+                  child: Icon(GsIcons.store, size: 110, color: Color(0x26FFFFFF)),
                 ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -467,12 +468,12 @@ class _Hero extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.verified_outlined, size: 14, color: _mute),
+                              const Icon(GsIcons.badgeCheck, size: 14, color: _mute),
                               const SizedBox(width: 5),
                               Text("Badge Vérifié · Obtenir",
                                   style: AppTheme.body(size: 11.5, weight: FontWeight.w600, color: _mute)),
                               const SizedBox(width: 2),
-                              const Icon(Icons.chevron_right_rounded, size: 15, color: _mute),
+                              const Icon(GsIcons.chevronRight, size: 15, color: _mute),
                             ],
                           ),
                         ),
@@ -487,10 +488,10 @@ class _Hero extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        _chip(Icons.mail_outline_rounded, _maskEmail(p.email)),
+                        _chip(GsIcons.mail, _maskEmail(p.email)),
                         GestureDetector(
                           onTap: onCopyId,
-                          child: _chip(Icons.copy_rounded, 'ID $shortId'),
+                          child: _chip(GsIcons.copy, 'ID $shortId'),
                         ),
                       ],
                     ),
@@ -534,7 +535,7 @@ class _Hero extends StatelessWidget {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.storefront_outlined, size: 18, color: Colors.white),
+                            const Icon(GsIcons.store, size: 18, color: Colors.white),
                             const SizedBox(width: 8),
                             Text('Voir ma boutique',
                                 style: AppTheme.body(size: 14.5, weight: FontWeight.w700, color: Colors.white)),
@@ -734,7 +735,7 @@ class _SubscriptionSectionState extends ConsumerState<_SubscriptionSection> {
                     width: 44,
                     height: 44,
                     decoration: const BoxDecoration(color: _orange, shape: BoxShape.circle),
-                    child: const Icon(Icons.bolt_rounded, size: 24, color: Colors.white),
+                    child: const Icon(GsIcons.zap, size: 24, color: Colors.white),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1016,7 +1017,7 @@ class _SettingsGroup extends StatelessWidget {
               if (r.onTap != null)
                 const Padding(
                   padding: EdgeInsetsDirectional.only(start: 4),
-                  child: Icon(Icons.chevron_right_rounded, size: 20, color: _faint),
+                  child: Icon(GsIcons.chevronRight, size: 20, color: _faint),
                 ),
             ],
           ),

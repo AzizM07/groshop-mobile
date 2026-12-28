@@ -1,3 +1,4 @@
+import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
@@ -163,7 +164,7 @@ class _HistoriqueScreenState extends ConsumerState<HistoriqueScreen> with LangRe
             child: loading
                 ? const RowSkeleton()
                 : list.isEmpty
-                    ? const SavedEmpty(icon: Icons.history, message: 'Aucun produit consulté récemment.')
+                    ? const SavedEmpty(icon: GsIcons.history, message: 'Aucun produit consulté récemment.')
                     : NeutralRefresh(
                         onRefresh: () async {
                           await _load();
