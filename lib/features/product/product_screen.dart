@@ -2103,18 +2103,19 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       );
 
   /// Rangée horizontale sans hauteur imposée → plus d'overflow selon la taille des cartes.
+  /// Toutes les cartes prennent la hauteur de la plus haute : boutons « Commander » au même niveau.
   Widget _hScroll(List<Product> items) {
     final children = <Widget>[];
     for (var i = 0; i < items.length; i++) {
       children.add(Padding(
         padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 12),
-        child: SizedBox(width: _cardW, child: ProductCard(product: items[i], orderButton: true)),
+        child: SizedBox(width: _cardW, child: ProductCard(product: items[i], orderButton: true, rowWidth: _cardW)),
       ));
     }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)),
     );
   }
 

@@ -158,6 +158,22 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     } catch (_) {}
   }
 
+  /// SUPPLIER_ACCESS_V1 : l'admin a bloqué, rouvert ou changé le montant à payer → l'espace suit tout seul.
+  /// L'état ne change que s'il y a vraiment du nouveau.
+  Future<void> syncSupplier() async {
+    final now = state.valueOrNull, old = now?.supplier;
+    if (now == null || old == null) return;
+    try {
+      final slot = ref.read(cookieStoreProvider).slot;
+      final s = await ref.read(authApiProvider).supplierMe(slot: slot);
+      final cur = state.valueOrNull;
+      if (ref.read(cookieStoreProvider).slot != slot || cur?.user?.id != now.user?.id || s.id != old.id) return;
+      if (s.access != cur!.supplier?.access || s.hasActiveSubscription != cur.supplier?.hasActiveSubscription) {
+        state = AsyncData(_remember(AuthState(user: cur.user, supplier: s)));
+      }
+    } catch (_) {}
+  }
+
   Future<void> logout() async {
     await ref.read(authApiProvider).logout();
     ref.container.read(accountsProvider.notifier).forgetCurrent();

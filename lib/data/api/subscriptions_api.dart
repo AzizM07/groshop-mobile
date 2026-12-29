@@ -45,7 +45,8 @@ class SubSubscription {
   final String status;
   final String? startedAt;
   final String? expiresAt;
-  const SubSubscription({required this.id, this.plan, this.status = 'active', this.startedAt, this.expiresAt});
+  final bool free; // accès offert par GROSHOP
+  const SubSubscription({required this.id, this.plan, this.status = 'active', this.startedAt, this.expiresAt, this.free = false});
 
   factory SubSubscription.fromJson(Map m) => SubSubscription(
         id: '${m['id']}',
@@ -53,6 +54,7 @@ class SubSubscription {
         status: m['status']?.toString() ?? 'active',
         startedAt: m['started_at']?.toString(),
         expiresAt: m['expires_at']?.toString(),
+        free: m['is_free'] == true,
       );
 }
 
@@ -221,6 +223,8 @@ class LatestPayment {
 final latestPaymentProvider =
     FutureProvider.autoDispose<LatestPayment?>((ref) => forAccount(ref, () => ref.read(subscriptionsApiProvider).latestPayment()));
 
+final payInfoProvider =
+    FutureProvider.autoDispose<PayInfo>((ref) => forAccount(ref, () => ref.read(subscriptionsApiProvider).payInfo()));
 final plansProvider = FutureProvider<List<SubPlan>>((ref) => ref.read(subscriptionsApiProvider).plans());
 final mySubscriptionProvider =
     FutureProvider.autoDispose<SubSubscription?>((ref) => forAccount(ref, () => ref.read(subscriptionsApiProvider).mine()));

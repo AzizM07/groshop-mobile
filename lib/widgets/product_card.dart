@@ -91,6 +91,10 @@ class ProductCard extends StatelessWidget {
   /// Réservé aux cartes de la page Catégories.
   final bool promoTab;
 
+  /// Largeur connue (rangée horizontale) : la carte prend la hauteur de la plus haute
+  /// et son bouton « Commander » se cale en bas, au même niveau que les autres.
+  final double? rowWidth;
+
   const ProductCard({
     super.key,
     required this.product,
@@ -98,6 +102,7 @@ class ProductCard extends StatelessWidget {
     this.promoTab = false,
     this.style = CardStyle.normal,
     this.orderButton = false,
+    this.rowWidth,
   });
 
   @override
@@ -128,7 +133,7 @@ class ProductCard extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: rowWidth == null ? MainAxisSize.min : MainAxisSize.max,
         children: [
           // ── Image (+ onglet promo en extension sous l'image) ──
           // La largeur est lue À L'INTÉRIEUR du carré de la photo (taille fixe) : quand une photo
@@ -145,15 +150,9 @@ class ProductCard extends StatelessWidget {
                     Container(
                           color: const Color(0xFFF7F8FA),
                           child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                              ? LayoutBuilder(builder: (ctx, c) { final w = c.maxWidth; return CachedNetworkImage(cacheManager: AppImageCache.instance, 
-                                  imageUrl: p.primaryImage!,
-                                  memCacheWidth: w.isFinite ? (w * MediaQuery.devicePixelRatioOf(ctx)).round().clamp(200, 900).toInt() : null,
-                                  fadeInDuration: Duration.zero,
-                                  fadeOutDuration: Duration.zero,
-                                  fit: BoxFit.cover,
-                                  placeholder: (_, __) => const ColoredBox(color: Color(0xFFF7F8FA)),
-                                  errorWidget: (_, __, ___) => const _NoPhoto(),
-                                ); })
+                              ? (rowWidth != null
+                                  ? _photo(context, p, rowWidth!)
+                                  : LayoutBuilder(builder: (ctx, c) => _photo(ctx, p, c.maxWidth)))
                               : const _NoPhoto(),
                     ),
                     if (p.isRetail) const Positioned(top: 0, left: 0, child: _RetailTab()),
@@ -355,11 +354,23 @@ class ProductCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: AppTheme.body(size: 11, color: _mute).copyWith(height: _lh)),
             ),
+          if (orderButton && rowWidth != null) const Spacer(),
           if (orderButton) Padding(padding: const EdgeInsets.only(top: 6), child: OrderPill(product: p)),
         ],
       ),
     ));
   }
+
+  Widget _photo(BuildContext context, Product p, double w) => CachedNetworkImage(
+        cacheManager: AppImageCache.instance,
+        imageUrl: p.primaryImage!,
+        memCacheWidth: w.isFinite ? (w * MediaQuery.devicePixelRatioOf(context)).round().clamp(200, 900).toInt() : null,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        fit: BoxFit.cover,
+        placeholder: (_, __) => const ColoredBox(color: Color(0xFFF7F8FA)),
+        errorWidget: (_, __, ___) => const _NoPhoto(),
+      );
 
   // Onglet « Nos Promos » : petite extension sous l'image, bord haut concave.
   Widget _promoTab(double h, double dip) => ClipPath(

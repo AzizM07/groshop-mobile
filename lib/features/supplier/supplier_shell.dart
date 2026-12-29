@@ -13,6 +13,8 @@ import '../../state/auth_provider.dart';
 import '../../state/conversation_provider.dart';
 import '../../state/notif_inbox_provider.dart';
 import 'perf/perf_parts.dart' show NoteMark;
+import 'access_notice.dart';
+import 'supplier_plan_screen.dart' show SupplierPlanScreen;
 import 'supplier_menu.dart';
 
 const _orange = Color(0xFFFF8A00); // même orange que le dashboard
@@ -61,6 +63,7 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
   static int? _lastPending;
   static int? _lastUnread;
   static DateTime? _lastPushAt;
+  static DateTime? _lastSync;
   static String? _countsOf; // compte auquel ces nombres appartiennent
 
   Timer? _poll;
@@ -74,6 +77,14 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
     PushService.instance.ticks.addListener(_onPush);
     PushService.instance.inApp.addListener(_onNotice);
     _startPoll();
+    // SUPPLIER_ACCESS_V1 : changer d'onglet suffit pour voir un blocage ou un nouveau montant.
+    final now = DateTime.now();
+    if (_lastSync == null || now.difference(_lastSync!) > const Duration(seconds: 15)) {
+      _lastSync = now;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(authProvider.notifier).syncSupplier();
+      });
+    }
   }
 
   @override
@@ -106,6 +117,7 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
 
   void _refreshAll() {
     if (!mounted || !_loggedIn) return;
+    ref.read(authProvider.notifier).syncSupplier();
     ref.invalidate(supplierOrdersProvider);
     ref.invalidate(productNotesProvider);
     ref.invalidate(notifInboxProvider);
@@ -115,6 +127,7 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
   void _onPush() {
     if (!mounted || !_loggedIn) return;
     _lastPushAt = DateTime.now();
+    ref.read(authProvider.notifier).syncSupplier();
     ref.invalidate(supplierOrdersProvider);
     ref.read(conversationsProvider.notifier).refresh();
     ref.invalidate(supplierMyProductsProvider);
@@ -220,6 +233,7 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
               bottom: false,
               child: Column(children: [
                 SupplierTopBar(dot: unread > 0),
+                AccessBar(button: widget.child is! SupplierPlanScreen),
                 Expanded(child: widget.child),
               ]),
             ),

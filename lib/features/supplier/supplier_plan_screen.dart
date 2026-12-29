@@ -2,6 +2,7 @@
 // Choix du plan d'abonnement fournisseur. Remplace l'ancien écran « Stub ».
 //  • plan gratuit : activé directement (POST /store/subscriptions/change/)
 //  • plan payant : paiement dans l'app (D17, virement, espèces) — comme la page Abonnement du site
+import 'dart:async';
 import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -13,8 +14,10 @@ import '../../core/dates.dart';
 import '../../widgets/page_kit.dart' show PageAppBar;
 import 'perf/perf_parts.dart';
 import '../../data/api/subscriptions_api.dart';
+import '../../data/models/supplier.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/saved_list_kit.dart';
+import 'access_notice.dart';
 import 'plan_payment_sheet.dart';
 
 class SupplierPlanScreen extends ConsumerStatefulWidget {
@@ -26,6 +29,22 @@ class SupplierPlanScreen extends ConsumerStatefulWidget {
 class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
   String? _busy;
   bool _change = false; // formule active : la liste s'ouvre à la demande
+  Timer? _watch;
+
+  @override
+  void initState() {
+    super.initState();
+    // Espace fermé : il se rouvre tout seul dès que l'équipe valide le paiement ou débloque.
+    _watch = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) ref.read(authProvider.notifier).syncSupplier();
+    });
+  }
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
+  }
 
   String _price(double v) {
     final t = v.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
@@ -73,13 +92,15 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
     final plans = ref.watch(plansProvider);
     final mine = ref.watch(mySubscriptionProvider).valueOrNull;
     final active = mine?.plan != null && mine!.status == 'active';
+    final sup = ref.watch(authProvider).valueOrNull?.supplier, access = sup?.access ?? const SupplierAccess();
+    ref.listen(authProvider.select((a) => a.valueOrNull?.supplier?.hasActiveSubscription), (_, __) => ref.invalidate(mySubscriptionProvider));
 
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: PageAppBar(
-        active ? 'Mon abonnement' : 'Choisir un plan',
+        active || access.blocked ? 'Mon abonnement' : 'Choisir un plan',
         // Sans formule, l'espace est fermé : la déconnexion reste possible d'ici.
-        trailing: active
+        trailing: active && !access.blocked
             ? null
             : TextButton(
                 onPressed: () async {
@@ -89,7 +110,11 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
                 child: Text('Déconnexion', style: sText(14, w: FontWeight.w500, c: sOrange)),
               ),
       ),
-      body: plans.when(
+      body: access.blocked
+          ? ListView(
+              padding: const EdgeInsets.all(16) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+              children: const [AccessBlocked(), DueCard()])
+          : plans.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, __) => Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -101,6 +126,7 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
         data: (list) => ListView(
           padding: const EdgeInsets.all(16) + EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
           children: [
+            const DueCard(),
             Consumer(builder: (context, ref, _) {
               final pay = ref.watch(latestPaymentProvider).valueOrNull;
               if (pay == null || (!const {'declared', 'pending', 'rejected'}.contains(pay.status) || (active && pay.status == 'rejected'))) {
@@ -179,6 +205,9 @@ class _ActivePlan extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = sub.plan!, end = DateTime.tryParse(sub.expiresAt ?? '')?.toLocal();
     final left = end == null ? null : (end.difference(DateTime.now()).inHours / 24).ceil().clamp(0, 9999).toInt();
+    // Durée réellement accordée (6 mois, 1 an…), pas celle du plan
+    final begin = DateTime.tryParse(sub.startedAt ?? '');
+    final total = end != null && begin != null ? end.difference(begin).inDays : p.durationDays;
     final soon = left != null && left <= 7, col = soon ? sOrange : const Color(0xFF22C55E);
     return Container(
       padding: const EdgeInsets.all(20),
@@ -198,7 +227,7 @@ class _ActivePlan extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(p.name, style: sText(22, w: FontWeight.w500)),
-              Text.raw(p.priceTnd > 0 ? '${amount(p.priceTnd)} TND / ${tr(_cycle(p.durationDays))}' : tr('Gratuit'),
+              Text.raw(sub.free ? tr('Accès offert par GROSHOP') : p.priceTnd > 0 ? '${amount(p.priceTnd)} TND / ${tr(_cycle(p.durationDays))}' : tr('Gratuit'),
                   style: sText(14, c: sMute)),
             ]),
           ),
@@ -209,12 +238,12 @@ class _ActivePlan extends StatelessWidget {
               Text('jours restants', style: sText(13, c: sMute)),
             ]),
         ]),
-        if (left != null && p.durationDays > 0) ...[
+        if (left != null && total > 0) ...[
           const SizedBox(height: 20),
           ClipRRect(
               borderRadius: BorderRadius.circular(3),
               child: LinearProgressIndicator(
-                  minHeight: 6, value: (left / p.durationDays).clamp(0, 1).toDouble(), color: col, backgroundColor: const Color(0xFFEEF0F2))),
+                  minHeight: 6, value: (left / total).clamp(0, 1).toDouble(), color: col, backgroundColor: const Color(0xFFEEF0F2))),
         ],
         const SizedBox(height: 10),
         end == null
