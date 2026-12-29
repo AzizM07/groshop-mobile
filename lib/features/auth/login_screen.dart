@@ -17,7 +17,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/config.dart';
 import '../../core/theme.dart';
+import '../../data/api/api_client.dart' show cookieStoreProvider;
 import '../../data/api/auth_api.dart';
+import '../../data/storage/cookie_store.dart';
+import '../../state/accounts_provider.dart';
+import '../account/account_switcher.dart';
 import '../../state/auth_provider.dart';
 import '../settings/settings_screen.dart' show pickAppLanguage;
 import 'auth_widgets.dart';
@@ -47,7 +51,10 @@ Future<bool?> _checkEmailExists(String email) async {
 enum _Step { email, password, newAccount }
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  /// Ajouter un compte : celui qui est ouvert reste connecté.
+  final bool adding;
+  final String email;
+  const LoginScreen({super.key, this.adding = false, this.email = ''});
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
@@ -58,7 +65,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailFocus = FocusNode();
   final _passFocus = FocusNode();
   late final _signupTap = TapGestureRecognizer()
-    ..onTap = () => context.go('/signup');
+    ..onTap = () => context.go(_signup);
+  String get _signup => widget.adding ? '/signup?ajout=1' : '/signup';
+  late final CookieStore _store = ref.read(cookieStoreProvider);
+  String? _slot;
 
   _Step _step = _Step.email;
   bool _obscure = true;
@@ -71,11 +81,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _focusAfter(_emailFocus);
+    if (widget.adding) _slot = _store.beginAdd();
+    _email.text = widget.email;
+    if (widget.email.isNotEmpty) {
+      _step = _Step.password; // compte connu, session expirée : juste le mot de passe
+      _focusAfter(_passFocus);
+    } else if (widget.adding || ref.read(accountsProvider).isEmpty) {
+      _focusAfter(_emailFocus);
+    }
   }
 
   @override
   void dispose() {
+    if (_slot != null) _store.cancelAdd(_slot!);
     _email.dispose();
     _pass.dispose();
     _emailFocus.dispose();
@@ -183,8 +201,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _goStep(exists == false ? _Step.newAccount : _Step.password);
   }
 
-  /// Appel DIRECT de l'API puis rafraîchissement du provider
-  /// (le notifier avalerait l'exception via AsyncValue.guard).
   Future<void> _submit() async {
     if (_loading || _pass.text.isEmpty) return;
     FocusScope.of(context).unfocus();
@@ -193,9 +209,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _error = null;
     });
     try {
-      final user = await ref.read(authApiProvider).login(_email.text.trim(), _pass.text);
-      TextInput.finishAutofillContext(); // propose d'enregistrer le mot de passe
-      await ref.read(authProvider.notifier).applyUser(user); // instantané : le router redirige tout seul
+      final email = _email.text.trim(), pass = _pass.text;
+      final done = await enterAccount(context, (auth) => auth.signIn((api) async {
+            final user = await api.login(email, pass);
+            TextInput.finishAutofillContext(); // propose d'enregistrer le mot de passe
+            return user;
+          }), adding: widget.adding);
+      if (!done) return;
     } catch (e) {
       if (mounted) setState(() => _error = _mapError(e));
     } finally {
@@ -210,7 +230,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _socialBusy = true;
       _error = null;
     });
-    final err = await runSocialAuth(context, provider);
+    final err = await runSocialAuth(context, provider, adding: widget.adding);
     if (!mounted) return;
     setState(() {
       _socialBusy = false;
@@ -360,11 +380,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Connectez-vous à votre compte', style: _titleStyle),
+        Text(widget.adding ? 'Ajouter un compte' : 'Connectez-vous à votre compte', style: _titleStyle),
         const SizedBox(height: 10),
-        Text('Achetez en gros directement auprès de fournisseurs tunisiens vérifiés.',
+        Text(
+            widget.adding
+                ? 'Votre compte actuel reste connecté. Vous passerez de l’un à l’autre en un appui.'
+                : 'Achetez en gros directement auprès de fournisseurs tunisiens vérifiés.',
             style: authText(14, color: AuthUI.sub, height: 1.5)),
         const SizedBox(height: 26),
+        if (!widget.adding && ref.watch(accountsProvider).isNotEmpty) ...[
+          Text('Comptes de ce téléphone', style: authText(13, weight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
+            foregroundDecoration: BoxDecoration(border: Border.all(color: AuthUI.border), borderRadius: BorderRadius.circular(14)),
+            child: const Material(color: Colors.white, child: AccountList()),
+          ),
+          const SizedBox(height: 22),
+        ],
         if (_error != null) AuthErrorBox(_error!),
         AuthTextField(
           controller: _email,
@@ -504,7 +538,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         AuthPrimaryButton(
           label: 'Créer un compte',
           // l'email est pré-rempli dans l'inscription
-          onPressed: () => context.go('/signup', extra: _email.text),
+          onPressed: () => context.go(_signup, extra: _email.text),
         ),
         const SizedBox(height: 10),
         AuthOutlineButton(

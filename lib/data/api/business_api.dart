@@ -2,6 +2,7 @@
 // BUSINESS_API_V1 : vérification du compte pro d'un acheteur (comme le site,
 // lib/api.js → business). GET / PATCH /auth/business/.
 // Statut : none | pending | verified | rejected.
+import '../../state/account_data.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,7 +16,8 @@ final businessApiProvider = Provider<BusinessApi>((ref) => BusinessApi(ref.read(
 
 /// Statut pro du compte connecté (null : visiteur, fournisseur ou pas encore chargé).
 /// `ref.invalidate(proStatusProvider)` après un envoi pour le relire.
-final proStatusProvider = FutureProvider<String?>((ref) async {
+final proStatusProvider = FutureProvider.autoDispose<String?>((ref) async {
+  keepForAccount(ref);
   final key = ref.watch(authProvider.select((a) {
     final u = a.valueOrNull?.user;
     return u == null ? null : '${u.id}|${u.role}';

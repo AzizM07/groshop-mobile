@@ -22,6 +22,12 @@ class CartNotifier extends Notifier<CartState> {
       if (next.isLoading) return;
       final was = prev?.valueOrNull?.isAuthenticated ?? false;
       final logged = next.valueOrNull?.isAuthenticated ?? false;
+      if (logged && was && prev?.valueOrNull?.user?.id != next.valueOrNull?.user?.id) {
+        // Autre compte : autre panier, et rien de l'ancien ne doit partir avec le nouveau.
+        for (final t in _qty.values) { t.cancel(); }
+        _qty.clear();
+        state = const CartState(loading: true);
+      }
       if (logged && !was) {
         try { await _api.merge(); } catch (_) {}
         await refresh();
@@ -44,7 +50,9 @@ class CartNotifier extends Notifier<CartState> {
     if (ref.read(authProvider).valueOrNull?.isSupplier ?? false) { state = const CartState(); return; }
     state = CartState(items: state.items, loading: true);
     try {
+      final me = ref.read(authProvider).valueOrNull?.user?.id;
       final items = await _api.list();
+      if (ref.read(authProvider).valueOrNull?.user?.id != me) return; // compte changé pendant la lecture
       if (_qty.isNotEmpty) { state = CartState(items: state.items); return; }
       state = CartState(items: items);
     } catch (_) {

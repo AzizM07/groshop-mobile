@@ -1,3 +1,4 @@
+import '../../state/account_data.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/product.dart';
@@ -221,7 +222,8 @@ class ProductsApi {
 }
 
 // ── Providers "cache" ──
-final recommendedProvider = FutureProvider<List<Product>>((ref) => ref.read(productsApiProvider).recommended());
+final recommendedProvider =
+    FutureProvider.autoDispose<List<Product>>((ref) => forAccount(ref, () => ref.read(productsApiProvider).recommended()));
 final trendingProvider = FutureProvider<List<Product>>((ref) => ref.read(productsApiProvider).trending());
 final categoriesProvider = FutureProvider<List<Category>>((ref) => ref.read(productsApiProvider).categories());
 final categoryProductsProvider = FutureProvider.family<List<Product>, String?>((ref, catId) {

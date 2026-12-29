@@ -14,6 +14,13 @@ class AfterLogin {
     context.push('/login');
   }
 
+  /// Où aller une fois connecté : la page demandée, sinon l'accueil du compte.
+  /// (Pas l'espace acheteur pour un fournisseur.)
+  static String home(String? back, bool isSupplier) {
+    if (back != null && (!isSupplier || back.startsWith('/je-cherche'))) return back;
+    return isSupplier ? '/supplier' : '/';
+  }
+
   /// Lu une seule fois par le routeur, oublié au bout de 30 minutes.
   static String? take() {
     final p = _path;

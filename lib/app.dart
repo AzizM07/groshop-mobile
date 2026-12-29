@@ -6,6 +6,7 @@ import 'core/update_gate.dart';
 import 'data/api/products_api.dart';
 import 'data/api/subscriptions_api.dart';
 import 'features/search/search_screen.dart' show searchResultsProvider;
+import 'state/account_data.dart';
 import 'state/cart_provider.dart';
 import 'state/conversation_provider.dart';
 import 'state/notif_inbox_provider.dart';
@@ -28,7 +29,12 @@ class GroshopApp extends ConsumerWidget {
         builder: (context, lang, _) => Directionality(
           textDirection: TextDirection.ltr,
           child: UpdateGate(
-            child: _LangRebuilder(lang: lang, child: child ?? const SizedBox.shrink()),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: accountChanging,
+              builder: (_, changing, __) => changing
+                  ? const ColoredBox(color: Colors.white, child: Center(child: CircularProgressIndicator(color: Color(0xFFFF8A00))))
+                  : _LangRebuilder(lang: lang, child: child ?? const SizedBox.shrink()),
+            ),
           ),
         ),
       ),

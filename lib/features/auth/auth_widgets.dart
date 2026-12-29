@@ -12,9 +12,11 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/after_login.dart';
 import '../../core/config.dart';
 import '../../core/theme.dart';
 import '../../data/api/google_auth_helper.dart';
@@ -75,14 +77,26 @@ Future<void> openWebPage(String path) async {
 ///   le router redirige et l'écran est détruit → `ref` n'est plus utilisable.
 /// - Si le notifier utilise AsyncValue.guard, l'erreur est avalée dans l'état :
 ///   on la relit pour pouvoir l'afficher.
-Future<String?> runSocialAuth(BuildContext context, String provider) async {
+/// Lance une connexion. Le routeur quitte la page de connexion tout seul ; quand on ajoute un compte
+/// (déjà connecté à un autre), c'est ici qu'on ouvre l'accueil du nouveau.
+Future<bool> enterAccount(BuildContext context, Future<bool> Function(AuthNotifier auth) signIn, {bool adding = false}) async {
+  final router = GoRouter.of(context);
   final container = ProviderScope.containerOf(context, listen: false);
+  final done = await signIn(container.read(authProvider.notifier));
+  if (done && adding) {
+    router.go(AfterLogin.home(AfterLogin.take(), container.read(authProvider).valueOrNull?.isSupplier ?? false));
+  }
+  return done;
+}
+
+Future<String?> runSocialAuth(BuildContext context, String provider, {bool adding = false}) async {
   final p = provider.toLowerCase();
   try {
     if (p == 'google') {
-      final idToken = await signInWithGoogleNative();
+      final idToken = await signInWithGoogleNative(choose: adding);
       if (idToken == null) return null; // annulé
-      await container.read(authProvider.notifier).signInWithGoogle(idToken);
+      if (!context.mounted) return null;
+      await enterAccount(context, (a) => a.signInWithGoogle(idToken), adding: adding);
     } else {
       final result = await FlutterWebAuth2.authenticate(
         url: '${AppConfig.apiBaseUrl}/auth/$p/start/?platform=mobile',
@@ -90,10 +104,9 @@ Future<String?> runSocialAuth(BuildContext context, String provider) async {
       );
       final code = Uri.parse(result).queryParameters['code'];
       if (code == null) throw Exception('code manquant');
-      await container.read(authProvider.notifier).exchangeSocialCode(code);
+      if (!context.mounted) return null;
+      await enterAccount(context, (a) => a.exchangeSocialCode(code), adding: adding);
     }
-    final state = container.read(authProvider);
-    if (state.hasError) throw state.error!;
     return null;
   } on PlatformException catch (e) {
     if (e.code == 'CANCELED') return null; // fenêtre fermée par l'utilisateur

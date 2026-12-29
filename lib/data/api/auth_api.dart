@@ -24,10 +24,14 @@ class AuthApi {
   final CookieStore _store;
   AuthApi(this._dio, this._store);
 
+  /// Une connexion se range dans le casier du compte ajouté, sinon dans celui du compte ouvert.
+  Options get _login => Options(extra: {'slot': _store.loginSlot});
+  Options _in(String? slot) => Options(extra: {if (slot != null) 'slot': slot});
+
   /// Login par cookies : /auth/login/ pose access_token/refresh_token/csrftoken
   /// (gérés par le CookieManager) et renvoie { user } dans le corps.
   Future<User> login(String email, String password) async {
-    final r = await _dio.post('/auth/login/', data: {'email': email, 'password': password});
+    final r = await _dio.post('/auth/login/', data: {'email': email, 'password': password}, options: _login);
     if (r.statusCode != 200) {
       _throwFrom(r, fallback: 'Identifiants invalides');
     }
@@ -39,7 +43,7 @@ class AuthApi {
   /// l'idToken au même endpoint que le web (/auth/google/), qui vérifie déjà
   /// l'audience contre GOOGLE_CLIENT_ID côté Django.
   Future<User> googleNativeSignIn(String idToken) async {
-    final r = await _dio.post('/auth/google/', data: {'credential': idToken});
+    final r = await _dio.post('/auth/google/', data: {'credential': idToken}, options: _login);
     if (r.statusCode != 200) {
       _throwFrom(r, fallback: 'Connexion Google impossible');
     }
@@ -60,7 +64,7 @@ class AuthApi {
       'email': email,
       'phone': phone,
       'password': password,
-    });
+    }, options: _login);
     if (r.statusCode == 200 || r.statusCode == 201) {
       final d = (r.data is Map) ? (r.data as Map).cast<String, dynamic>() : <String, dynamic>{};
       if (d['user'] != null) return User.fromJson(d['user']);
@@ -88,7 +92,7 @@ class AuthApi {
   /// (groshop://auth-callback?code=...) contre une session — le backend pose
   /// les mêmes cookies JWT que login()/registerBuyer(), captés par le CookieJar.
   Future<User> exchangeSocialCode(String code) async {
-    final r = await _dio.post('/auth/mobile/exchange/', data: {'code': code});
+    final r = await _dio.post('/auth/mobile/exchange/', data: {'code': code}, options: _login);
     if (r.statusCode != 200) {
       _throwFrom(r, fallback: 'Connexion impossible');
     }
@@ -96,21 +100,23 @@ class AuthApi {
     return User.fromJson(d['user'] ?? d);
   }
 
-  Future<User> me() async {
-    final r = await _dio.get('/auth/me/');
+  Future<User> me({String? slot}) async {
+    final r = await _dio.get('/auth/me/', options: _in(slot));
     if (r.statusCode != 200 || r.data is! Map) _throwFrom(r, fallback: 'Session expirée');
     return User.fromJson((r.data as Map).cast<String, dynamic>());
   }
 
-  Future<Supplier> supplierMe() async {
-    final r = await _dio.get('/auth/supplier/me/');
+  Future<Supplier> supplierMe({String? slot}) async {
+    final r = await _dio.get('/auth/supplier/me/', options: _in(slot));
     if (r.statusCode != 200 || r.data is! Map) _throwFrom(r, fallback: 'Session expirée');
     return Supplier.fromJson((r.data as Map).cast<String, dynamic>());
   }
 
-  Future<void> logout() async {
-    try { await _dio.post('/auth/logout/'); } catch (_) {}
-    await _store.clear();
+  /// Ferme la session d'un compte (celui ouvert par défaut).
+  Future<void> logout({String? slot}) async {
+    final s = slot ?? _store.slot;
+    try { await _dio.post('/auth/logout/', options: _in(s)); } catch (_) {}
+    await _store.clear(slot: s);
   }
 
   Never _throwFrom(Response r, {required String fallback}) {

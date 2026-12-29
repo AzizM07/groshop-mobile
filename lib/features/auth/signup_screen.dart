@@ -14,14 +14,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
+import '../../data/api/api_client.dart' show cookieStoreProvider;
 import '../../data/api/auth_api.dart';
+import '../../data/storage/cookie_store.dart';
 import '../settings/settings_screen.dart' show pickAppLanguage;
 import '../../state/auth_provider.dart';
 import 'auth_widgets.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
-  const SignupScreen({super.key});
+  /// Ajouter un compte : celui qui est ouvert reste connecté.
+  final bool adding;
+  const SignupScreen({super.key, this.adding = false});
   @override
   ConsumerState<SignupScreen> createState() => _SignupScreenState();
 }
@@ -33,7 +37,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _pass = TextEditingController();
 
   late final _loginTap = TapGestureRecognizer()
-    ..onTap = () => context.go('/login');
+    ..onTap = () => context.go(_login);
+  String get _login => widget.adding ? '/login?ajout=1' : '/login';
+  late final CookieStore _store = ref.read(cookieStoreProvider);
+  String? _slot;
   late final _cguTap = TapGestureRecognizer()..onTap = () => openWebPage('/cgu');
   late final _privacyTap = TapGestureRecognizer()
     ..onTap = () => openWebPage('/confidentialite');
@@ -44,6 +51,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   bool _socialBusy = false;
   bool _prefilled = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.adding) _slot = _store.beginAdd();
+  }
 
   @override
   void didChangeDependencies() {
@@ -60,6 +73,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
   @override
   void dispose() {
+    if (_slot != null) _store.cancelAdd(_slot!);
     _name.dispose();
     _email.dispose();
     _phone.dispose();
@@ -75,7 +89,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go('/login');
+      context.go(_login);
     }
   }
 
@@ -142,14 +156,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       _error = null;
     });
     try {
-      await ref.read(authApiProvider).registerBuyer(
-            fullName: _name.text.trim(),
-            email: _email.text.trim().toLowerCase(),
-            phone: '+216${_phone.text}',
-            password: _pass.text,
-          );
-      TextInput.finishAutofillContext();
-      ref.invalidate(authProvider); // cookies posés → le router redirige
+      final name = _name.text.trim(), email = _email.text.trim().toLowerCase(), phone = '+216${_phone.text}', pass = _pass.text;
+      final done = await enterAccount(context, (auth) => auth.signIn((api) async {
+            final user = await api.registerBuyer(fullName: name, email: email, phone: phone, password: pass);
+            TextInput.finishAutofillContext();
+            return user;
+          }), adding: widget.adding);
+      if (!done) return;
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = _mapSignupError(e));
     } catch (e) {
@@ -168,7 +181,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       _socialBusy = true;
       _error = null;
     });
-    final err = await runSocialAuth(context, provider);
+    final err = await runSocialAuth(context, provider, adding: widget.adding);
     if (!mounted) return;
     setState(() {
       _socialBusy = false;

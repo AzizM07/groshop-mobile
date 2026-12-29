@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/messaging_api.dart';
 import '../data/models/messaging_models.dart';
+import 'account_data.dart';
 import 'auth_provider.dart';
 
 // ══════════════ LISTE des discussions ══════════════
@@ -9,13 +10,19 @@ import 'auth_provider.dart';
 /// Discussion → date du dernier message déjà vu ici. Le serveur peut répondre avec un
 /// compteur calculé juste avant l'ouverture : ce que j'ai lu reste lu, sans attendre.
 final _readUpTo = <String, DateTime>{};
+String? _readBy;
 
-class ConversationsNotifier extends AsyncNotifier<List<Conversation>> {
+class ConversationsNotifier extends AutoDisposeAsyncNotifier<List<Conversation>> {
   Future<void>? _busy;
 
   @override
   Future<List<Conversation>> build() async {
-    ref.watch(authProvider.select((a) => a.valueOrNull?.user?.id)); // autre compte → autre liste
+    keepForAccount(ref);
+    final me = ref.watch(authProvider.select((a) => a.valueOrNull?.user?.id)); // autre compte → autre liste
+    if (me != _readBy) {
+      _readUpTo.clear();
+      _readBy = me;
+    }
     return _load();
   }
 
@@ -53,7 +60,7 @@ class ConversationsNotifier extends AsyncNotifier<List<Conversation>> {
 }
 
 final conversationsProvider =
-    AsyncNotifierProvider<ConversationsNotifier, List<Conversation>>(ConversationsNotifier.new);
+    AsyncNotifierProvider.autoDispose<ConversationsNotifier, List<Conversation>>(ConversationsNotifier.new);
 
 // ══════════════ FIL d'une discussion ══════════════
 class ConvState {

@@ -1,3 +1,4 @@
+import '../../state/account_data.dart';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -218,7 +219,8 @@ class LatestPayment {
 }
 
 final latestPaymentProvider =
-    FutureProvider<LatestPayment?>((ref) => ref.read(subscriptionsApiProvider).latestPayment());
+    FutureProvider.autoDispose<LatestPayment?>((ref) => forAccount(ref, () => ref.read(subscriptionsApiProvider).latestPayment()));
 
 final plansProvider = FutureProvider<List<SubPlan>>((ref) => ref.read(subscriptionsApiProvider).plans());
-final mySubscriptionProvider = FutureProvider<SubSubscription?>((ref) => ref.read(subscriptionsApiProvider).mine());
+final mySubscriptionProvider =
+    FutureProvider.autoDispose<SubSubscription?>((ref) => forAccount(ref, () => ref.read(subscriptionsApiProvider).mine()));

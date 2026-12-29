@@ -61,6 +61,7 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
   static int? _lastPending;
   static int? _lastUnread;
   static DateTime? _lastPushAt;
+  static String? _countsOf; // compte auquel ces nombres appartiennent
 
   Timer? _poll;
   Timer? _hide;
@@ -191,6 +192,12 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
     var unread = 0;
     for (final Conversation c in convs ?? const <Conversation>[]) {
       if (c.unreadCount > 0) unread++; // discussions à lire, comme le site
+    }
+    final uid = ref.watch(authProvider.select((a) => a.valueOrNull?.user?.id));
+    if (uid != _countsOf) {
+      // Autre boutique : ses commandes en attente ne sont pas « nouvelles ».
+      _countsOf = uid;
+      _lastPending = _lastUnread = null;
     }
     if (orders != null && convs != null) _watchCounts(pending, unread);
 

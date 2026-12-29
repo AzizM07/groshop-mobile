@@ -10,6 +10,7 @@ import '../../core/supplier_mode.dart';
 import '../../data/api/supplier_api.dart';
 import '../../state/auth_provider.dart';
 import '../../state/notif_inbox_provider.dart';
+import '../account/account_switcher.dart';
 import 'perf/perf_parts.dart';
 
 Future<void> _logout(WidgetRef ref) => ref.read(authProvider.notifier).logout();
@@ -110,7 +111,9 @@ class SupplierTopBar extends ConsumerWidget {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             constraints: const BoxConstraints(minWidth: 230, maxWidth: 290),
             onSelected: (v) {
-              if (v == 'logout') {
+              if (v == 'accounts') {
+                showAccountSwitcher(context);
+              } else if (v == 'logout') {
                 _logout(ref);
               } else if (v == 'shop') {
                 openMyShop(context, slug);
@@ -138,6 +141,7 @@ class SupplierTopBar extends ConsumerWidget {
               item('/supplier/products/new', GsIcons.circlePlus, 'Ajouter un produit', color: sOrange),
               if (slug.isNotEmpty) item('shop', GsIcons.externalLink, 'Voir ma boutique'),
               item('/supplier/settings', GsIcons.settings, 'Paramètres'),
+              item('accounts', GsIcons.users, 'Changer de compte'),
               const PopupMenuDivider(height: 8),
               item('logout', GsIcons.logOut, 'Déconnexion', color: const Color(0xFFEF4444)),
             ],
@@ -255,6 +259,7 @@ class SupplierDrawer extends ConsumerWidget {
               page(GsIcons.settings, 'Paramètres', '/supplier/settings'),
               const Divider(height: 21, color: Color(0xFFEEF0F2)),
               row(GsIcons.globe, 'Aller sur GROSHOP', () => backToSite(context)),
+              row(GsIcons.users, 'Changer de compte', () => showAccountSwitcher(context)),
               row(GsIcons.logOut, 'Déconnexion', () => _logout(ref), color: const Color(0xFFEF4444)),
             ]),
           ),

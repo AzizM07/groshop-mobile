@@ -21,7 +21,13 @@ final _googleSignIn = GoogleSignIn(
 );
 
 /// Retourne l'idToken Google, ou null si l'utilisateur a annulé.
-Future<String?> signInWithGoogleNative() async {
+Future<String?> signInWithGoogleNative({bool choose = false}) async {
+  // Ajout d'un compte : Google redemande lequel, au lieu de reprendre le dernier utilisé.
+  if (choose) {
+    try {
+      await _googleSignIn.signOut();
+    } catch (_) {}
+  }
   final account = await _googleSignIn.signIn();
   if (account == null) return null;
   final auth = await account.authentication;

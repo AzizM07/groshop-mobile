@@ -11,6 +11,7 @@ import 'data/api/api_client.dart';
 import 'data/storage/cookie_store.dart';
 import 'data/storage/shared_preferences_provider.dart';
 import 'firebase_options.dart';
+import 'state/accounts_provider.dart';
 import 'state/auth_provider.dart';
 // ⚠️ Fichier où est déclaré `routerProvider` : adapte le nom s'il diffère
 // (dans VS Code : Ctrl+Shift+F → « final routerProvider »).
@@ -84,24 +85,39 @@ class _PushGate extends ConsumerStatefulWidget {
 }
 
 class _PushGateState extends ConsumerState<_PushGate> {
-  bool _registered = false;
+  String? _uid; // compte pour lequel ce téléphone reçoit les notifications
+  late final AppLifecycleListener _life;
 
   @override
   void initState() {
     super.initState();
+    // Comptes connectés sur ce téléphone : la liste suit le compte ouvert, les autres sessions restent valides.
+    ref.read(accountsProvider);
+    _life = AppLifecycleListener(onResume: _keepAlive);
+    Future.delayed(const Duration(seconds: 8), _keepAlive);
     widget.ready.then((ok) {
       if (ok && mounted) _listen();
     });
   }
 
+  void _keepAlive() {
+    if (mounted) ref.read(accountsProvider.notifier).keepAlive();
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    super.dispose();
+  }
+
   void _listen() {
     ref.listenManual(authProvider, (prev, next) {
-      final loggedIn = next.valueOrNull?.isAuthenticated ?? false;
-      if (loggedIn && !_registered) {
-        _registered = true;
-        PushService.instance.register(ref.read(dioProvider));
-      } else if (!loggedIn && _registered) {
-        _registered = false;
+      final uid = next.valueOrNull?.user?.id;
+      if (uid == _uid || next.isLoading) return;
+      _uid = uid;
+      if (uid != null) {
+        PushService.instance.register(ref.read(dioProvider)); // autre compte : le téléphone passe au nouveau
+      } else {
         PushService.instance.unregister();
       }
     }, fireImmediately: true);

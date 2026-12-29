@@ -1,3 +1,4 @@
+import '../../state/account_data.dart';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -294,26 +295,26 @@ class SupplierApi {
 
 // ── Providers (cache) — dashboard ──
 final supplierOrdersProvider =
-    FutureProvider<List<SubOrder>>((ref) => ref.read(supplierApiProvider).orders());
+    FutureProvider.autoDispose<List<SubOrder>>((ref) => forAccount(ref, () => ref.read(supplierApiProvider).orders()));
 final supplierStatsProvider =
-    FutureProvider<SupplierStats>((ref) => ref.read(supplierApiProvider).stats());
+    FutureProvider.autoDispose<SupplierStats>((ref) => forAccount(ref, () => ref.read(supplierApiProvider).stats()));
 /// 180 jours : assez pour comparer 90 jours avec les 90 d'avant (accueil).
 final supplierLongStatsProvider =
-    FutureProvider<SupplierStats>((ref) => ref.read(supplierApiProvider).stats(days: 180));
+    FutureProvider.autoDispose<SupplierStats>((ref) => forAccount(ref, () => ref.read(supplierApiProvider).stats(days: 180)));
 final productNotesProvider =
-    FutureProvider<List<ProductNote>>((ref) => ref.read(supplierApiProvider).productNotes());
-final productTableProvider = FutureProvider.family<PerfTable, PerfPeriod>(
-    (ref, p) => ref.read(supplierApiProvider).productTable(p));
+    FutureProvider.autoDispose<List<ProductNote>>((ref) => forAccount(ref, () => ref.read(supplierApiProvider).productNotes()));
+final productTableProvider = FutureProvider.autoDispose.family<PerfTable, PerfPeriod>(
+    (ref, p) => forAccount(ref, () => ref.read(supplierApiProvider).productTable(p)));
 final productSheetProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, (String, PerfPeriod)>(
     (ref, k) => ref.read(supplierApiProvider).productSheet(k.$1, k.$2));
 final supplierMyProductsProvider =
-    FutureProvider<List<MyProduct>>((ref) => ref.read(supplierApiProvider).myProducts());
+    FutureProvider.autoDispose<List<MyProduct>>((ref) => forAccount(ref, () => ref.read(supplierApiProvider).myProducts()));
 final supplierProfileProvider =
-    FutureProvider<SupplierProfileInfo?>((ref) => ref.read(supplierApiProvider).profile());
+    FutureProvider.autoDispose<SupplierProfileInfo?>((ref) => forAccount(ref, () => ref.read(supplierApiProvider).profile()));
 final supplierActiveUsersProvider =
-    FutureProvider<ActiveUsers>((ref) => ref.read(supplierApiProvider).activeUsers());
+    FutureProvider.autoDispose<ActiveUsers>((ref) => forAccount(ref, () => ref.read(supplierApiProvider).activeUsers()));
 final supplierRegionsProvider =
-    FutureProvider<List<RegionStat>>((ref) => ref.read(supplierApiProvider).regions());
+    FutureProvider.autoDispose<List<RegionStat>>((ref) => forAccount(ref, () => ref.read(supplierApiProvider).regions()));
 
 // ── Providers (cache) — vitrine publique ──
 final supplierPublicProfileProvider =

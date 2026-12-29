@@ -6,6 +6,7 @@ import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../account/account_switcher.dart';
 import '../../core/links.dart';
 import '../../core/resellers.dart';
 import '../../core/theme.dart';
@@ -113,6 +114,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               if (user != null)
                 _group('Informations du compte', [
                   _row(GsIcons.user, 'Mon profil', onTap: () => push(const ProfileScreen())),
+                  _row(GsIcons.users, 'Changer de compte', onTap: () => showAccountSwitcher(context)),
                   _row(GsIcons.mapPin, 'Adresses de livraison',
                       value: (addresses ?? 0) > 0 ? '$addresses' : null,
                       onTap: () => context.push('/adresses').then((_) => ref.invalidate(addressCountProvider))),

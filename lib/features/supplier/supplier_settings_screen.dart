@@ -1,4 +1,5 @@
 import 'package:groshop/core/gs_icons.dart';
+import '../account/account_switcher.dart';
 import '../../core/supplier_mode.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
@@ -189,6 +190,7 @@ class SupplierSettingsScreen extends ConsumerWidget {
             _SettingsGroup(
               title: 'Sécurité du compte',
               rows: [
+                _RowData(GsIcons.users, _orange, _orangeSoft, 'Changer de compte', '', onTap: () => showAccountSwitcher(context)),
                 _RowData(GsIcons.lock, _violet, _violetSoft, 'Mot de passe', '',
                     onTap: () => showChangePasswordDialog(context)),
                 _RowData(GsIcons.mail, _blue, _blueSoft, 'Adresse e-mail', _maskEmail(p.email),

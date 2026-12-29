@@ -5,6 +5,7 @@ class Supplier {
   final String verificationStatus; // 'pending' | 'approved' | 'rejected'
   final bool hasActiveSubscription;
   final int followersCount;
+  final String? logoUrl;
 
   const Supplier({
     required this.id,
@@ -13,6 +14,7 @@ class Supplier {
     required this.verificationStatus,
     this.hasActiveSubscription = false,
     this.followersCount = 0,
+    this.logoUrl,
   });
 
   bool get isApproved => verificationStatus == 'approved';
@@ -21,6 +23,7 @@ class Supplier {
         'id': id, 'company_name': companyName, 'slug': slug,
         'verification_status': verificationStatus,
         'has_active_subscription': hasActiveSubscription, 'followers_count': followersCount,
+        'logo_url': logoUrl,
       };
 
   factory Supplier.fromJson(Map<String, dynamic> j) => Supplier(
@@ -30,5 +33,6 @@ class Supplier {
         verificationStatus: j['verification_status'] ?? 'pending',
         hasActiveSubscription: j['has_active_subscription'] ?? false,
         followersCount: j['followers_count'] ?? 0,
+        logoUrl: (j['store'] is Map ? j['store']['logo_url'] : j['logo_url'])?.toString(),
       );
 }

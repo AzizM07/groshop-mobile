@@ -1,3 +1,4 @@
+import '../../state/account_data.dart';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -149,12 +150,13 @@ class SupplierAccessReviewsApi {
 }
 
 final supplierUnlocksProvider =
-    FutureProvider<List<PriceUnlock>>((ref) => ref.read(supplierAccessReviewsApiProvider).myUnlocks());
+    FutureProvider.autoDispose<List<PriceUnlock>>((ref) => forAccount(ref, () => ref.read(supplierAccessReviewsApiProvider).myUnlocks()));
 
 const _maxProducts = 40; // garde-fou : évite trop d'appels sur un gros catalogue
 
 /// Avis agrégés côté app, comme le web : produits du fournisseur ayant des avis → avis de chacun.
-final supplierReviewsProvider = FutureProvider<List<SupplierReviewItem>>((ref) async {
+final supplierReviewsProvider = FutureProvider.autoDispose<List<SupplierReviewItem>>((ref) async {
+  keepForAccount(ref);
   final api = ref.read(supplierAccessReviewsApiProvider);
   final prods = await ref.watch(supplierMyProductsProvider.future);
   final rated = prods.where((p) => p.ratingCount > 0).take(_maxProducts).toList();

@@ -1,5 +1,4 @@
 import 'package:dio/dio.dart';
-import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config.dart';
 import '../storage/cookie_store.dart';
@@ -13,7 +12,7 @@ final dioProvider = Provider<Dio>((ref) {
 });
 
 Future<Dio> buildDio(CookieStore store) async {
-  final jar = await store.jar();
+  await store.init();
   final options = BaseOptions(
     baseUrl: AppConfig.apiBaseUrl,
     connectTimeout: const Duration(seconds: 20),
@@ -30,30 +29,65 @@ Future<Dio> buildDio(CookieStore store) async {
   // Il sert au refresh et au rejeu de la requête. Passer par `dio` lui-même
   // depuis l'intercepteur ferait repasser la réponse dans la file du
   // QueuedInterceptor déjà occupée → blocage.
-  final raw = Dio(options)..interceptors.add(CookieManager(jar));
+  final raw = Dio(options)..interceptors.add(SlotCookies(store));
+  final renew = _Renew(raw, store);
+  store.refresh = renew.call;
 
   final dio = Dio(options);
-  dio.interceptors.add(CookieManager(jar)); // en premier : enregistre les cookies reçus
-  dio.interceptors.add(_CsrfRefreshInterceptor(raw, store));
+  dio.interceptors.add(SlotCookies(store)); // en premier : enregistre les cookies reçus
+  dio.interceptors.add(_CsrfRefreshInterceptor(raw, store, renew.call));
   return dio;
+}
+
+/// Renouvellement d'une session, compte par compte. Deux demandes en même temps pour le même compte n'en font
+/// qu'une : le jeton ne sert qu'une fois, la seconde serait refusée.
+class _Renew {
+  final Dio _raw;
+  final CookieStore _store;
+  _Renew(this._raw, this._store);
+  final _busy = <String, Future<bool?>>{};
+  final _last = <String, DateTime>{};
+
+  /// true = renouvelée, false = refusée par le serveur, null = serveur injoignable.
+  Future<bool?> call(String slot) {
+    final at = _last[slot];
+    // Plusieurs requêtes refusées en même temps : la première a déjà renouvelé.
+    if (at != null && DateTime.now().difference(at) < const Duration(seconds: 10)) return Future.value(true);
+    return _busy[slot] ??= _run(slot).whenComplete(() {
+      _busy.remove(slot); // sans renvoyer la valeur : ce serait s'attendre soi-même
+    });
+  }
+
+  Future<bool?> _run(String slot) async {
+    try {
+      final csrf = await _store.read('csrftoken', Uri.parse(AppConfig.apiBaseUrl), slot: slot);
+      final r = await _raw.post('/auth/refresh/',
+          options: Options(extra: {'slot': slot}, headers: csrf != null ? {'X-CSRFToken': csrf} : null));
+      if (r.statusCode == 200) {
+        _last[slot] = DateTime.now();
+        return true;
+      }
+      // Trop de demandes : la session est toujours bonne.
+      return r.statusCode == 429 ? null : false;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 class _CsrfRefreshInterceptor extends QueuedInterceptor {
   final Dio _raw;
   final CookieStore _store;
-  _CsrfRefreshInterceptor(this._raw, this._store);
+  final Future<bool?> Function(String slot) _refresh;
+  _CsrfRefreshInterceptor(this._raw, this._store, this._refresh);
 
   Uri get _base => Uri.parse(AppConfig.apiBaseUrl);
   static const _authFree = ['/auth/login/', '/auth/refresh/', '/auth/register/'];
   bool _isAuthFree(String path) => _authFree.any(path.contains);
 
-  /// Dernier refresh réussi : si plusieurs requêtes reçoivent un 401 en même
-  /// temps, seule la première rafraîchit, les suivantes rejouent directement.
-  DateTime? _lastRefresh;
-
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
-    final csrf = await _store.read('csrftoken', _base);
+    final csrf = await _store.read('csrftoken', _base, slot: SlotCookies.of(options));
     if (csrf != null) options.headers['X-CSRFToken'] = csrf;
     options.headers['X-Lang'] = I18n.lang.value;
     if (AppUpdate.build > 0) options.headers['X-App-Version'] = '${AppUpdate.build}';
@@ -73,16 +107,20 @@ class _CsrfRefreshInterceptor extends QueuedInterceptor {
 
     if (!eligible) return handler.next(response);
 
-    final recentlyRefreshed = _lastRefresh != null &&
-        DateTime.now().difference(_lastRefresh!) < const Duration(seconds: 10);
-
-    final ok = recentlyRefreshed ? true : await _refresh();
+    final slot = SlotCookies.of(req);
+    final ok = await _refresh(slot);
     // Réseau coupé pendant le renouvellement : la session est toujours bonne, on ne déconnecte pas.
-    if (ok == null) return handler.next(response);
+    if (ok == null) {
+      // Lire le compte sans réseau : c'est une coupure, pas une déconnexion.
+      if (req.path.contains('/me/')) {
+        return handler.reject(DioException(requestOptions: req, type: DioExceptionType.connectionError), true);
+      }
+      return handler.next(response);
+    }
     if (!ok) {
       // Refresh refusé (refresh token expiré ou révoqué, ex. après un
       // changement de mot de passe sur un autre appareil) → session morte.
-      await _store.clear();
+      await _store.clear(slot: slot);
       return handler.next(response);
     }
 
@@ -100,20 +138,6 @@ class _CsrfRefreshInterceptor extends QueuedInterceptor {
     handler.next(err);
   }
 
-  /// true = renouvelée, false = refusée par le serveur, null = serveur injoignable.
-  Future<bool?> _refresh() async {
-    try {
-      final csrf = await _store.read('csrftoken', _base);
-      final r = await _raw.post('/auth/refresh/',
-          options: Options(headers: csrf != null ? {'X-CSRFToken': csrf} : null));
-      final ok = r.statusCode == 200;
-      if (ok) _lastRefresh = DateTime.now();
-      return ok;
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// Copie de la requête pour le rejeu : on retire l'ancien en-tête Cookie
   /// (qui contient l'access token expiré) pour que le CookieManager y mette
   /// les cookies frais du jar, et on relit le CSRF.
@@ -121,7 +145,7 @@ class _CsrfRefreshInterceptor extends QueuedInterceptor {
     final headers = Map<String, dynamic>.of(req.headers)
       ..remove('cookie')
       ..remove('Cookie');
-    final csrf = await _store.read('csrftoken', _base);
+    final csrf = await _store.read('csrftoken', _base, slot: SlotCookies.of(req));
     if (csrf != null) headers['X-CSRFToken'] = csrf;
     return req.copyWith(
       headers: headers,

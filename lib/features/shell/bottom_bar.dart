@@ -2,6 +2,7 @@ import 'package:groshop/core/gs_icons.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../account/account_switcher.dart';
 import '../../core/theme.dart';
 import '../../state/auth_provider.dart';
 import '../../state/cart_provider.dart';
@@ -49,6 +50,8 @@ class GsBottomBar extends ConsumerWidget {
               if (!medical || i != 1) Expanded(
                 child: InkResponse(
                   onTap: () => onTap(i),
+                  // Appui long sur « Compte » : changer de compte.
+                  onLongPress: i == 4 && logged ? () => showAccountSwitcher(context) : null,
                   radius: 34,
                   child: _tab(tabs[i], i == index),
                 ),

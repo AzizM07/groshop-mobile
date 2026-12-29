@@ -77,7 +77,9 @@ class _RouterNotifier extends ChangeNotifier {
     final st = auth.valueOrNull ?? const AuthState();
     final loggedIn = st.isAuthenticated;
     final isSupplier = st.isSupplier;
-    final onAuthPage = loc == '/login' || loc == '/signup';
+    // « Ajouter un compte » : la page de connexion s'ouvre même connecté.
+    final adding = state.uri.queryParameters['ajout'] == '1';
+    final onAuthPage = !adding && (loc == '/login' || loc == '/signup');
 
     final protected = loc.startsWith('/dashboard') ||
         loc.startsWith('/supplier') ||
@@ -114,9 +116,7 @@ class _RouterNotifier extends ChangeNotifier {
     if (loc == '/pending' && isSupplier && st.supplier != null) return '/supplier';
 
     if (onAuthPage) {
-      final back = AfterLogin.take(); // panier, « Je cherche »… (pas l'espace acheteur pour un fournisseur)
-      if (back != null && (!isSupplier || back.startsWith('/je-cherche'))) return back;
-      return isSupplier ? '/supplier' : '/';
+      return AfterLogin.home(AfterLogin.take(), isSupplier);
     }
     return null;
   }
@@ -269,8 +269,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => SubmitReviewScreen(item: s.extra is Map ? Map<String, dynamic>.from(s.extra as Map) : null),
       ),
 
-      GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
-      GoRoute(path: '/signup', builder: (_, __) => const SignupScreen()),
+      GoRoute(path: '/login', builder: (_, s) => LoginScreen(
+          adding: s.uri.queryParameters['ajout'] == '1', email: s.uri.queryParameters['email'] ?? '')),
+      GoRoute(path: '/signup', builder: (_, s) => SignupScreen(adding: s.uri.queryParameters['ajout'] == '1')),
       GoRoute(path: '/pending', builder: (_, __) => const PendingScreen()),
 
       // ── Commandes acheteur (?tab=pending|in_production|shipped|delivered|review) ──

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/api_client.dart';
+import 'account_data.dart';
 import 'auth_provider.dart';
 
 /// Une notification de la boîte de réception (GET /notifications/inbox/).
@@ -41,7 +42,8 @@ class NotifInbox {
 
 /// Boîte de réception de l'acheteur. Invité = vide, sans appel serveur.
 /// Une erreur réseau ne casse rien : on affiche simplement « aucune ».
-final notifInboxProvider = FutureProvider<NotifInbox>((ref) async {
+final notifInboxProvider = FutureProvider.autoDispose<NotifInbox>((ref) async {
+  keepForAccount(ref);
   final user = ref.watch(authProvider).valueOrNull?.user;
   if (user == null) return NotifInbox.empty;
   try {
@@ -60,4 +62,4 @@ final notifInboxProvider = FutureProvider<NotifInbox>((ref) async {
 });
 
 /// Nombre de notifications non lues (badge de la cloche).
-final notifUnreadProvider = Provider<int>((ref) => ref.watch(notifInboxProvider).valueOrNull?.unread ?? 0);
+final notifUnreadProvider = Provider.autoDispose<int>((ref) => ref.watch(notifInboxProvider).valueOrNull?.unread ?? 0);

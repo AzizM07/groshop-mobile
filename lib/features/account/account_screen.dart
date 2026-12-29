@@ -17,6 +17,7 @@ import 'package:groshop/core/i18n/content_direction.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
+import 'account_switcher.dart';
 import '../../core/links.dart';
 import '../../core/resellers.dart';
 import '../../core/theme.dart';
@@ -568,9 +569,18 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text.raw(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: AppTheme.body(size: 18.5, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25)),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => showAccountSwitcher(context),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(
+                  child: Text.raw(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: AppTheme.body(size: 18.5, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25)),
+                ),
+                const SizedBox(width: 5),
+                Icon(GsIcons.chevronDown, size: 18, color: _mute, semanticLabel: tr('Changer de compte')),
+              ]),
               const SizedBox(height: 1),
               Row(children: [
                 if (verified) ...[
@@ -579,7 +589,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                 ],
                 Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 14, color: _mute))),
               ]),
-            ]),
+              ]),
+            ),
           ),
           const SizedBox(width: 8),
           Material(
