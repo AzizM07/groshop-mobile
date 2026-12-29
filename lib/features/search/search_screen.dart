@@ -22,6 +22,7 @@ import '../../widgets/product_card.dart';
 import '../../widgets/search_header.dart';
 import '../shell/bottom_bar.dart';
 import '../home/widgets/home_header.dart';
+import 'wanted_label.dart';
 
 // ─────────────────────────── Données (alignées sur SearchPage.jsx) ───────────────────────────
 
@@ -387,6 +388,12 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
   int _page = 1;
   bool _hasMore = false;
   bool _loadingMore = false;
+  // Produits sans fin sous une recherche vide ou terminée (fil « Pour vous »)
+  final List<Product> _feed = [];
+  int _feedPage = 0;
+  bool _feedMore = true, _feedLoading = false, _feedFailed = false;
+  bool _feedOn = false;         // l'écran affiché a besoin du fil
+  static const _feedAhead = 3500.0;
   List<Product>? _facetSource;  // pour réinitialiser les facettes si les résultats changent
 
   @override
@@ -399,7 +406,75 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
         _scrolled = s;
         widget.onScrolled?.call(s);
       }
+      if (!_feedFailed) _feedIfNear();
     });
+  }
+
+  /// Page suivante du fil dès qu'on approche du bas (ou que l'écran n'est pas rempli).
+  void _feedIfNear() {
+    if (!mounted || !_feedOn || !_scroll.hasClients) return;
+    if (_scroll.position.pixels > _scroll.position.maxScrollExtent - _feedAhead) _loadFeed();
+  }
+
+  Future<void> _loadFeed() async {
+    if (_feedLoading || !_feedMore) return;
+    _feedLoading = true;
+    if (_feedFailed) setState(() => _feedFailed = false);
+    try {
+      final res = await ref.read(productsApiProvider).recommendedPage(page: _feedPage + 1, pageSize: 30);
+      if (!mounted) return;
+      final seen = {for (final p in _feed) p.id};
+      final fresh = res.items.where((p) => seen.add(p.id)).toList();
+      setState(() {
+        _feedPage += 1;
+        _feed.addAll(fresh);
+        _feedMore = res.hasMore && fresh.isNotEmpty;
+        _feedLoading = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _feedIfNear());
+    } catch (_) {
+      if (mounted) setState(() { _feedLoading = false; _feedFailed = true; });
+    }
+  }
+
+  /// Titre + grille des produits proposés, sans fin. `shown` : déjà affichés plus haut.
+  List<Widget> _endless(String title, List<Product> first, List<Product> shown) {
+    _feedOn = true;
+    if (_feedPage == 0 && !_feedLoading && !_feedFailed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadFeed(); });
+    }
+    final seen = {for (final p in shown) p.id};
+    final items = [for (final p in [...first, ..._feed]) if (seen.add(p.id)) p];
+    return [
+      if (items.isNotEmpty) ...[
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(12, shown.isEmpty ? 4 : 22, 12, 10),
+          sliver: SliverToBoxAdapter(child: Text(title, style: AppTheme.body(size: 15, weight: FontWeight.w600, color: _ink))),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          sliver: SliverMasonryGrid.count(
+            crossAxisCount: 2,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 14,
+            childCount: items.length,
+            itemBuilder: (_, i) => ProductCard(key: ValueKey(items[i].id), product: items[i], style: CardStyle.search),
+          ),
+        ),
+      ],
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 20, 12, 40),
+          child: Center(
+            child: _feedFailed
+                ? _ExtraChip(label: 'Réessayer', onTap: _loadFeed)
+                : _feedMore
+                    ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4, color: Color(0xFFFF8A00)))
+                    : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    ];
   }
 
   @override
@@ -453,15 +528,17 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
     final bannerAsync = ref.watch(_bannerProvider(bannerKey));
 
     List<Widget> slivers;
+    _feedOn = false;              // remis à vrai par _endless() si l'écran affiche le fil
     if (!hasQuery && cat == null) {
-      slivers = const [
-        SliverToBoxAdapter(
+      slivers = [
+        const SliverToBoxAdapter(
           child: _EmptyState(
             icon: '🔍',
             title: 'Que cherchez-vous ?',
             text: 'Saisissez un produit, une catégorie ou un fournisseur.',
           ),
         ),
+        ..._endless('Produits populaires', const [], const []),
       ];
     } else {
       final key = (q, cat);
@@ -615,6 +692,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
                   : q.isNotEmpty
                       ? 'Aucun produit ne correspond à « $q ».'
                       : 'Aucun produit dans cette catégorie pour le moment.',
+          wanted: q.isNotEmpty && raw.isEmpty,
           action: raw.isNotEmpty && showFilterBar && _facets.activeCount(bounds) > 0
               ? ('Effacer les filtres', () => setState(() => _facets = _Facets()))
               : q.isNotEmpty
@@ -624,7 +702,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
         ))
       else
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(8, 8, 8, q.isNotEmpty && _hasMore ? 18 : 40),
+          padding: EdgeInsets.fromLTRB(8, 8, 8, q.isEmpty ? 40 : _hasMore ? 18 : 0),
           sliver: SliverMasonryGrid.count(
             crossAxisCount: 2,
             crossAxisSpacing: 8,
@@ -634,8 +712,6 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
           ),
         ),
 
-      if (q.isNotEmpty && raw.isEmpty) ..._fallback(),
-
       if (q.isNotEmpty && list.isNotEmpty && _hasMore)
         SliverToBoxAdapter(
           child: Padding(
@@ -643,6 +719,11 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
             child: Center(child: _ExtraChip(label: _loadingMore ? 'Chargement…' : 'Voir plus de résultats', onTap: () => _loadMore(q))),
           ),
         ),
+
+      if (raw.isEmpty)
+        ..._fallback()
+      else if (q.isNotEmpty && !_hasMore)
+        ..._endless('Vous aimerez aussi', const [], raw),
     ];
   }
 
@@ -665,22 +746,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
             ]),
           ),
         ),
-      if (pop.isNotEmpty) ...[
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-          sliver: SliverToBoxAdapter(child: title('Produits populaires')),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 40),
-          sliver: SliverMasonryGrid.count(
-            crossAxisCount: 2,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 14,
-            childCount: pop.length,
-            itemBuilder: (_, i) => ProductCard(product: pop[i], style: CardStyle.search),
-          ),
-        ),
-      ],
+      ..._endless('Produits populaires', pop, const []),
     ];
   }
 
@@ -1185,36 +1251,48 @@ class _SortBar extends StatelessWidget {
   }
 }
 
+/// Vide, mais compact : les produits proposés dessous doivent se voir tout de suite.
 class _EmptyState extends StatelessWidget {
   final String icon;
   final String title;
   final String text;
   final (String, VoidCallback)? action;
-  const _EmptyState({required this.icon, required this.title, required this.text, this.action});
+  final bool wanted; // petit label vers « Je cherche »
+  const _EmptyState({required this.icon, required this.title, required this.text, this.action, this.wanted = false});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.all(12),
-      padding: const EdgeInsets.symmetric(vertical: 70, horizontal: 20),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
       child: Column(children: [
-        Text(icon, style: const TextStyle(fontSize: 40)),
-        const SizedBox(height: 12),
-        Text(title, textAlign: TextAlign.center, style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink)),
-        const SizedBox(height: 6),
-        Text(text, textAlign: TextAlign.center, style: AppTheme.body(size: 13.5, color: const Color(0xFF9AA3AE))),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(icon, style: const TextStyle(fontSize: 32)),
+          const SizedBox(width: 13),
+          Flexible(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: AppTheme.body(size: 16.5, weight: FontWeight.w700, color: _ink)),
+              const SizedBox(height: 2),
+              Text(text, style: AppTheme.body(size: 13.5, color: _mute)),
+            ]),
+          ),
+        ]),
         if (action != null) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 13),
           OutlinedButton(
             onPressed: action!.$2,
             style: OutlinedButton.styleFrom(
-                shape: const StadiumBorder(), side: BorderSide.none, backgroundColor: _orange,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11)),
+                shape: const StadiumBorder(), side: BorderSide.none, backgroundColor: const Color(0xFFFF8A00),
+                minimumSize: const Size(0, 46),
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10)),
             child: Text(action!.$1,
                 textAlign: TextAlign.center,
-                style: AppTheme.body(size: 13.5, weight: FontWeight.w700, color: Colors.white)),
+                style: AppTheme.body(size: 14, weight: FontWeight.w700, color: Colors.white)),
           ),
+        ],
+        if (wanted) ...[
+          const SizedBox(height: 12),
+          WantedLabel(onTap: () => context.push('/je-cherche')),
         ],
       ]),
     );
