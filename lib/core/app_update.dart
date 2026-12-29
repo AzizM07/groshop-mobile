@@ -22,6 +22,9 @@ class AppUpdate {
 
   /// Build de l'app installée (0 si inconnu : jamais bloqué).
   static int build = 0;
+
+  /// Numéro affiché dans les stores (ex. 1.1.7), vide si inconnu.
+  static String version = '';
   static String storeUrl = 'https://play.google.com/store/apps/details?id=tn.groshop.groshop';
   static final ValueNotifier<UpdateLevel> level = ValueNotifier(UpdateLevel.none);
 
@@ -33,6 +36,7 @@ class AppUpdate {
     try {
       final info = await PackageInfo.fromPlatform();
       build = int.tryParse(info.buildNumber) ?? 0;
+      version = info.version;
     } catch (e) {
       debugPrint('AppUpdate: version inconnue ($e)');
     }
