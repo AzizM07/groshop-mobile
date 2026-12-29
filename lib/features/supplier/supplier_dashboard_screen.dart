@@ -101,7 +101,7 @@ class _SupplierDashboardScreenState extends ConsumerState<SupplierDashboardScree
             _gap,
             _Shortcuts(profile: profile),
             _gap,
-            if (!verified) ...[_VerifyBar(profile), _gap],
+            if (!verified || profile?.onboarding['docs_later'] == true) ...[_VerifyBar(profile!), _gap],
             const ProductNotesCard(),
             if (prods != null && prods.isEmpty) ...[const _EmptyCatalogue(), _gap],
             if (pending > 0) ...[_PendingBanner(pending), _gap],
@@ -229,7 +229,9 @@ class _VerifyBar extends StatelessWidget {
         : sent
             ? (const Color(0xFFEFF6FF), const Color(0xFFDBEAFE), const Color(0xFF2563EB), const Color(0xFF1D4ED8), GsIcons.clock)
             : (const Color(0xFFECFDF3), const Color(0xFFB7EBCB), const Color(0xFF16A34A), const Color(0xFF374151), GsIcons.store);
-    final cta = rejected ? 'Corriger' : sent ? null : 'Publier';
+    final later = p.onboarding['docs_later'] == true; // boutique ouverte sur invitation : la CIN reste à envoyer
+    final cta = rejected ? 'Corriger' : sent ? null : later ? 'Envoyer' : 'Publier';
+    final filled = cta == 'Publier' || cta == 'Envoyer';
     return Material(
       color: bg,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: line)),
@@ -240,11 +242,11 @@ class _VerifyBar extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(12, 9, 10, 9),
           child: Row(children: [
             CircleAvatar(
-                radius: 15, backgroundColor: cta == 'Publier' ? fg : Colors.white, child: Icon(icon, size: 16, color: cta == 'Publier' ? Colors.white : fg)),
+                radius: 15, backgroundColor: filled ? fg : Colors.white, child: Icon(icon, size: 16, color: filled ? Colors.white : fg)),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(rejected ? 'Dossier à corriger' : sent ? 'Dossier en cours de vérification' : "Plus qu'une étape pour être en ligne",
+                Text(rejected ? 'Dossier à corriger' : sent ? 'Dossier en cours de vérification' : later ? 'Envoyez votre CIN' : "Plus qu'une étape pour être en ligne",
                     style: sText(13, w: FontWeight.w600, c: tc, h: 1.3)),
                 rejected && p.rejectionReason.isNotEmpty
                     ? Text.raw('${tr('Motif')} : ${p.rejectionReason}', style: sText(11.5, c: sMute, h: 1.35))
@@ -253,6 +255,8 @@ class _VerifyBar extends StatelessWidget {
                             ? 'Corrigez votre dossier puis renvoyez-le.'
                             : sent
                                 ? 'Généralement sous 24 h'
+                                : later
+                                ? 'Votre boutique est ouverte. Il manque votre CIN et quelques infos.'
                                 : 'Votre CIN et quelques infos. Matricule fiscal et RNE facultatifs.',
                         style: sText(11.5, c: sMute, h: 1.35)),
               ]),
@@ -261,7 +265,7 @@ class _VerifyBar extends StatelessWidget {
               const SizedBox(width: 10),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                decoration: BoxDecoration(color: cta == 'Publier' ? fg : sOrange, borderRadius: BorderRadius.circular(20)),
+                decoration: BoxDecoration(color: filled ? fg : sOrange, borderRadius: BorderRadius.circular(20)),
                 child: Text(cta, style: sText(12, w: FontWeight.w600, c: Colors.white, h: 1.2)),
               ),
             ],

@@ -344,7 +344,13 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
     Color bg, fg;
     IconData icon;
     String title, text;
-    if (s == 'approved') {
+    if (d['docs_later'] == true) {
+      bg = _greenSoft;
+      fg = _green;
+      icon = GsIcons.store;
+      title = tr('Envoyez votre CIN');
+      text = tr('Votre boutique est ouverte. Il manque votre CIN et quelques infos.');
+    } else if (s == 'approved') {
       bg = _greenSoft;
       fg = _green;
       icon = Icons.verified_rounded;
@@ -408,7 +414,8 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
   @override
   Widget build(BuildContext context) {
     final status = _str(_state?['status']);
-    final approved = status == 'approved';
+    final later = _state?['docs_later'] == true; // boutique ouverte sur invitation : la CIN reste à envoyer
+    final approved = status == 'approved' && !later;
 
     return Scaffold(
       backgroundColor: _bg,
@@ -571,7 +578,7 @@ class _SupplierVerificationScreenState extends ConsumerState<SupplierVerificatio
                         child: Text(
                           _busy == 'submit'
                               ? 'Envoi…'
-                              : (status == 'rejected' ? 'Renvoyer mon dossier' : 'Envoyer pour vérification'),
+                              : (status == 'rejected' ? 'Renvoyer mon dossier' : later ? 'Envoyer' : 'Envoyer pour vérification'),
                           style: AppTheme.body(size: 15, weight: FontWeight.w700, color: Colors.white),
                         ),
                       ),
