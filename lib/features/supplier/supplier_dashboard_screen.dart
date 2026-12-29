@@ -162,32 +162,44 @@ class _ShortcutsState extends State<_Shortcuts> {
   Widget build(BuildContext context) {
     final p = widget.profile, slug = p?.slug ?? '';
     final locked = p != null && !const {'approved', 'verified'}.contains(p.verificationStatus);
-    Widget pill(IconData i, String label, VoidCallback onTap, {bool lock = false}) => Expanded(
-          child: Material(
-            color: Colors.white,
-            shape: const StadiumBorder(side: BorderSide(color: sLine)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              child: Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(i, size: 16, color: sOrange),
+    // Deux vrais boutons, visibles tout de suite : l'un orange plein, l'autre orange clair avec contour.
+    Widget button(IconData i, String label, VoidCallback onTap, {bool full = false, bool lock = false}) {
+      final fg = full ? Colors.white : sOrange;
+      return Expanded(
+        flex: full ? 13 : 10, // « Retour à GROSHOP » est plus long
+        child: Material(
+          color: full ? sOrange : sOrangeSoft,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14), side: const BorderSide(color: sOrange, width: 1.4)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              height: 50,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              alignment: Alignment.center,
+              // Petits écrans : le bouton rétrécit au lieu de couper « GROSHOP »
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(i, size: 19, color: fg),
                   const SizedBox(width: 7),
-                  Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: sText(14, w: FontWeight.w500))),
-                  if (lock) ...[const SizedBox(width: 6), const Icon(GsIcons.lock, size: 12, color: sFaint)],
+                  Text(label, maxLines: 1, style: sText(14.5, w: FontWeight.w600, c: fg)),
+                  if (lock) ...[const SizedBox(width: 6), Icon(GsIcons.lock, size: 13, color: fg)],
                 ]),
               ),
             ),
           ),
-        );
+        ),
+      );
+    }
+
     return Column(children: [
       Row(children: [
-        pill(GsIcons.arrowLeft, 'Retour à GROSHOP', () => backToSite(context)),
+        button(GsIcons.arrowLeft, 'Retour à GROSHOP', () => backToSite(context), full: true),
         if (slug.isNotEmpty) ...[
           const SizedBox(width: 8),
-          pill(GsIcons.store, 'Ma boutique', () => locked ? setState(() => _note = !_note) : openMyShop(context, slug), lock: locked),
+          button(GsIcons.store, 'Ma boutique', () => locked ? setState(() => _note = !_note) : openMyShop(context, slug), lock: locked),
         ],
       ]),
       if (locked && _note)

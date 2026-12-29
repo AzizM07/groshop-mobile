@@ -1457,10 +1457,14 @@ class _ChannelsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final conv = {for (final c in stats?.conversionByChannel ?? const <ChannelConv>[]) c.channel: c.rate};
     final channels = (stats?.byChannel ?? const <ChannelCount>[]).take(5).toList();
     final total = channels.fold(0, (s, c) => s + c.count);
     String label(String k) => _channelLabel[k] ?? k;
+    // Part des visites de chaque canal, comme sur le site.
+    String share(int n) {
+      final p = n / total * 100;
+      return n > 0 && p < 1 ? '<1%' : '${p.round()}%';
+    }
 
     return _Card(
       child: Column(
@@ -1520,15 +1524,15 @@ class _ChannelsCard extends StatelessWidget {
                           style: AppTheme.body(size: 12.5, weight: FontWeight.w500, color: _ink)),
                     ),
                     Text(_fmt(channels[i].count), style: AppTheme.body(size: 12, color: _mute)),
-                    if (conv[channels[i].channel] != null) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(999)),
-                        child: Text('${conv[channels[i].channel]}%',
-                            style: AppTheme.body(size: 10.5, weight: FontWeight.w700, color: _orange)),
-                      ),
-                    ],
+                    const SizedBox(width: 8),
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 44),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(color: _orangeSoft, borderRadius: BorderRadius.circular(999)),
+                      child: Text.raw(share(channels[i].count),
+                          style: AppTheme.body(size: 11.5, weight: FontWeight.w700, color: _orange)),
+                    ),
                   ],
                 ),
               ),

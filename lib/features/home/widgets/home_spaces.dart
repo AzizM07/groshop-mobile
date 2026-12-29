@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:groshop/core/i18n/text.dart';
 import '../../../core/links.dart';
+import '../../../core/supplier_mode.dart';
 import '../../../core/theme.dart';
 import '../../../state/auth_provider.dart';
 
@@ -24,8 +25,20 @@ class HomeSpaces extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final id in ['resellers', 'medical', 'services', if (!supplier) 'sell'])
-          Expanded(child: _Space(id: id, size: 44)),
+        for (final id in ['resellers', 'medical', 'services', 'sell'])
+          Expanded(
+            child: _Space(
+              id: id,
+              size: 44,
+              // Un fournisseur vend déjà : « Vendre » ouvre son espace.
+              onTap: id == 'sell' && supplier
+                  ? () {
+                      supplierBrowsing.value = false;
+                      context.go('/supplier');
+                    }
+                  : null,
+            ),
+          ),
       ]),
     );
   }
@@ -55,7 +68,8 @@ class SpacesGrid extends StatelessWidget {
 class _Space extends StatelessWidget {
   final String id;
   final double size;
-  const _Space({required this.id, required this.size});
+  final VoidCallback? onTap;
+  const _Space({required this.id, required this.size, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +78,7 @@ class _Space extends StatelessWidget {
       button: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => id == 'sell' ? openExternal(context, route) : context.push(route),
+        onTap: onTap ?? () => id == 'sell' ? openExternal(context, route) : context.push(route),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Image.asset('assets/images/space_$id.png', width: size, height: size, filterQuality: FilterQuality.medium),
           const SizedBox(height: 5),

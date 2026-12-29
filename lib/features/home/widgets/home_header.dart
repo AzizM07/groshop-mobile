@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
 
@@ -594,7 +595,7 @@ class _CategoryTabsState extends State<_CategoryTabs> {
   }
 
   void _scheduleMeasure() {
-    if (_measureScheduled) return;
+    if (_measureScheduled || !mounted) return;
     _measureScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _measureScheduled = false;
@@ -607,6 +608,7 @@ class _CategoryTabsState extends State<_CategoryTabs> {
         if (rb == null || !rb.hasSize) return;
         rects.add(rb.localToGlobal(Offset.zero, ancestor: box) & rb.size);
       }
+      if (listEquals(rects, _rects)) return;
       final first = _rects.isEmpty;
       setState(() => _rects = rects);
       if (first) _centerOn(widget.activeIndex, animate: false);
@@ -656,7 +658,11 @@ class _CategoryTabsState extends State<_CategoryTabs> {
         child: Stack(
           key: _stackKey,
           children: [
-            Row(
+            // La police arrive un instant après le premier affichage et change la largeur des mots :
+            // le trait se recale à chaque changement de taille.
+            MeasureSize(
+              onChange: (_) => _scheduleMeasure(),
+              child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (var i = 0; i < tabs.length; i++) ...[
@@ -694,6 +700,7 @@ class _CategoryTabsState extends State<_CategoryTabs> {
                   if (i == 0) const _WantedTab(), // « Je cherche », juste après « Pour vous »
                 ],
               ],
+              ),
             ),
             if (showBar)
               AnimatedPositioned(
@@ -728,10 +735,17 @@ class _WantedTab extends StatefulWidget {
 class _WantedTabState extends State<_WantedTab> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 3));
 
-  static final _angle = TweenSequence<double>([
-    for (final a in const [-16.0, 14.0, -16.0, 14.0, -16.0, 14.0]) TweenSequenceItem(tween: Tween(begin: a, end: a), weight: 4),
-    TweenSequenceItem(tween: ConstantTween(0), weight: 76),
-  ]);
+  /// Mêmes étapes que le site (gsRing) : 0 → −16° → 14°… en passant par toutes les positions, puis repos.
+  /// 1 = grossi (× 1,16), 0 = taille normale.
+  static final _angle = _ring(const [0, -16, 14, -16, 14, -16, 14, 0]);
+  static final _grow = _ring(const [0, 1, 1, 1, 1, 1, 1, 0]);
+
+  static Animatable<double> _ring(List<double> v) => TweenSequence<double>([
+        for (var i = 1; i < v.length; i++)
+          TweenSequenceItem(
+              tween: Tween(begin: v[i - 1], end: v[i]).chain(CurveTween(curve: Curves.easeInOut)), weight: i == v.length - 1 ? 6 : 4),
+        TweenSequenceItem(tween: ConstantTween(0), weight: 70),
+      ]);
 
   @override
   void didChangeDependencies() {
@@ -758,7 +772,7 @@ class _WantedTabState extends State<_WantedTab> with SingleTickerProviderStateMi
           child: Container(
             height: 34,
             margin: const EdgeInsets.only(top: 4, left: 4, right: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.only(left: 9, right: 12),
             decoration: const BoxDecoration(
               borderRadius: BorderRadius.vertical(top: Radius.circular(5)),
               gradient: LinearGradient(
@@ -771,13 +785,18 @@ class _WantedTabState extends State<_WantedTab> with SingleTickerProviderStateMi
                 child: AnimatedBuilder(
                   animation: _c,
                   builder: (_, child) {
-                    final a = _angle.transform(_c.value);
-                    return Transform.rotate(angle: a * 3.14159 / 180, child: Transform.scale(scale: a == 0 ? 1 : 1.12, child: child));
+                    return Transform(
+                      alignment: const Alignment(-.3, .2), // comme le site : 35 % 60 %
+                      filterQuality: FilterQuality.medium, // sinon l'icône saute d'un pixel à l'autre
+                      transform: Matrix4.rotationZ(_angle.transform(_c.value) * math.pi / 180)
+                        ..scaleByDouble(1 + .16 * _grow.transform(_c.value), 1 + .16 * _grow.transform(_c.value), 1, 1),
+                      child: child,
+                    );
                   },
-                  child: const Icon(GsIcons.megaphone, size: 16, color: Colors.white),
+                  child: const Padding(padding: EdgeInsets.all(3), child: Icon(GsIcons.megaphone, size: 16, color: Colors.white)),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 3),
               Text('Je cherche',
                   maxLines: 1,
                   style: AppTheme.body(size: 14.5, weight: FontWeight.w600, color: Colors.white).copyWith(height: 1.2)),
@@ -841,7 +860,7 @@ class _RotatingSearchWordsState extends State<_RotatingSearchWords> with SingleT
         final (prefix, words) = _words[lang] ?? _words['fr']!;
         final list = [...words, words.first];
         return Row(textDirection: lang == 'ar' ? TextDirection.rtl : null, children: [
-          Text.raw(prefix, maxLines: 1, style: AppTheme.body(size: 16, color: const Color(0xFF6B7785))),
+          Text.raw(prefix, maxLines: 1, style: AppTheme.body(size: 16, color: const Color(0xFF6B7785)).copyWith(height: 22 / 16)),
           const SizedBox(width: 5),
           Expanded(
             child: ClipRect(
