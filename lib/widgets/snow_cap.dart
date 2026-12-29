@@ -68,24 +68,12 @@ class _SnowCapState extends State<SnowCap> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
-  Widget _faded(Widget child, {required bool fromTop}) => ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (r) => LinearGradient(
-          begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
-          end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
-          colors: const [Color(0x00000000), Color(0xFF000000)],
-          stops: const [0, 0.4],
-        ).createShader(r),
-        child: child,
-      );
-
   @override
   Widget build(BuildContext context) {
     if (!_on) return widget.child;
-    return LayoutBuilder(builder: (context, c) {
-      final w = c.maxWidth;
-      if (!w.isFinite || w < 60) return widget.child;
-      return Stack(clipBehavior: Clip.none, children: [
+    // Pas de LayoutBuilder ici : la barre contient un texte animé, et chacune de ses images
+    // obligeait à recalculer tout l'en-tête (défilement saccadé).
+    return Stack(clipBehavior: Clip.none, children: [
         widget.child,
         // flocons : seulement au-dessus, ils disparaissent dans la neige
         Positioned(
@@ -94,10 +82,10 @@ class _SnowCapState extends State<SnowCap> with SingleTickerProviderStateMixin {
           top: -46,
           height: 40,
           child: IgnorePointer(
-            child: ClipRect(
-              child: _faded(
-                CustomPaint(size: Size.infinite, painter: _FlakePainter(_time, _fall, travel: 52)),
-                fromTop: true,
+            // RepaintBoundary : seuls les flocons sont redessinés, pas tout l'en-tête.
+            child: RepaintBoundary(
+              child: ClipRect(
+                child: CustomPaint(size: Size.infinite, painter: _FlakePainter(_time, _fall, travel: 52, fromTop: true)),
               ),
             ),
           ),
@@ -105,44 +93,59 @@ class _SnowCapState extends State<SnowCap> with SingleTickerProviderStateMixin {
         // couche de neige
         Positioned(
           left: 0,
+          right: 0,
           top: -21,
-          width: w,
           height: 48,
           child: IgnorePointer(
             child: RepaintBoundary(
-              child: CustomPaint(painter: _CapPainter(widget.height, widget.seed)),
+              child: CustomPaint(size: Size.infinite, painter: _CapPainter(widget.height, widget.seed)),
             ),
           ),
         ),
         // 2 flocons très légers sous la barre
         Positioned(
-          left: w * .1,
-          width: w * .8,
+          left: 0,
+          right: 0,
           top: widget.height,
           height: 30,
           child: IgnorePointer(
-            child: Opacity(
-              opacity: .8,
-              child: ClipRect(
-                child: _faded(
-                  CustomPaint(size: Size.infinite, painter: _FlakePainter(_time, _spill, travel: 40)),
-                  fromTop: false,
+            child: FractionallySizedBox(
+              widthFactor: .8,
+              child: RepaintBoundary(
+                child: ClipRect(
+                  child: CustomPaint(
+                      size: Size.infinite, painter: _FlakePainter(_time, _spill, travel: 40, fromTop: false, opacity: .8)),
                 ),
               ),
             ),
           ),
         ),
       ]);
-    });
   }
 }
 
 class _FlakePainter extends CustomPainter {
-  _FlakePainter(this.time, this.flakes, {required this.travel}) : super(repaint: time);
+  _FlakePainter(this.time, this.flakes, {required this.travel, required this.fromTop, this.opacity = 1})
+      : super(repaint: time);
 
   final ValueNotifier<double> time;
   final List<_Flake> flakes;
   final double travel;
+
+  /// Les flocons apparaissent en fondu depuis le haut (ou le bas) de leur zone.
+  final bool fromTop;
+  final double opacity;
+
+  /// Un pinceau par flocon, préparé une seule fois (dessiné autour de 0,0).
+  late final List<Paint> _paints = [
+    for (final f in flakes)
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.3, -0.3),
+          colors: f.size < 2.6 ? _colors.map((k) => k.withValues(alpha: .75)).toList() : _colors,
+          stops: _stops,
+        ).createShader(Rect.fromCircle(center: Offset.zero, radius: f.size / 2)),
+  ];
 
   static const _colors = [Color(0xFFFFFFFF), Color(0xFFDDEAFB), Color(0xFFA9C6EC)];
   static const _stops = [0.30, 0.62, 1.0];
@@ -150,22 +153,17 @@ class _FlakePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = time.value;
-    for (final f in flakes) {
+    for (var i = 0; i < flakes.length; i++) {
+      final f = flakes[i];
       final y = ((f.y0 + t / f.period) % 1.0) * (travel + 10) - 10;
       final x = f.x * size.width + math.sin(t * 2 * math.pi / f.sway + f.phase) * 3;
-      final r = f.size / 2;
-      final c = Offset(x, y);
-      final small = f.size < 2.6;
-      canvas.drawCircle(
-        c,
-        r,
-        Paint()
-          ..shader = RadialGradient(
-            center: const Alignment(-0.3, -0.3),
-            colors: small ? _colors.map((k) => k.withValues(alpha: .75)).toList() : _colors,
-            stops: _stops,
-          ).createShader(Rect.fromCircle(center: c, radius: r)),
-      );
+      final edge = (fromTop ? y : size.height - y) / (size.height * .4);
+      final a = edge.clamp(0.0, 1.0) * opacity;
+      if (a <= 0) continue;
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.drawCircle(Offset.zero, f.size / 2, _paints[i]..color = Color.fromRGBO(0, 0, 0, a));
+      canvas.restore();
     }
   }
 

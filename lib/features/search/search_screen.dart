@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/foundation.dart' hide Category;
+import 'package:groshop/core/scroll_idle.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -193,6 +194,7 @@ class CatalogPrefetch {
     // 1. Catégories principales : produits + bannière.
     //    Clé bannière identique à SearchResultsView avec « Tout » actif : (nom, nom).
     await _pool<Category>(cats, (cat) async {
+      await ScrollIdle.wait(); // jamais pendant que l'utilisateur fait défiler
       await Future.wait([
         c.read(searchResultsProvider(('', cat.id.toString())).future).then((_) {}, onError: (_) {}),
         _banner(c, cfg, (cat.name, cat.name)),
@@ -391,6 +393,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
   void initState() {
     super.initState();
     _scroll.addListener(() {
+      ScrollIdle.touch();
       final s = _scroll.offset > 30;
       if (s != _scrolled) {
         _scrolled = s;

@@ -131,11 +131,9 @@ class ProductCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           // ── Image (+ onglet promo en extension sous l'image) ──
-          LayoutBuilder(builder: (ctx, c) {
-            final w = c.maxWidth;
-            final tabH = (w * 0.10).clamp(15.0, 20.0); // ~1/10 de la hauteur d'image
-            final dip = tabH * 0.32;                   // profondeur du creux concave
-            return Column(mainAxisSize: MainAxisSize.min, children: [
+          // La largeur est lue À L'INTÉRIEUR du carré de la photo (taille fixe) : quand une photo
+          // arrive, seule sa case est recalculée, plus toute la liste (défilement fluide).
+          Column(mainAxisSize: MainAxisSize.min, children: [
               AspectRatio(
                 aspectRatio: 1,
                 child: ClipRRect(
@@ -147,7 +145,7 @@ class ProductCard extends StatelessWidget {
                     Container(
                           color: const Color(0xFFF7F8FA),
                           child: (p.primaryImage != null && p.primaryImage!.isNotEmpty)
-                              ? CachedNetworkImage(cacheManager: AppImageCache.instance, 
+                              ? LayoutBuilder(builder: (ctx, c) { final w = c.maxWidth; return CachedNetworkImage(cacheManager: AppImageCache.instance, 
                                   imageUrl: p.primaryImage!,
                                   memCacheWidth: w.isFinite ? (w * MediaQuery.devicePixelRatioOf(ctx)).round().clamp(200, 900).toInt() : null,
                                   fadeInDuration: Duration.zero,
@@ -155,7 +153,7 @@ class ProductCard extends StatelessWidget {
                                   fit: BoxFit.cover,
                                   placeholder: (_, __) => const ColoredBox(color: Color(0xFFF7F8FA)),
                                   errorWidget: (_, __, ___) => const _NoPhoto(),
-                                )
+                                ); })
                               : const _NoPhoto(),
                     ),
                     if (p.isRetail) const Positioned(top: 0, left: 0, child: _RetailTab()),
@@ -178,9 +176,11 @@ class ProductCard extends StatelessWidget {
               ),
               // Onglet « Nos Promos » : remonte de 3px pour se coller à l'image.
               if (showTab)
-                Transform.translate(offset: const Offset(0, -3), child: _promoTab(tabH, dip)),
-            ]);
-          }),
+                LayoutBuilder(builder: (_, c) {
+                  final tabH = (c.maxWidth * 0.10).clamp(15.0, 20.0); // ~1/10 de la hauteur d'image
+                  return Transform.translate(offset: const Offset(0, -3), child: _promoTab(tabH, tabH * 0.32));
+                }),
+          ]),
           SizedBox(height: showTab ? 2 : 5),
 
           // ── Nom (2 lignes) : étiquettes pleines DEVANT le nom, comme le web ──

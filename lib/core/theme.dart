@@ -27,30 +27,28 @@ static const Color primarySoft = Color(0x14FF7A2B);   // ⬅️ ~8% de FF7A2B
 class AppTheme {
   AppTheme._();
 
-  // ⚠️ Fraunces/DM Sans via google_fonts ne peuvent PAS être `const` → getters.
+  /// Styles déjà calculés : GoogleFonts refait tout le calcul à chaque appel, et une seule
+  /// carte produit en demande une dizaine. Les garder en mémoire rend le défilement fluide.
+  static final _styles = <(double, FontWeight, Color, double), TextStyle>{};
+  static TextStyle _style(double size, FontWeight weight, Color color, double height) {
+    if (_styles.length > 600) _styles.clear();
+    return _styles[(size, weight, color, height)] ??=
+        GoogleFonts.dmSans(fontSize: size, fontWeight: weight, color: color, height: height);
+  }
+
   static TextStyle display({
     double size = 28,
     FontWeight weight = FontWeight.w700, // max = w900, w1000 n'existe pas
     Color? color,
   }) =>
-      GoogleFonts.dmSans(
-        fontSize: size,
-        fontWeight: weight,
-        color: color ?? AppColors.text,
-        height: 1.15,
-      );
+      _style(size, weight, color ?? AppColors.text, 1.15);
 
   static TextStyle body({
     double size = 14,
     FontWeight weight = FontWeight.w400,
     Color? color,
   }) =>
-      GoogleFonts.dmSans(
-        fontSize: size,
-        fontWeight: weight,
-        color: color ?? AppColors.text,
-        height: 1.4,
-      );
+      _style(size, weight, color ?? AppColors.text, 1.4);
 
   /// Comme le site : aucun espacement ajouté entre les lettres (Material en met par défaut).
   static TextTheme _tight(TextTheme t) {

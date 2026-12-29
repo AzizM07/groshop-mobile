@@ -204,7 +204,10 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
     _timer?.cancel();
     if (_slides.length <= 1) return;
     _timer = Timer.periodic(_autoScrollInterval, (_) {
-      if (_paused || !_controller.hasClients || _slides.length <= 1) return;
+      if (_paused || !mounted || !_controller.hasClients || _slides.length <= 1) return;
+      // Page en train de défiler, ou bannière déjà passée au-dessus : on ne bouge rien.
+      final page = Scrollable.maybeOf(context)?.position;
+      if (page != null && (page.isScrollingNotifier.value || page.pixels > 260)) return;
       final next = (_i + 1) % _slides.length;
       _controller.animateToPage(
         next,
@@ -237,7 +240,8 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
       );
     }
 
-    return LayoutBuilder(builder: (context, c) {
+    // AspectRatio : taille fixe, donc les points et les photos de la bannière ne font plus recalculer la page.
+    return AspectRatio(aspectRatio: _aspect, child: LayoutBuilder(builder: (context, c) {
       final cardW = c.maxWidth - _sideMargin * 2;
       final cardH = cardW / _aspect;
       final dpr = MediaQuery.devicePixelRatioOf(context);
@@ -331,6 +335,6 @@ class _MobileHeroGridState extends ConsumerState<MobileHeroGrid> {
           ],
         ),
       );
-    });
+    }));
   }
 }

@@ -16,6 +16,7 @@ import 'widgets/mobile_hero_grid.dart';
 import 'widgets/best_sellers.dart';
 import 'widgets/home_spaces.dart';
 import '../../widgets/neutral_refresh.dart';
+import '../../core/scroll_idle.dart';
 
 /// Accueil : header FIXE + contenu qui glisse d'une catégorie à l'autre.
 ///
@@ -120,10 +121,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 if (!_measured || size.height > _inset.value) _inset.value = size.height;
                 _measured = true;
               },
-              child: HomeHeader(
-                scrolled: _scrolledBy[currentKey] ?? false,
-                categories: categories,
-                isHome: true,
+              // L'en-tête a ses propres animations : dessiné à part, il ne fait plus redessiner la page.
+              child: RepaintBoundary(
+                child: HomeHeader(
+                  scrolled: _scrolledBy[currentKey] ?? false,
+                  categories: categories,
+                  isHome: true,
+                ),
               ),
             ),
           ),
@@ -257,6 +261,14 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   bool _loadingMore = false;
   bool _moreFailed = false;
 
+  /// Distance du bas à laquelle on demande la page suivante (~6 écrans) : même en défilant
+  /// très vite, on ne bute plus sur la fin de la liste en attendant le serveur.
+  static const _ahead = 5000.0;
+
+  /// Cartes déjà construites : quand une page s'ajoute, celles à l'écran ne sont pas refaites.
+  final _cards = Map<Product, Widget>.identity();
+  Widget _card(Product p) => _cards[p] ??= ProductCard(product: p, style: CardStyle.home);
+
   @override
   void initState() {
     super.initState();
@@ -266,9 +278,8 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         _scrolled = s;
         widget.onScrolled(s);
       }
-      // ~2 écrans avant la fin : la page suivante est déjà là quand on arrive en bas.
-      if (_scroll.hasClients &&
-          _scroll.position.pixels > _scroll.position.maxScrollExtent - 1600) {
+      ScrollIdle.touch();
+      if (!_moreFailed && _scroll.position.pixels > _scroll.position.maxScrollExtent - _ahead) {
         _loadMore();
       }
     });
@@ -279,8 +290,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     final first = ref.read(recommendedProvider).valueOrNull;
     if (first == null) return;
     _loadingMore = true;
-    _moreFailed = false;
-    if (mounted) setState(() {});
+    if (_moreFailed) setState(() => _moreFailed = false);
     try {
       final res = await ref
           .read(productsApiProvider)
@@ -297,7 +307,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       });
       // L'écran n'est pas encore rempli (peu de produits) → on continue.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _scroll.hasClients && _scroll.position.maxScrollExtent < 1600) _loadMore();
+        if (mounted && _scroll.hasClients && _scroll.position.pixels > _scroll.position.maxScrollExtent - _ahead) _loadMore();
       });
     } catch (_) {
       if (mounted) setState(() { _loadingMore = false; _moreFailed = true; });
@@ -313,6 +323,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   /// Rafraîchit tout l'accueil (tirer vers le bas, bouton Réessayer, retour du réseau).
   Future<void> _refresh() async {
     setState(() {
+      _cards.clear();
       _extra.clear();
       _page = 1;
       _hasMore = true;
@@ -366,10 +377,10 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         cacheExtent: 1200,
         slivers: [
           const HeaderInsetSliver(),
-          const SliverToBoxAdapter(child: MobileHeroGrid()),
+          const SliverToBoxAdapter(child: RepaintBoundary(child: MobileHeroGrid())),
           // Revendeurs, Médical, 3D & services, Vendre (comme le site mobile).
-          const SliverToBoxAdapter(child: HomeSpaces()),
-          const SliverToBoxAdapter(child: BestSellers()),
+          const SliverToBoxAdapter(child: RepaintBoundary(child: HomeSpaces())),
+          const SliverToBoxAdapter(child: RepaintBoundary(child: BestSellers())),
           // Séparation nette entre « Produits tendances » et le fil « Pour vous ».
           const SliverToBoxAdapter(
             child: Padding(
@@ -384,7 +395,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
               crossAxisSpacing: 8,
               mainAxisSpacing: 12,
               childCount: feed.length,
-              itemBuilder: (context, i) => ProductCard(product: feed[i], style: CardStyle.home),
+              itemBuilder: (context, i) => _card(feed[i]),
             ),
           ),
           // Bas de liste : chargement de la suite, ou « Réessayer » si le réseau a échoué

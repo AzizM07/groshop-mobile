@@ -866,26 +866,27 @@ class _RotatingSearchWordsState extends State<_RotatingSearchWords> with SingleT
             child: ClipRect(
               child: SizedBox(
                 height: 22,
-                child: AnimatedBuilder(
-                  animation: _c,
-                  builder: (context, _) {
-                    final dy = -22 * _step(_c.value);
-                    return Stack(clipBehavior: Clip.hardEdge, children: [
-                      for (var i = 0; i < list.length; i++)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          top: dy + 22 * i,
-                          height: 22,
-                          child: Text.raw(list[i],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textDirection: lang == 'ar' ? TextDirection.rtl : null,
-                              style: AppTheme.body(size: 16, color: const Color(0xFF6B7785)).merge(
-                                  const TextStyle(height: 22 / 16))),
-                        ),
-                    ]);
-                  },
+                // Les mots sont préparés une fois ; ensuite on ne fait que les glisser.
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: _c,
+                    builder: (_, words) => Transform.translate(offset: Offset(0, -22 * _step(_c.value)), child: words),
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      maxHeight: 22.0 * list.length,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        for (final w in list)
+                          SizedBox(
+                            height: 22,
+                            child: Text.raw(w,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textDirection: lang == 'ar' ? TextDirection.rtl : null,
+                                style: AppTheme.body(size: 16, color: const Color(0xFF6B7785)).copyWith(height: 22 / 16)),
+                          ),
+                      ]),
+                    ),
+                  ),
                 ),
               ),
             ),
