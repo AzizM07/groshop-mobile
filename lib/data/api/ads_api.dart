@@ -152,6 +152,13 @@ class AdProduct {
       );
 }
 
+class AdCredits {
+  final int total, left;
+  final String nextAt;
+  const AdCredits({this.total = 0, this.left = 0, this.nextAt = ''});
+  factory AdCredits.fromJson(Map m) => AdCredits(total: _i(m['total']), left: _i(m['left']), nextAt: _s(m['next_at']));
+}
+
 class AdAvailability {
   final bool available;
   final int slotsLeft, maxSlots;
@@ -232,6 +239,16 @@ class AdsApi {
     return _list(d).whereType<Map>().map(AdPlacement.fromJson).toList();
   }
 
+  // Produits « Sponsorisé » compris dans la formule
+  Future<AdCredits> planCredits() async {
+    final d = _ok(await _dio.get('/ads/plan-credits/'), 'Erreur serveur');
+    return d is Map ? AdCredits.fromJson(d) : const AdCredits();
+  }
+
+  Future<void> usePlanCredit(String productId) async {
+    _ok(await _dio.post('/ads/plan-credits/', data: {'product': productId}), 'Envoi impossible. Réessayez.');
+  }
+
   Future<List<AdProduct>> myProducts() async {
     final d = _ok(await _dio.get('/ads/my-products/'), 'Erreur serveur');
     return _list(d).whereType<Map>().map(AdProduct.fromJson).toList();
@@ -281,3 +298,4 @@ class AdsApi {
 final adsSummaryProvider = FutureProvider.autoDispose<AdsSummary>((ref) => ref.read(adsApiProvider).summary());
 final adsCampaignsProvider =
     FutureProvider.autoDispose<List<AdCampaign>>((ref) => ref.read(adsApiProvider).campaigns());
+final adCreditsProvider = FutureProvider.autoDispose<AdCredits>((ref) => ref.read(adsApiProvider).planCredits());

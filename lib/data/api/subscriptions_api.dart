@@ -18,7 +18,14 @@ class SubPlan {
   final int? maxProducts;
   final int durationDays;
   final List<String> features;
+  final String code, description; // essentiel / pro / premium ; vide = ancienne formule
+  final int sponsored; // produits « Sponsorisé » offerts par mois
+  final bool highlighted;
   const SubPlan({
+    this.code = '',
+    this.description = '',
+    this.sponsored = 0,
+    this.highlighted = false,
     this.features = const [],
     required this.id,
     required this.name,
@@ -35,7 +42,15 @@ class SubPlan {
         commissionPct: _d(m['commission_pct']),
         maxProducts: m['max_products'] == null ? null : (m['max_products'] as num?)?.toInt(),
         durationDays: (m['duration_days'] as num?)?.toInt() ?? 30,
-        features: m['features'] is List ? [for (final f in m['features'] as List) '$f'] : const [],
+        features: m['features'] is List
+            ? [for (final f in m['features'] as List) '$f']
+            : m['items'] is List
+                ? [for (final f in m['items'] as List) '$f']
+                : const [],
+        code: m['code']?.toString() ?? '',
+        description: m['description']?.toString() ?? '',
+        sponsored: (m['sponsored_per_month'] as num?)?.toInt() ?? 0,
+        highlighted: m['highlighted'] == true,
       );
 }
 

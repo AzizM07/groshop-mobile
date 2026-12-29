@@ -54,7 +54,8 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
   Future<void> _choose(SubPlan p, SubSubscription? mine) async {
     final currentPrice = mine?.plan?.priceTnd ?? 0;
     // Formule payante plus chère que l'actuelle → paiement (le serveur refuse le changement direct).
-    if (p.priceTnd > 0 && (mine?.plan == null || p.priceTnd > currentPrice)) {
+    // Même formule = renouvellement : payé aussi, les jours restants s'ajoutent.
+    if (p.priceTnd > 0 && (mine?.plan == null || p.priceTnd > currentPrice || mine?.plan?.id == p.id)) {
       final paid = await showPlanPaymentSheet(context, p);
       if (!paid || !mounted) return;
       ref.invalidate(latestPaymentProvider);
@@ -153,11 +154,17 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
             if (active) ...[
               _ActivePlan(mine),
               const SizedBox(height: 14),
-              SButton(_change ? 'Masquer les formules' : 'Changer de formule',
+              SButton(_change ? 'Masquer les formules' : list.any((p) => p.code.isNotEmpty) ? 'Renouveler ou changer de formule' : 'Changer de formule',
                   icon: _change ? GsIcons.chevronUp : GsIcons.refreshCw, onTap: () => setState(() => _change = !_change)),
               const SizedBox(height: 14),
             ],
+            if (active && _change && list.any((p) => p.code.isNotEmpty))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text("Les jours qui vous restent ne sont pas perdus : ils s'ajoutent à la formule choisie.", style: sText(13.5, c: sMute)),
+              ),
             if (!active || _change) for (final p in list)
+              if (p.code.isNotEmpty) _PlanCard(p, current: active && mine.plan?.id == p.id, busy: _busy == p.id, onTap: _busy != null ? null : () => _choose(p, mine)) else
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(16),
@@ -194,6 +201,69 @@ class _SupplierPlanScreenState extends ConsumerState<SupplierPlanScreen> {
       ),
     );
   }
+}
+
+String sponsoredText(int n) => n <= 0
+    ? tr('Produit « Sponsorisé » offert')
+    : n == 1
+        ? tr('1 produit « Sponsorisé » offert par mois')
+        : '$n ${tr('produits « Sponsorisé » offerts par mois')}';
+
+// Essentiel, Pro, Premium : mêmes lignes que le site
+class _PlanCard extends StatelessWidget {
+  final SubPlan p;
+  final bool current, busy;
+  final VoidCallback? onTap;
+  const _PlanCard(this.p, {required this.current, required this.busy, this.onTap});
+
+  Widget _line(String t, {bool ok = true, bool strong = false}) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(ok ? GsIcons.check : GsIcons.x, size: 16, color: ok ? const Color(0xFF22C55E) : const Color(0xFFC2C6CD)),
+          ),
+          const SizedBox(width: 9),
+          Expanded(child: Text.raw(t, style: sText(14, w: strong ? FontWeight.w500 : FontWeight.w400, c: ok ? sInk : const Color(0xFFC2C6CD)))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: current || p.highlighted ? sOrange : SavedColors.line),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text.raw(p.name, style: sText(17, w: FontWeight.w500))),
+            if (current || p.highlighted) Text(current ? 'Votre formule' : 'Populaire', style: sText(12.5, w: FontWeight.w500, c: current ? const Color(0xFF16A34A) : sOrange)),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(crossAxisAlignment: WrapCrossAlignment.end, spacing: 5, children: [
+            Text.raw('${amount(p.priceTnd)} TND', style: sText(28, w: FontWeight.w500, h: 1.1)),
+            Text.raw('/ ${tr(_cycle(p.durationDays))}', style: sText(14, c: sMute)),
+          ]),
+          if (p.description.isNotEmpty) ...[const SizedBox(height: 5), Text.raw(p.description, style: sText(13.5, c: sMute))],
+          const SizedBox(height: 6),
+          _line(p.maxProducts == null ? tr('Produits illimités') : tr('Jusqu’à ${p.maxProducts} produits'), strong: true),
+          _line(sponsoredText(p.sponsored), ok: p.sponsored > 0, strong: p.sponsored > 0),
+          if (p.commissionPct == 0) _line(tr('0 % de commission')),
+          for (final f in p.features) _line(f),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: onTap,
+            style: FilledButton.styleFrom(
+                backgroundColor: sOrange, minimumSize: const Size.fromHeight(46), shape: const StadiumBorder()),
+            child: busy
+                ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : Text(current ? 'Renouveler' : 'Choisir cette formule', textAlign: TextAlign.center),
+          ),
+        ]),
+      );
 }
 
 String _cycle(int d) => switch (d) { 30 => 'mois', 90 => 'trimestre', 365 => 'an', _ => '$d jours' };
@@ -265,13 +335,18 @@ class _ActivePlan extends StatelessWidget {
         if (p.features.isNotEmpty) ...[
           const Divider(height: 32, color: sLine),
           Text('Inclus dans votre formule', style: sText(13, c: sMute)),
-          for (final f in p.features)
+          for (final f in [
+            if (p.code.isNotEmpty) p.maxProducts == null ? tr('Produits illimités') : tr('Jusqu’à ${p.maxProducts} produits'),
+            if (p.sponsored > 0) sponsoredText(p.sponsored),
+            if (p.code.isNotEmpty && p.commissionPct == 0) tr('0 % de commission'),
+            ...p.features,
+          ])
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Icon(GsIcons.check, size: 16, color: Color(0xFF22C55E)),
                 const SizedBox(width: 10),
-                Expanded(child: Text(f, style: sText(14, h: 1.35))),
+                Expanded(child: Text.raw(f, style: sText(14, h: 1.35))),
               ]),
             ),
         ],

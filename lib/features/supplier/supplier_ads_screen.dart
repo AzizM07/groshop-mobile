@@ -81,6 +81,7 @@ class _SupplierAdsScreenState extends ConsumerState<SupplierAdsScreen> {
 
   Future<void> _refresh() async {
     ref.invalidate(adsSummaryProvider);
+    ref.invalidate(adCreditsProvider);
     ref.invalidate(adsCampaignsProvider);
     try {
       await ref.read(adsCampaignsProvider.future);
@@ -97,6 +98,25 @@ class _SupplierAdsScreenState extends ConsumerState<SupplierAdsScreen> {
         _tab = 'pending';
         _tabPicked = true;
       });
+      _refresh();
+    }
+  }
+
+  Future<void> _useCredit() async {
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => const _CreditSheet(),
+    );
+    if (ok == true && mounted) {
+      setState(() {
+        _tab = 'active';
+        _tabPicked = true;
+      });
+      _snack('Votre produit est mis en avant pour 7 jours.');
       _refresh();
     }
   }
@@ -177,6 +197,10 @@ class _SupplierAdsScreenState extends ConsumerState<SupplierAdsScreen> {
             Text('Mettez vos produits en avant dans la recherche, les fiches et l’accueil.',
                 style: AppTheme.body(size: 13, color: _mute)),
             const SizedBox(height: 14),
+            if ((ref.watch(adCreditsProvider).valueOrNull?.total ?? 0) > 0) ...[
+              _Credits(ref.watch(adCreditsProvider).requireValue, onChoose: _useCredit),
+              const SizedBox(height: 14),
+            ],
             // KPI 2×2
             Row(children: [
               Expanded(child: _Kpi('Impressions', sum == null ? '—' : _fmtInt(sum.impressions), '30 derniers jours')),
@@ -249,6 +273,175 @@ class _SupplierAdsScreenState extends ConsumerState<SupplierAdsScreen> {
                 ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// Produits « Sponsorisé » compris dans la formule (Pro : 1 par mois, Premium : 3)
+class _Credits extends StatelessWidget {
+  final AdCredits c;
+  final VoidCallback onChoose;
+  const _Credits(this.c, {required this.onChoose});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: _line)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Offert avec votre formule', style: AppTheme.body(size: 15, weight: FontWeight.w600, color: _ink)),
+          const SizedBox(height: 4),
+          Text.raw(
+              c.left > 0
+                  ? '${tr('Produits à sponsoriser gratuitement ce mois-ci :')} ${c.left} / ${c.total}'
+                  : '${tr('Vous avez utilisé tous vos sponsorings offerts. Prochain à partir du')} ${_fmtDate(c.nextAt)}',
+              style: AppTheme.body(size: 13, color: _mute)),
+          if (c.left > 0) ...[
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: onChoose,
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: _orange, foregroundColor: Colors.white, elevation: 0, minimumSize: const Size.fromHeight(44), shape: const StadiumBorder()),
+              child: const Text('Choisir un produit'),
+            ),
+          ],
+        ]),
+      );
+}
+
+class _CreditSheet extends ConsumerStatefulWidget {
+  const _CreditSheet();
+  @override
+  ConsumerState<_CreditSheet> createState() => _CreditSheetState();
+}
+
+class _CreditSheetState extends ConsumerState<_CreditSheet> {
+  List<AdProduct>? _list;
+  String _q = '', _sel = '', _error = '';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final l = await ref.read(adsApiProvider).myProducts();
+      if (mounted) setState(() => _list = l);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _list = const [];
+          _error = e is AdsError ? e.message : tr('Envoi impossible. Réessayez.');
+        });
+      }
+    }
+  }
+
+  Future<void> _go() async {
+    setState(() {
+      _busy = true;
+      _error = '';
+    });
+    try {
+      await ref.read(adsApiProvider).usePlanCredit(_sel);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e is AdsError ? e.message : tr('Envoi impossible. Réessayez.');
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = (_list ?? const <AdProduct>[]).where((p) => p.name.toLowerCase().contains(_q.trim().toLowerCase())).toList();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(18, 16, 18, 16 + MediaQuery.viewInsetsOf(context).bottom + MediaQuery.viewPaddingOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Choisir un produit', style: AppTheme.body(size: 18, weight: FontWeight.w600, color: _ink)),
+          const SizedBox(height: 4),
+          Text('Il sera mis en avant 7 jours dès maintenant, dans la recherche, sa catégorie et l’accueil. Rien à payer.',
+              style: AppTheme.body(size: 13, color: _mute)),
+          const SizedBox(height: 12),
+          TextField(
+            onChanged: (v) => setState(() => _q = v),
+            decoration: InputDecoration(
+                hintText: tr('Chercher dans mes produits'), isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+          ),
+          const SizedBox(height: 10),
+          Flexible(
+            child: _list == null
+                ? const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: _orange)))
+                : shown.isEmpty
+                    ? Padding(padding: const EdgeInsets.all(20), child: Text('Aucun produit en ligne ici.', textAlign: TextAlign.center, style: AppTheme.body(size: 13.5, color: _mute)))
+                    : ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) {
+                          final p = shown[i], on = p.id == _sel;
+                          return Opacity(
+                            opacity: p.inStock ? 1 : .5,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: p.inStock && !_busy
+                                  ? () => setState(() {
+                                        _sel = p.id;
+                                        _error = '';
+                                      })
+                                  : null,
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 7),
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                    color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: on ? _orange : _line, width: 1.5)),
+                                child: Row(children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: SizedBox(
+                                      width: 48,
+                                      height: 48,
+                                      child: p.image.isEmpty
+                                          ? Container(color: _grey)
+                                          : Image.network(p.image, fit: BoxFit.cover, cacheWidth: 150, errorBuilder: (_, __, ___) => Container(color: _grey)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text.raw(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 13.5, color: _ink)),
+                                      if (!p.inStock) Text('Hors stock', style: AppTheme.body(size: 12, color: _mute)),
+                                    ]),
+                                  ),
+                                ]),
+                              ),
+                            ),
+                          );
+                        }),
+          ),
+          if (_error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text.raw(_error, style: AppTheme.body(size: 13, color: _red))),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: _sel.isEmpty || _busy ? null : _go,
+            style: ElevatedButton.styleFrom(
+                backgroundColor: _orange,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFFFFD9AC),
+                disabledForegroundColor: Colors.white,
+                elevation: 0,
+                minimumSize: const Size.fromHeight(48),
+                shape: const StadiumBorder()),
+            child: _busy
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Text('Mettre en avant 7 jours'),
+          ),
+        ]),
       ),
     );
   }
