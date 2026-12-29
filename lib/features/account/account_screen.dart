@@ -1,7 +1,7 @@
 // lib/features/account/account_screen.dart — GROSHOP
-// ACCOUNT_CARDS_APP_V35 : page Compte en cartes blanches arrondies, comme le site
+// ACCOUNT_CARDS_APP_V35 : page Compte en sections blanches sur toute la largeur, comme le site
 // (components/MobileAccount.jsx, ACCOUNT_CARDS_V35) : profil, compteurs, commande
-// en cours (sinon panier), adresse manquante, mes commandes, Espace revendeurs,
+// en cours, adresse manquante, mes commandes, Espace revendeurs,
 // raccourcis, favoris, vendre sur GROSHOP, explorer plus (fil infini).
 import 'package:groshop/core/gs_icons.dart';
 import 'dart:async';
@@ -339,10 +339,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
     // Un client qui a déjà commandé a forcément une adresse : on ne la redemande pas.
     final needsAddress = _orders != null && _addressCount != null && _orders!.isEmpty && _addressCount == 0;
     final activeOrder = _pickActiveOrder(_orders);
-    final cartImages = <String>{
-      for (final i in cart.items)
-        if ((i.imageUrl ?? '').isNotEmpty) i.imageUrl!,
-    }.take(2).toList();
 
     final statuses = [
       ('En attente', GsIcons.wallet,
@@ -377,11 +373,11 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: [
                       SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                        padding: EdgeInsets.zero,
                         sliver: SliverList.list(children: [
                       // ═══ COMPTEURS ═══
                       _card(
-                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        padding: const EdgeInsets.symmetric(vertical: 9),
                         child: IntrinsicHeight(
                           child: Row(children: [
                             _stat(_orders == null ? '–' : '${_orders!.length}', 'Commandes', () => _openOrders()),
@@ -393,21 +389,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                         ),
                       ),
 
-                      // ═══ COMMANDE EN COURS, sinon LE PANIER ═══
+                      // ═══ COMMANDE EN COURS ═══
                       if (activeOrder != null)
-                        _gap(_OrderTracking(order: activeOrder, onTrack: () => _openOrders(_tabOf(activeOrder))))
-                      else if (cart.count > 0)
-                        _gap(_card(
-                          child: Row(children: [
-                            if (cartImages.isNotEmpty) ...[
-                              _stackedImages(cartImages),
-                              const SizedBox(width: 12),
-                            ],
-                            Expanded(child: _rowText('${cart.count} articles', 'dans votre panier')),
-                            const SizedBox(width: 10),
-                            _pill('Commander', () => context.go('/panier')),
-                          ]),
-                        )),
+                        _gap(_OrderTracking(order: activeOrder, onTrack: () => _openOrders(_tabOf(activeOrder)))),
 
                       // ═══ ADRESSE MANQUANTE ═══
                       if (needsAddress)
@@ -425,7 +409,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                       _gap(_card(
                         child: Column(children: [
                           _cardTitle('Mes commandes', 'Voir tout', () => _openOrders()),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 7),
                           Row(children: [
                             for (final s in statuses)
                               Expanded(child: _iconTile(s.$2, s.$1, s.$3, () => _openOrders(s.$4))),
@@ -437,15 +421,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                       if (!isSupplier) _gap(_resellerCard(proStatus)),
 
                       // ═══ RACCOURCIS ═══
-                      _gap(Row(children: [
+                      _gap(_card(
+                        padding: EdgeInsets.zero,
+                        child: Row(children: [
                         Expanded(child: _shortcut(GsIcons.history, 'Historique', () => _open('/historique'))),
-                        const SizedBox(width: 10),
                         Expanded(child: _shortcut(GsIcons.store, 'Boutiques', () => _open('/boutiques-suivies'), count: _newShopProducts)),
-                        const SizedBox(width: 10),
                         Expanded(child: _shortcut(GsIcons.mapPin, 'Adresses', () => _open('/adresses'))),
-                        const SizedBox(width: 10),
                         Expanded(child: _shortcut(GsIcons.headphones, 'Aide', () => _open('/assistance'), count: _supportUnread)),
-                      ])),
+                      ]))),
 
                       // ═══ JE CHERCHE ═══
                       if (!isSupplier)
@@ -453,7 +436,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                           behavior: HitTestBehavior.opaque,
                           onTap: () => _open('/je-cherche'),
                           child: _card(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                             child: Row(children: [
                               const Icon(GsIcons.megaphone, size: 25, color: _orange),
                               const SizedBox(width: 12),
@@ -466,17 +449,22 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                       // ═══ FAVORIS ═══
                       if (_favorites != null && _favorites!.isNotEmpty)
                         _gap(_card(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            _cardTitle('Favoris', 'Voir tout', _openFavoris, count: _newPromos),
-                            const SizedBox(height: 12),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: _cardTitle('Favoris', 'Voir tout', _openFavoris, count: _newPromos),
+                            ),
+                            const SizedBox(height: 7),
                             LayoutBuilder(builder: (context, c) {
                               final favs = _favorites!.take(8).toList();
-                              final w = favs.length < 3 ? (c.maxWidth - 12) / 2 : 138.0;
+                              final w = favs.length < 3 ? (c.maxWidth - 42) / 2 : 138.0;
                               return SingleChildScrollView(
                                 scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
                                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                   for (var i = 0; i < favs.length; i++) ...[
-                                    if (i > 0) const SizedBox(width: 12),
+                                    if (i > 0) const SizedBox(width: 10),
                                     _favCard(favs[i], w),
                                   ],
                                 ]),
@@ -505,12 +493,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
                       )),
 
                       // ═══ EXPLORER PLUS (fil infini) ═══
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Text('Explorer plus', style: AppTheme.body(size: 19, weight: FontWeight.w700, color: _ink)),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       if (_reco == null)
                         const SizedBox(height: 120, child: Center(child: _Spinner()))
                       else if (_reco!.isEmpty)
@@ -559,7 +547,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
   /// Profil : seul en-tête de la page (reste en haut quand on fait défiler).
   Widget _header(String name, String label, {required bool verified}) => Container(
         decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: _line))),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(children: [
           Container(
             width: 46,
@@ -623,7 +611,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
       _ => _pill('Vérifier', _openPro),
     };
     return _card(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 11, 16, 0),
       child: Column(children: [
         Row(children: [
           Container(
@@ -640,12 +628,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
           const SizedBox(width: 10),
           action,
         ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         const Divider(height: 1, thickness: 1, color: _line),
         InkWell(
           onTap: () => context.push(resellerHome),
           child: SizedBox(
-            height: 44,
+            height: 42,
             child: Row(children: [
               Expanded(child: Text.raw(resellerNames, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 15, color: _mute))),
               const _Chevron(size: 18, color: _mute),
@@ -714,13 +702,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
 
   // ── Petits éléments ────────────────────────────────────────────
 
-  Widget _gap(Widget child) => Padding(padding: const EdgeInsets.only(top: 10), child: child);
+  Widget _gap(Widget child) => Padding(padding: const EdgeInsets.only(top: 8), child: child);
 
-  /// Carte blanche arrondie.
-  Widget _card({required Widget child, EdgeInsetsGeometry padding = const EdgeInsets.all(16)}) => Container(
+  /// Section blanche sur toute la largeur.
+  Widget _card({required Widget child, EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 11)}) => Container(
         width: double.infinity,
         padding: padding,
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+        color: Colors.white,
         child: child,
       );
 
@@ -728,8 +716,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
       Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
             style: AppTheme.body(size: 17, weight: FontWeight.w700, color: _ink).copyWith(height: 1.25)),
-        const SizedBox(height: 2),
-        Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 14, color: subColor).copyWith(height: 1.3)),
+        const SizedBox(height: 1),
+        Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 13.5, color: subColor).copyWith(height: 1.3)),
       ]);
 
   Widget _pill(String label, VoidCallback onTap, {bool soft = false}) => Material(
@@ -761,7 +749,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
           onTap: onMore,
           behavior: HitTestBehavior.opaque,
           child: SizedBox(
-            height: 32,
+            height: 30,
             child: Row(children: [
               Text(more, style: AppTheme.body(size: 15, color: _mute)),
               const SizedBox(width: 2),
@@ -792,13 +780,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
         behavior: HitTestBehavior.opaque,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
-            width: 50,
-            height: 50,
-            decoration: BoxDecoration(color: const Color(0xFFF6F7F9), borderRadius: BorderRadius.circular(16)),
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(color: const Color(0xFFF6F7F9), borderRadius: BorderRadius.circular(15)),
             alignment: Alignment.center,
             child: _BadgeIcon(icon: icon, count: count),
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 5),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(label, maxLines: 1, style: AppTheme.body(size: 12, color: _ink).copyWith(height: 1.2)),
@@ -808,15 +796,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
 
   Widget _shortcut(IconData icon, String label, VoidCallback onTap, {int count = 0}) => Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(4, 15, 4, 13),
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 9),
             child: Column(children: [
               _BadgeIcon(icon: icon, count: count, size: 25),
-              const SizedBox(height: 8),
+              const SizedBox(height: 5),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(label, maxLines: 1, style: AppTheme.body(size: 14, weight: FontWeight.w500, color: _ink)),
@@ -824,34 +810,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> with WidgetsBindi
             ]),
           ),
         ),
-      );
-
-  Widget _stackedImages(List<String> urls) => SizedBox(
-        width: 46.0 + (urls.length - 1) * 30,
-        height: 46,
-        child: Stack(children: [
-          for (var k = 0; k < urls.length; k++)
-            PositionedDirectional(
-              start: k * 30.0,
-              child: Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: k > 0 ? Border.all(color: Colors.white, width: 2.5) : null,
-                  color: _bg,
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: CachedNetworkImage(
-                  cacheManager: AppImageCache.instance,
-                  imageUrl: urls[k],
-                  memCacheWidth: 200,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
-        ]),
       );
 }
 
@@ -900,8 +858,8 @@ class _OrderTrackingState extends State<_OrderTracking> with SingleTickerProvide
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      color: Colors.white,
       child: Column(children: [
         Row(children: [
           ClipRRect(
@@ -951,7 +909,7 @@ class _OrderTrackingState extends State<_OrderTracking> with SingleTickerProvide
             ),
           ),
         ]),
-        const SizedBox(height: 18),
+        const SizedBox(height: 13),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (var k = 0; k < steps.length; k++)
             Expanded(child: _step(k, steps[k], step: step, waiting: waiting, reduce: reduce)),
