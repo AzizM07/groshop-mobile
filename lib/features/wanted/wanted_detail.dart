@@ -116,28 +116,30 @@ class _WantedDetailState extends ConsumerState<WantedDetail> {
             CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    WPhoto(url: r['image_url']?.toString(), height: (h * .34).clamp(200.0, 330.0)),
-                    Positioned(
-                      left: 0, right: 0, bottom: -1,
-                      child: Container(
-                        height: 27,
-                        decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-                      ),
+                  child: Stack(children: [
+                    GestureDetector(
+                      onTap: '${r['image_url'] ?? ''}'.isEmpty ? null : () => openWantedPhoto(context, '${r['image_url']}'),
+                      child: WPhoto(url: r['image_url']?.toString(), height: (h * .42).clamp(230.0, 420.0)),
                     ),
+                    if ('${r['image_url'] ?? ''}'.isNotEmpty)
+                      PositionedDirectional(end: 14, bottom: 14, child: WZoomButton(() => openWantedPhoto(context, '${r['image_url']}'))),
                   ]),
                 ),
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.paddingOf(context).bottom),
+                    padding: EdgeInsets.fromLTRB(16, 18, 16, 16 + MediaQuery.paddingOf(context).bottom),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text.raw('${r['name'] ?? ''}', style: wText(24, w: FontWeight.w600, h: 1.2, ls: -.6)),
                       const SizedBox(height: 4),
                       Text.raw(
                           '${tr('${thousands(wInt(r['quantity']))} pièces')}. ${tr(r['mine'] == true ? 'Votre demande, livraison à ${r['city']}' : 'Un acheteur à ${r['city']}')}',
-                          style: wText(15, c: wSub)),
-                      const SizedBox(height: 14),
+                          style: wText(16, c: wSub)),
+                      if ('${r['details'] ?? ''}'.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text.raw('${r['details']}', style: wText(16, h: 1.5)),
+                      ],
+                      const SizedBox(height: 16),
                       Expanded(child: _content(r)),
                     ]),
                   ),
@@ -421,13 +423,13 @@ class _AnswerState extends ConsumerState<_Answer> {
             child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: () => _bump(dir),
-                child: SizedBox(width: 50, height: 50, child: Icon(i, size: 22, color: const Color(0xFFD95F00)))),
+                child: SizedBox(width: 50, height: 50, child: Icon(i, size: 22, color: wInk))),
           ),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(gradient: wTint, borderRadius: BorderRadius.circular(22)),
+        decoration: BoxDecoration(color: wSoft, borderRadius: BorderRadius.circular(22)),
         child: Column(children: [
           Text('Votre prix par pièce, livraison comprise', textAlign: TextAlign.center, style: wText(15, w: FontWeight.w500)),
           const SizedBox(height: 4),
@@ -454,7 +456,7 @@ class _AnswerState extends ConsumerState<_Answer> {
                             focusedBorder: InputBorder.none,
                             contentPadding: EdgeInsets.zero,
                             hintText: '0,00',
-                            hintStyle: wText(36, w: FontWeight.w600, c: const Color(0xFFBDA9A9), h: 1.15, ls: -1.2)),
+                            hintStyle: wText(36, w: FontWeight.w600, c: const Color(0xFFA9AFB9), h: 1.15, ls: -1.2)),
                       ),
                     ),
                   ),
@@ -483,7 +485,7 @@ class _AnswerState extends ConsumerState<_Answer> {
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(23),
-                    border: Border.all(color: _delay == d.$1 ? wOrange : const Color(0xFFF1DFE4), width: 2)),
+                    border: Border.all(color: _delay == d.$1 ? wOrange : wLine, width: 2)),
                 child: Text(d.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: wText(15, w: FontWeight.w500, h: 1.1)),
               ),
             ),
@@ -496,7 +498,7 @@ class _AnswerState extends ConsumerState<_Answer> {
             child: Container(
               constraints: const BoxConstraints(minHeight: 72),
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFF1DFE4), width: 2)),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: wLine, width: 2)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text("Quantité que j'ai", maxLines: 1, overflow: TextOverflow.ellipsis, style: wText(14, c: wSub, h: 1.2)),
                 TextField(
@@ -529,11 +531,11 @@ class _AnswerState extends ConsumerState<_Answer> {
                       constraints: const BoxConstraints(minHeight: 72),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
-                          color: const Color(0xFFFFF9F4),
+                          color: wSoft,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFFF3BE93), width: 1.5)),
+                          border: Border.all(color: const Color(0xFFC9CED6), width: 1.5)),
                       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        const Icon(GsIcons.camera, size: 22, color: Color(0xFFD95F00)),
+                        const Icon(GsIcons.camera, size: 22, color: wSub),
                         const SizedBox(width: 9),
                         Flexible(
                             child: Text('Photo de votre produit', maxLines: 2, overflow: TextOverflow.ellipsis, style: wText(15, w: FontWeight.w500, h: 1.25))),
@@ -546,13 +548,13 @@ class _AnswerState extends ConsumerState<_Answer> {
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 8, 2, 0),
           child: Text("Vous proposez ${thousands(_qty)} pièces sur ${thousands(_need)}. L'acheteur peut compléter ailleurs.",
-              style: wText(14, c: const Color(0xFFA84300), h: 1.4)),
+              style: wText(14, c: wInk, h: 1.4)),
         ),
       WProblem(_error),
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
         child: Row(children: [
-          const Icon(GsIcons.lock, size: 20, color: Color(0xFFC23BE0)),
+          const Icon(GsIcons.lock, size: 20, color: wSub),
           const SizedBox(width: 10),
           Expanded(child: Text("Seul l'acheteur voit votre prix, votre nom et vos coordonnées.", style: wText(15, c: wSub, h: 1.4))),
         ]),
@@ -579,7 +581,7 @@ class _Sent extends ConsumerWidget {
         Container(
           margin: const EdgeInsets.only(top: 12),
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(gradient: wTint, borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(color: wSoft, borderRadius: BorderRadius.circular(20)),
           child: Row(children: [
             WPhoto(bytes: s['photo'] as Uint8List?, height: 78, width: 78, radius: 14),
             const SizedBox(width: 12),
@@ -676,13 +678,13 @@ class _OffersState extends ConsumerState<_Offers> {
       if (taken && left > 0)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Text('Il vous manque encore ${thousands(left)} pièces.', style: wText(15, w: FontWeight.w600, c: const Color(0xFFA84300))),
+          child: Text('Il vous manque encore ${thousands(left)} pièces.', style: wText(15, w: FontWeight.w600, c: wInk)),
         ),
       for (final o in offers) _row(o, need, left, best, api),
       if (offers.isEmpty)
         Container(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
-          decoration: BoxDecoration(gradient: wTint, borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(color: wSoft, borderRadius: BorderRadius.circular(20)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
                 r['status'] == 'expired'
@@ -716,8 +718,7 @@ class _OffersState extends ConsumerState<_Offers> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-          color: const Color(0xFFFFF8F4),
-          gradient: hot ? const LinearGradient(colors: [Color(0xFFFFE9CF), Color(0xFFFFDDE6)]) : null,
+          color: hot ? const Color(0xFFFFF4E5) : wSoft,
           borderRadius: BorderRadius.circular(20)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
@@ -733,7 +734,7 @@ class _OffersState extends ConsumerState<_Offers> {
                     _Price(wNum(o['price_tnd']), 23),
                     _OfferLines(name: '${contact?['name'] ?? ''}', seller: o['seller'], delay: o['delay'], have: wInt(o['quantity']), need: need),
                     const SizedBox(height: 2),
-                    Text('Voir les détails', style: wText(14, w: FontWeight.w600, c: wPlum)),
+                    Text('Voir les détails', style: wText(14, w: FontWeight.w600, c: wInk)),
                   ]),
                 ),
               ]),
@@ -814,7 +815,7 @@ class _OfferPage extends ConsumerWidget {
     String two(int n) => n.toString().padLeft(2, '0');
     Widget row(String label, Widget value) => Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFFF4E6EA)))),
+          decoration: const BoxDecoration(border: Border(top: BorderSide(color: wLine))),
           child: Row(children: [
             Expanded(flex: 3, child: Text(label, style: wText(16, c: wSub))),
             const SizedBox(width: 12),
@@ -838,7 +839,7 @@ class _OfferPage extends ConsumerWidget {
             child: ListView(padding: EdgeInsets.zero, children: [
               if (img.isNotEmpty)
                 ColoredBox(
-                  color: const Color(0xFFFFF8F4),
+                  color: wSoft,
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: 200, maxHeight: MediaQuery.sizeOf(context).height * .55),
                     child: InteractiveViewer(
@@ -851,10 +852,10 @@ class _OfferPage extends ConsumerWidget {
               else
                 Container(
                   height: 180,
-                  decoration: const BoxDecoration(gradient: wTint),
+                  decoration: const BoxDecoration(color: wSoft),
                   alignment: Alignment.center,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(GsIcons.camera, size: 34, color: Color(0xFFC9793C)),
+                    const Icon(GsIcons.camera, size: 34, color: Color(0xFFA9AFB9)),
                     const SizedBox(height: 10),
                     Text("Ce fournisseur n'a pas envoyé de photo.", style: wText(16, c: wSub)),
                   ]),
@@ -998,7 +999,7 @@ class _ConfirmState extends ConsumerState<_Confirm> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Container(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(gradient: wTint, borderRadius: BorderRadius.circular(22)),
+        decoration: BoxDecoration(color: wSoft, borderRadius: BorderRadius.circular(22)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${thousands(qty)} pièces à ${money(price)} TND', style: wText(16)),
           _Price(qty * price, 34),

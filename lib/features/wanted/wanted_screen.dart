@@ -169,10 +169,10 @@ class _WantedScreenState extends ConsumerState<WantedScreen> {
     return PageTracker(
       pageType: 'je_cherche',
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+        value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
         child: Scaffold(
-          body: DecoratedBox(
-            decoration: const BoxDecoration(gradient: wPale),
+          backgroundColor: wSoft,
+          body: SizedBox.expand(
             child: Column(children: [
               _top(),
               Padding(
@@ -191,7 +191,7 @@ class _WantedScreenState extends ConsumerState<WantedScreen> {
                           child: Text(label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: wText(16, w: FontWeight.w600, c: _mine == mine ? const Color(0xFFB84600) : wSub)),
+                              style: wText(16, w: FontWeight.w600, c: _mine == mine ? wInk : wSub)),
                         ),
                       ),
                     ),
@@ -206,12 +206,12 @@ class _WantedScreenState extends ConsumerState<WantedScreen> {
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 20),
                     itemCount: 1 + (rows == null ? (_failed ? 1 : 2) : rows.isEmpty ? 1 : rows.length),
                     itemBuilder: (_, i) {
-                      if (i == 0) return _follow == null ? const SizedBox.shrink() : _Follow(_follow!);
+                      if (i == 0) return Column(children: [if (!_mine) _call(), if (_follow != null) _Follow(_follow!)]);
                       if (rows == null && !_failed) {
                         return Container(
-                            height: 316,
+                            height: 380,
                             margin: const EdgeInsets.only(bottom: 14),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(26)));
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)));
                       }
                       if (rows == null || rows.isEmpty) return _empty();
                       final r = rows[i - 1];
@@ -228,61 +228,41 @@ class _WantedScreenState extends ConsumerState<WantedScreen> {
     );
   }
 
-  /// Bande aux couleurs de « Je cherche » : retour + « Quel produit cherchez-vous ? »
   Widget _top() => Container(
-        decoration: const BoxDecoration(gradient: wBrand, borderRadius: BorderRadius.vertical(bottom: Radius.circular(26))),
+        color: Colors.white,
         child: SafeArea(
           bottom: false,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(4, 10, 12, 12),
+          child: SizedBox(
+            height: 50,
             child: Row(children: [
               IconButton(
                 tooltip: tr('Retour'),
                 onPressed: () => context.canPop() ? context.pop() : context.go('/'),
-                icon: const Icon(GsIcons.chevronLeft, size: 26, color: Colors.white),
+                icon: const Icon(GsIcons.chevronLeft, size: 26, color: wInk),
               ),
               Expanded(
-                child: Material(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(27),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(27),
-                    onTap: _write,
-                    child: SizedBox(
-                      height: 52,
-                      child: Row(children: [
-                        const SizedBox(width: 18),
-                        Expanded(
-                          child: Text('Quel produit cherchez-vous ?',
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: wText(16.5, c: wSub)),
-                        ),
-                        Semantics(
-                          button: true,
-                          label: tr('Ajouter une photo'),
-                          child: GestureDetector(
-                            onTap: () => _write(camera: true),
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              margin: const EdgeInsetsDirectional.only(end: 5),
-                              decoration: const BoxDecoration(color: wOrange, shape: BoxShape.circle),
-                              child: const Icon(GsIcons.camera, size: 20, color: Colors.white),
-                            ),
-                          ),
-                        ),
-                      ]),
-                    ),
-                  ),
-                ),
-              ),
+                  child: Text('Je cherche', maxLines: 1, overflow: TextOverflow.ellipsis, style: wText(19, w: FontWeight.w600, ls: -.3))),
+              const SizedBox(width: 12),
             ]),
           ),
         ),
       );
 
+  /// Ce que l'acheteur gagne, et un seul bouton.
+  Widget _call() => Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: wLine)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text("Dites ce que vous cherchez, recevez jusqu'à 5 prix", style: wText(22, w: FontWeight.w600, h: 1.2, ls: -.5)),
+          const SizedBox(height: 12),
+          WButton('Demander un produit', icon: GsIcons.camera, onTap: _write),
+        ]),
+      );
+
   Widget _empty() => Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 34),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(26)),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
         child: Column(children: [
           Text(
               _failed
@@ -311,21 +291,20 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tag = wantedTag(r);
+    final img = '${r['image_url'] ?? ''}', details = '${r['details'] ?? ''}';
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(7),
-        decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(26),
-            boxShadow: const [BoxShadow(color: Color(0x17C45096), blurRadius: 18, offset: Offset(0, 6))]),
-        child: Column(children: [
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: wLine)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Stack(children: [
-            WPhoto(url: r['image_url']?.toString(), height: (MediaQuery.sizeOf(context).width * .68).clamp(180.0, 300.0), radius: 20),
+            WPhoto(url: img, height: (MediaQuery.sizeOf(context).width * .72).clamp(190.0, 320.0), pad: 12),
             if (tag != null)
               PositionedDirectional(
-                start: 10,
-                top: 10,
+                start: 12,
+                top: 12,
                 child: Container(
                   height: 32,
                   padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -334,32 +313,37 @@ class _Card extends StatelessWidget {
                   child: Text(tag.$1, style: wText(14, w: FontWeight.w600, c: tag.$2, h: 1.1)),
                 ),
               ),
+            if (img.isNotEmpty) PositionedDirectional(end: 12, top: 12, child: WZoomButton(() => openWantedPhoto(context, img))),
           ]),
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 5, 5),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text.raw('${r['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: wText(19, w: FontWeight.w600, h: 1.25, ls: -.2)),
-                  const SizedBox(height: 3),
-                  Text.raw('${tr('${thousands(wInt(r['quantity']))} pièces')}, ${r['city']}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: wText(15, c: wSub)),
-                ]),
-              ),
-              const SizedBox(width: 10),
-              Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 17),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: wOrange, borderRadius: BorderRadius.circular(22)),
-                child: Text(
-                    r['mine'] == true
-                        ? 'Voir les prix'
-                        : r['answered'] == true || r['status'] != 'open'
-                            ? 'Voir'
-                            : 'Répondre',
-                    style: wText(16, w: FontWeight.w600, c: Colors.white, h: 1.1)),
-              ),
+            padding: const EdgeInsets.fromLTRB(16, 13, 16, 15),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text.raw('${r['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: wText(18, w: FontWeight.w600, h: 1.3, ls: -.2)),
+              const SizedBox(height: 2),
+              Text.raw('${tr('${thousands(wInt(r['quantity']))} pièces')}, ${r['city']}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: wText(15, c: wSub)),
+              if (details.isNotEmpty) ...[
+                const SizedBox(height: 7),
+                Text.raw(details.replaceAll('\n', ' '), maxLines: 2, overflow: TextOverflow.ellipsis, style: wText(15, h: 1.4)),
+              ],
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: WAnswers(r)),
+                const SizedBox(width: 10),
+                Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: wOrange, borderRadius: BorderRadius.circular(22)),
+                  child: Text(
+                      r['mine'] == true
+                          ? 'Voir les prix'
+                          : r['answered'] == true || r['status'] != 'open'
+                              ? 'Voir'
+                              : 'Répondre',
+                      style: wText(16, w: FontWeight.w600, c: Colors.white, h: 1.1)),
+                ),
+              ]),
             ]),
           ),
         ]),
@@ -428,6 +412,7 @@ class _ComposerState extends ConsumerState<_Composer> {
   late final _name = TextEditingController(text: '${widget.draft?.fields['name'] ?? widget.name}');
   late final _qty = TextEditingController(text: '${widget.draft?.fields['quantity'] ?? ''}');
   late final _city = TextEditingController(text: '${widget.draft?.fields['city'] ?? ''}');
+  late final _details = TextEditingController(text: '${widget.draft?.fields['details'] ?? ''}');
   late bool _urgent = widget.draft?.fields['urgent'] == true;
   late Uint8List? _photo = widget.draft?.photo;
   late String _error = widget.error;
@@ -444,10 +429,11 @@ class _ComposerState extends ConsumerState<_Composer> {
     _name.dispose();
     _qty.dispose();
     _city.dispose();
+    _details.dispose();
     super.dispose();
   }
 
-  Json get _fields => {'name': _name.text.trim(), 'quantity': _qty.text, 'city': _city.text.trim(), 'urgent': _urgent};
+  Json get _fields => {'name': _name.text.trim(), 'quantity': _qty.text, 'city': _city.text.trim(), 'details': _details.text.trim(), 'urgent': _urgent};
 
   Future<void> _pick() async {
     try {
@@ -503,8 +489,8 @@ class _ComposerState extends ConsumerState<_Composer> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: DecoratedBox(
-          decoration: const BoxDecoration(gradient: wPale),
+        backgroundColor: wSoft,
+        body: SizedBox.expand(
           child: SafeArea(
             child: LayoutBuilder(
               builder: (_, c) => SingleChildScrollView(
@@ -519,27 +505,30 @@ class _ComposerState extends ConsumerState<_Composer> {
                       GestureDetector(
                         onTap: _pick,
                         child: _photo != null
-                            ? WPhoto(bytes: _photo, height: (c.maxHeight * .3).clamp(150.0, 270.0), radius: 26)
+                            ? WPhoto(bytes: _photo, height: (c.maxHeight * .22).clamp(140.0, 210.0), radius: 26)
                             : Container(
-                                height: (c.maxHeight * .3).clamp(150.0, 270.0),
+                                height: (c.maxHeight * .22).clamp(140.0, 210.0),
                                 width: double.infinity,
                                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(26)),
                                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                                  const CircleAvatar(radius: 30, backgroundColor: wOrange, child: Icon(GsIcons.camera, size: 27, color: Colors.white)),
+                                  const CircleAvatar(radius: 30, backgroundColor: Color(0xFFFFF1DE), child: Icon(GsIcons.camera, size: 27, color: wOrange)),
                                   const SizedBox(height: 10),
                                   Text('Ajouter une photo', style: wText(17, w: FontWeight.w500)),
                                 ]),
                               ),
                       ),
                       const SizedBox(height: 14),
-                      WField('Produit', _name, hint: 'Quel produit cherchez-vous ?', plain: true, onChanged: _clear),
+                      WField('Produit', _name, hint: 'Ex. : tasse en céramique', plain: true, onChanged: _clear),
                       const SizedBox(height: 12),
                       Row(children: [
-                        Expanded(child: WField('Quantité', _qty, plain: true, keyboard: TextInputType.number, max: 7, onChanged: _clear)),
+                        Expanded(child: WField('Quantité', _qty, hint: 'Ex. : 50', plain: true, keyboard: TextInputType.number, max: 7, onChanged: _clear)),
                         const SizedBox(width: 10),
                         Expanded(
-                            child: WField('Ville', _city, plain: true, max: 80, autofill: const [AutofillHints.addressCity], onChanged: _clear)),
+                            child: WField('Ville', _city, hint: 'Ex. : Sfax', plain: true, max: 80, autofill: const [AutofillHints.addressCity], onChanged: _clear)),
                       ]),
+                      const SizedBox(height: 12),
+                      WField('Détails (facultatif)', _details,
+                          hint: 'Matière, taille, couleur, marque, budget, date…', plain: true, lines: 3, max: 600, onChanged: _clear),
                       const SizedBox(height: 12),
                       GestureDetector(
                         onTap: () => setState(() => _urgent = !_urgent),
@@ -547,7 +536,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                           height: 44,
                           padding: const EdgeInsets.symmetric(horizontal: 15),
                           decoration: BoxDecoration(
-                              color: _urgent ? const Color(0xFFFFE0E6) : const Color(0xFFFFF1E3), borderRadius: BorderRadius.circular(22)),
+                              color: _urgent ? const Color(0xFFFFE9ED) : Colors.white, borderRadius: BorderRadius.circular(22)),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
                             Icon(GsIcons.zap, size: 16, color: _urgent ? wRed : wInk),
                             const SizedBox(width: 6),
@@ -561,7 +550,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                       Center(
                           child: Text('Votre nom et votre numéro restent cachés.', textAlign: TextAlign.center, style: wText(15, c: wSub))),
                       const SizedBox(height: 10),
-                      WButton(_busy ? 'Envoi…' : 'Publier ma demande', onTap: _busy ? null : _submit),
+                      WButton(_busy ? 'Envoi…' : 'Recevoir des prix', onTap: _busy ? null : _submit),
                     ]),
                   ),
                 ),

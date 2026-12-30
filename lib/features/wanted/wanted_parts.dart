@@ -19,12 +19,9 @@ const wOrange = Color(0xFFFF8A00);
 const wInk = Color(0xFF2A2D34);
 const wSub = Color(0xFF5C616A);
 const wRed = Color(0xFFC81E3A);
-const wPlum = Color(0xFFA427C2);
 const wGreen = Color(0xFF15803D);
-const wBrand = LinearGradient(colors: [Color(0xFFFF9A2E), Color(0xFFFF6F5E), Color(0xFFD94BE0)], stops: [0, .48, 1]);
-const wPale = LinearGradient(
-    begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFF3E6), Color(0xFFFFEFF1), Color(0xFFF7EBFC)], stops: [0, .55, 1]);
-const wTint = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFF1E0), Color(0xFFFFEAF0)]);
+const wLine = Color(0xFFE6E8EC);
+const wSoft = Color(0xFFF5F6F8); // fond de la page et des photos
 
 TextStyle wText(double size, {FontWeight w = FontWeight.w400, Color c = wInk, double h = 1.35, double ls = 0}) =>
     AppTheme.body(size: size, weight: w, color: c).copyWith(height: h, letterSpacing: ls);
@@ -76,7 +73,7 @@ class WProblem extends StatelessWidget {
       : Padding(padding: const EdgeInsets.only(top: 10), child: Text(text, style: wText(15, c: wRed, h: 1.4)));
 }
 
-/// Gros bouton orange (ou doux, crème).
+/// Gros bouton orange (ou doux, gris clair).
 class WButton extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
@@ -87,7 +84,7 @@ class WButton extends StatelessWidget {
   Widget build(BuildContext context) => Opacity(
         opacity: onTap == null ? .55 : 1,
         child: Material(
-          color: soft ? const Color(0xFFFFF1E3) : wOrange,
+          color: soft ? const Color(0xFFF0F1F4) : wOrange,
           borderRadius: BorderRadius.circular(28),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -116,7 +113,7 @@ class WLink extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final Color color;
-  const WLink(this.label, this.onTap, {super.key, this.color = wPlum});
+  const WLink(this.label, this.onTap, {super.key, this.color = wInk});
   @override
   Widget build(BuildContext context) => TextButton(
       onPressed: onTap,
@@ -131,12 +128,12 @@ class WField extends StatelessWidget {
   final String? hint;
   final TextInputType? keyboard;
   final bool plain, ltr;
-  final int max;
+  final int max, lines;
   final Iterable<String>? autofill;
   final ValueChanged<String>? onChanged;
   final TextCapitalization caps;
   const WField(this.label, this.controller,
-      {super.key, this.hint, this.keyboard, this.plain = false, this.ltr = false, this.max = 120, this.autofill, this.onChanged, this.caps = TextCapitalization.sentences});
+      {super.key, this.hint, this.keyboard, this.lines = 1, this.plain = false, this.ltr = false, this.max = 120, this.autofill, this.onChanged, this.caps = TextCapitalization.sentences});
 
   @override
   Widget build(BuildContext context) {
@@ -147,7 +144,9 @@ class WField extends StatelessWidget {
       const SizedBox(height: 6),
       TextField(
         controller: controller,
-        keyboardType: keyboard,
+        keyboardType: keyboard ?? (lines > 1 ? TextInputType.multiline : null),
+        minLines: lines,
+        maxLines: lines > 1 ? lines + 2 : 1,
         onChanged: onChanged,
         autofillHints: autofill,
         textCapitalization: keyboard == null ? caps : TextCapitalization.none,
@@ -156,47 +155,162 @@ class WField extends StatelessWidget {
           LengthLimitingTextInputFormatter(max),
           if (keyboard == TextInputType.number) FilteringTextInputFormatter.digitsOnly,
         ],
-        style: wText(17, h: 1.2),
+        style: wText(17, h: lines > 1 ? 1.4 : 1.2),
         decoration: InputDecoration(
           hintText: hint == null ? null : tr(hint!),
-          hintStyle: wText(16, c: const Color(0xFF6B7078), h: 1.2),
+          hintMaxLines: lines,
+          hintStyle: wText(16, c: const Color(0xFF6B7078), h: lines > 1 ? 1.4 : 1.2),
           filled: true,
           fillColor: Colors.white,
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-          enabledBorder: b(plain ? Colors.transparent : const Color(0xFFD9C3CC)),
-          focusedBorder: b(const Color(0xFFC23BE0), 1.6),
+          enabledBorder: b(plain ? Colors.transparent : const Color(0xFFD5D9DF)),
+          focusedBorder: b(wOrange, 1.6),
         ),
       ),
     ]);
   }
 }
 
+/// La photo entière, quelle que soit sa forme, posée sur un fond clair. Jamais coupée.
 class WPhoto extends StatelessWidget {
   final String? url;
   final Uint8List? bytes;
-  final double height, radius;
+  final double height, radius, pad;
   final double? width;
-  const WPhoto({super.key, this.url, this.bytes, required this.height, this.width, this.radius = 0});
+  const WPhoto({super.key, this.url, this.bytes, required this.height, this.width, this.radius = 0, this.pad = 0});
   @override
   Widget build(BuildContext context) {
-    const none = Center(child: Icon(GsIcons.camera, size: 36, color: Color(0xFFC9793C)));
+    final none = Center(child: Icon(GsIcons.camera, size: height > 100 ? 36 : 24, color: const Color(0xFFA9AFB9)));
     final px = ((width ?? MediaQuery.sizeOf(context).width) * MediaQuery.devicePixelRatioOf(context)).round().clamp(80, 1200);
+    final img = bytes != null
+        ? Image.memory(bytes!, fit: BoxFit.contain, cacheWidth: px, gaplessPlayback: true)
+        : (url ?? '').isEmpty
+            ? null
+            : CachedNetworkImage(
+                cacheManager: AppImageCache.instance, imageUrl: url!, fit: BoxFit.contain, memCacheWidth: px,
+                placeholder: (_, __) => const SizedBox.shrink(), errorWidget: (_, __, ___) => none);
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: Container(
         height: height,
         width: width ?? double.infinity,
-        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFFFE3CB), Color(0xFFFFD9E4)])),
-        child: bytes != null
-            ? Image.memory(bytes!, fit: BoxFit.cover, cacheWidth: px, gaplessPlayback: true)
-            : (url ?? '').isEmpty
-                ? none
-                : CachedNetworkImage(
-                    cacheManager: AppImageCache.instance, imageUrl: url!, fit: BoxFit.cover, memCacheWidth: px,
-                    placeholder: (_, __) => const SizedBox.shrink(), errorWidget: (_, __, ___) => none),
+        padding: EdgeInsets.all(pad),
+        color: wSoft,
+        child: img == null ? none : Center(child: ClipRRect(borderRadius: BorderRadius.circular(pad > 0 ? 10 : 0), child: img)),
       ),
     );
+  }
+}
+
+/// Bouton rond « agrandir », posé dans un coin de la photo.
+class WZoomButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const WZoomButton(this.onTap, {super.key});
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: tr('Agrandir la photo'),
+        child: Material(
+          color: Colors.white,
+          shape: const CircleBorder(),
+          elevation: 1,
+          shadowColor: const Color(0x55000000),
+          child: InkWell(
+              customBorder: const CircleBorder(), onTap: onTap, child: const SizedBox(width: 44, height: 44, child: Icon(GsIcons.search, size: 19, color: wInk))),
+        ),
+      );
+}
+
+/// Photo en grand : deux doigts ou double appui pour zoomer, glisser pour se déplacer.
+void openWantedPhoto(BuildContext context, String url) => Navigator.of(context, rootNavigator: true)
+    .push(PageRouteBuilder(opaque: false, pageBuilder: (_, a, __) => FadeTransition(opacity: a, child: _PhotoPage(url))));
+
+class _PhotoPage extends StatefulWidget {
+  final String url;
+  const _PhotoPage(this.url);
+  @override
+  State<_PhotoPage> createState() => _PhotoPageState();
+}
+
+class _PhotoPageState extends State<_PhotoPage> {
+  final _view = TransformationController();
+  Offset _at = Offset.zero;
+
+  @override
+  void dispose() {
+    _view.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    const z = 2.5;
+    final big = _view.value.getMaxScaleOnAxis() > 1.05;
+    _view.value = big
+        ? Matrix4.identity()
+        : Matrix4(z, 0, 0, 0, 0, z, 0, 0, 0, 0, 1, 0, _at.dx * (1 - z), _at.dy * (1 - z), 0, 1);
+  }
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+        child: Scaffold(
+          backgroundColor: const Color(0xF2181A1F),
+          body: Stack(children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onDoubleTapDown: (d) => _at = d.localPosition,
+                onDoubleTap: _toggle,
+                child: InteractiveViewer(
+                  transformationController: _view,
+                  maxScale: 6,
+                  child: CachedNetworkImage(
+                      cacheManager: AppImageCache.instance, imageUrl: widget.url, fit: BoxFit.contain,
+                      width: double.infinity, height: double.infinity,
+                      errorWidget: (_, __, ___) => const Center(child: Icon(GsIcons.imageOff, size: 40, color: Colors.white70))),
+                ),
+              ),
+            ),
+            PositionedDirectional(
+              end: 14,
+              top: MediaQuery.paddingOf(context).top + 10,
+              child: Semantics(
+                button: true,
+                label: tr('Fermer'),
+                child: Material(
+                  color: Colors.white,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.pop(context),
+                      child: const SizedBox(width: 46, height: 46, child: Icon(GsIcons.x, size: 22, color: wInk))),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+}
+
+/// Les réponses déjà reçues, sur 5 possibles.
+class WAnswers extends StatelessWidget {
+  final Json r;
+  const WAnswers(this.r, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final n = wInt(r['offers_count']), all = wInt(r['max_offers']).clamp(1, 10);
+    return Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        for (var i = 0; i < all; i++)
+          Container(
+            width: 12,
+            height: 5,
+            margin: const EdgeInsetsDirectional.only(end: 3),
+            decoration: BoxDecoration(color: i < n ? wOrange : const Color(0xFFDFE2E7), borderRadius: BorderRadius.circular(3)),
+          ),
+      ]),
+      Text('$n/$all réponses', maxLines: 1, style: wText(14, c: wSub)),
+    ]);
   }
 }
 
@@ -353,7 +467,7 @@ class _ConnectSheetState extends State<_ConnectSheet> {
                 ..._guest.inputs(() => setState(() => _error = '')),
                 WProblem(_error),
                 const SizedBox(height: 14),
-                WButton('Publier ma demande', onTap: () {
+                WButton('Recevoir des prix', onTap: () {
                   final p = _guest.problem;
                   p.isEmpty ? Navigator.pop(context, _guest.fields) : setState(() => _error = p);
                 }),
@@ -377,9 +491,8 @@ class _ConnectSheetState extends State<_ConnectSheet> {
 (String, Color)? wantedTag(Json r) {
   if (r['status'] == 'expired') return ('Terminée', wSub);
   if (r['status'] == 'filled') return ('Quantité trouvée', wGreen);
-  if (r['mine'] == true) return ('Ma demande', wPlum);
+  if (r['mine'] == true) return ('Ma demande', wInk);
   if (r['answered'] == true) return ('Vous avez répondu', wGreen);
   if (r['urgent'] == true) return ('Urgent', wRed);
-  if (wInt(r['offers_count']) == 0) return ('Soyez le premier', const Color(0xFFB84600));
   return null;
 }
