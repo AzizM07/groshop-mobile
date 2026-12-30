@@ -1,0 +1,126 @@
+// Copié ici par scripts/pubs.mjs. Ne pas modifier : la source est scripts/pubs/pub_native.dart.txt
+import 'dart:async';
+import 'dart:io' show Platform;
+
+import 'package:flutter/material.dart';
+import 'package:unity_levelplay_mediation/unity_levelplay_mediation.dart';
+
+import '../core/pubs.dart';
+
+/// Diagnostic : flutter run --release --dart-define=PUBS_DEBUG=true ouvre l'écran de test LevelPlay.
+const _debug = bool.fromEnvironment('PUBS_DEBUG');
+
+final _pret = Completer<void>();
+
+/// À appeler avant runApp. Le SDK ne démarre qu'après le premier écran, pour ne pas ralentir l'ouverture.
+void demarrerPubs() {
+  if (!Platform.isAndroid && !Platform.isIOS) return;
+  Pubs.carte = () => const PubNative();
+  WidgetsBinding.instance.addPostFrameCallback((_) => Timer(const Duration(seconds: 2), _demarrer));
+}
+
+Future<void> _demarrer() async {
+  try {
+    if (Platform.isIOS && await ATTrackingManager.getTrackingAuthorizationStatus() == ATTStatus.NotDetermined) {
+      await ATTrackingManager.requestTrackingAuthorization(); // question d'Apple, posée une seule fois
+    }
+    if (_debug) {
+      await LevelPlay.setAdaptersDebug(true);
+      await LevelPlay.setMetaData({'is_test_suite': ['enable']});
+    }
+    await LevelPlay.init(
+      initRequest: LevelPlayInitRequest.builder(Platform.isIOS ? Pubs.cleIos : Pubs.cleAndroid).build(),
+      initListener: _Init(),
+    );
+  } catch (e) {
+    debugPrint('[PUBS] démarrage impossible : $e'); // l'app continue sans pub
+  }
+}
+
+class _Init implements LevelPlayInitListener {
+  @override
+  void onInitSuccess(LevelPlayConfiguration configuration) {
+    debugPrint('[PUBS] prêt');
+    if (!_pret.isCompleted) _pret.complete();
+    if (_debug) LevelPlay.launchTestSuite();
+  }
+
+  @override
+  void onInitFailed(LevelPlayInitError error) => debugPrint('[PUBS] refusé : $error');
+}
+
+/// Une pub sur toute la largeur. La place n'est prise qu'une fois la pub chargée : jamais de trou.
+class PubNative extends StatefulWidget {
+  const PubNative({super.key});
+  @override
+  State<PubNative> createState() => _PubNativeState();
+}
+
+class _PubNativeState extends State<PubNative> with AutomaticKeepAliveClientMixin implements LevelPlayNativeAdListener {
+  LevelPlayNativeAd? _pub;
+  bool _chargee = false;
+
+  @override
+  bool get wantKeepAlive => _pub != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _pret.future.then((_) {
+      if (!mounted) return;
+      const android = Pubs.emplacementAndroid, ios = Pubs.emplacementIos;
+      final nom = Platform.isIOS ? ios : android;
+      final b = LevelPlayNativeAd.builder().withListener(this);
+      setState(() => _pub = (nom.isEmpty ? b : b.withPlacementName(nom)).build());
+      updateKeepAlive();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pub?.destroyAd();
+    super.dispose();
+  }
+
+  @override
+  void onAdLoaded(LevelPlayNativeAd nativeAd, AdInfo adInfo) {
+    if (mounted) setState(() => _chargee = true);
+  }
+
+  @override
+  void onAdLoadFailed(LevelPlayNativeAd nativeAd, IronSourceError error) {
+    debugPrint('[PUBS] pas de pub : $error');
+    if (!mounted) return;
+    setState(() => _pub = null);
+    updateKeepAlive();
+  }
+
+  @override
+  void onAdClicked(LevelPlayNativeAd nativeAd, AdInfo adInfo) {}
+
+  @override
+  void onAdImpression(LevelPlayNativeAd nativeAd, AdInfo adInfo) {}
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final pub = _pub;
+    if (pub == null) return const SizedBox.shrink();
+    // Le modèle « MEDIUM » demande au moins 266 de large et 350 de haut : toute la largeur, jamais une demi-colonne.
+    return Padding(
+      padding: _chargee ? const EdgeInsets.fromLTRB(12, 16, 12, 0) : EdgeInsets.zero,
+      child: SizedBox(
+        width: double.infinity,
+        height: _chargee ? 360 : 1,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(_chargee ? 12 : 0),
+          child: LevelPlayNativeAdView(
+            nativeAd: pub,
+            templateType: LevelPlayTemplateType.MEDIUM,
+            onPlatformViewCreated: pub.loadAd, // la demande part quand la vue existe
+          ),
+        ),
+      ),
+    );
+  }
+}

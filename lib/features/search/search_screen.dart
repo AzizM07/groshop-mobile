@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/config.dart';
 import '../../core/app_links.dart';
+import '../../core/pubs.dart';
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart' show dioProvider;
 import '../../data/api/products_api.dart';
@@ -437,6 +438,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
     final items = [for (final p in [...first, ..._feed.items]) if (seen.add(p.id)) p];
     return [
       if (items.isNotEmpty) ...[
+        if (Pubs.carte case final pub?) SliverToBoxAdapter(child: pub()),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(12, shown.isEmpty ? 4 : 22, 12, 10),
           sliver: SliverToBoxAdapter(child: Text(title, style: AppTheme.body(size: 15, weight: FontWeight.w600, color: _ink))),

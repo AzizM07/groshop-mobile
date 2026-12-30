@@ -4,6 +4,7 @@ import 'package:groshop/core/i18n/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import '../../core/pubs.dart';
 import '../../core/theme.dart';
 import '../../data/api/products_api.dart';
 import '../../data/models/category.dart';
@@ -381,6 +382,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
           // Revendeurs, Médical, 3D & services, Vendre (comme le site mobile).
           const SliverToBoxAdapter(child: RepaintBoundary(child: HomeSpaces())),
           const SliverToBoxAdapter(child: RepaintBoundary(child: BestSellers())),
+          if (Pubs.carte case final pub?) SliverToBoxAdapter(child: pub()),
           // Séparation nette entre « Produits tendances » et le fil « Pour vous ».
           const SliverToBoxAdapter(
             child: Padding(
