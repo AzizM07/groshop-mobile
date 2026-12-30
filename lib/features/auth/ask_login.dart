@@ -1,9 +1,8 @@
 // « Il faut un compte pour ça » : la connexion s'ouvre par-dessus la page (comme le site, components/LoginDialog.jsx),
 // puis l'action demandée se fait. La personne ne quitte pas ce qu'elle regardait.
 //
-//   if (!await askLogin(context, reason: 'fav', image: url)) return;   // fermé : rien ne change
+//   if (!await askLogin(context, reason: 'fav')) return;   // fermé : rien ne change
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
@@ -23,7 +22,7 @@ const _sub = Color(0xFF69707C);
 
 /// Vrai dès que la personne est connectée (tout de suite si elle l'était déjà), faux si elle ferme.
 /// [expired] : le serveur vient de refuser la session alors que l'app se croyait connectée.
-Future<bool> askLogin(BuildContext context, {String reason = 'stay', String? image, bool expired = false}) async {
+Future<bool> askLogin(BuildContext context, {String reason = 'stay', bool expired = false}) async {
   final auth = ProviderScope.containerOf(context, listen: false).read(authProvider).valueOrNull;
   if (!expired && (auth?.isAuthenticated ?? false)) return true;
   FocusManager.instance.primaryFocus?.unfocus();
@@ -35,7 +34,7 @@ Future<bool> askLogin(BuildContext context, {String reason = 'stay', String? ima
     constraints: const BoxConstraints(maxWidth: 520),
     clipBehavior: Clip.antiAlias,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (_) => _AskLoginSheet(reason: reason, image: image),
+    builder: (_) => _AskLoginSheet(reason: reason),
   );
   return done ?? false;
 }
@@ -49,8 +48,7 @@ enum _Step { email, password, create }
 
 class _AskLoginSheet extends ConsumerStatefulWidget {
   final String reason;
-  final String? image;
-  const _AskLoginSheet({required this.reason, this.image});
+  const _AskLoginSheet({required this.reason});
   @override
   ConsumerState<_AskLoginSheet> createState() => _AskLoginSheetState();
 }
@@ -207,7 +205,7 @@ class _AskLoginSheetState extends ConsumerState<_AskLoginSheet> {
           child: AutofillGroup(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Stack(alignment: Alignment.topCenter, children: [
-                Padding(padding: const EdgeInsets.only(top: 8, bottom: 8), child: _picture()),
+                Padding(padding: const EdgeInsets.fromLTRB(52, 6, 52, 8), child: _logo()),
                 PositionedDirectional(
                   end: 0,
                   top: 0,
@@ -257,45 +255,7 @@ class _AskLoginSheetState extends ConsumerState<_AskLoginSheet> {
     );
   }
 
-  Widget _picture() {
-    final icon = switch (widget.reason) {
-      'fav' => Icons.favorite_rounded,
-      'follow' => GsIcons.store,
-      'order' || 'cart' => GsIcons.shoppingCart,
-      'contact' || 'question' || 'messages' || 'quote' => GsIcons.messageCircle,
-      _ => GsIcons.user,
-    };
-    final url = widget.image ?? '';
-    if (url.isEmpty) {
-      return Container(
-          width: 62,
-          height: 62,
-          decoration: const BoxDecoration(color: Color(0xFFFFF1DE), shape: BoxShape.circle),
-          child: Icon(icon, size: 27, color: _orange));
-    }
-    return Stack(clipBehavior: Clip.none, children: [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: CachedNetworkImage(
-            imageUrl: url,
-            width: 74,
-            height: 74,
-            memCacheWidth: 240,
-            fit: BoxFit.cover,
-            placeholder: (_, __) => const ColoredBox(color: Color(0xFFF4F5F7)),
-            errorWidget: (_, __, ___) => const ColoredBox(color: Color(0xFFF4F5F7))),
-      ),
-      PositionedDirectional(
-        end: -9,
-        bottom: -7,
-        child: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: _orange, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
-            child: Icon(icon, size: 16, color: Colors.white)),
-      ),
-    ]);
-  }
+  Widget _logo() => Image.asset('assets/images/groshop_logo1.png', height: 44, fit: BoxFit.contain, semanticLabel: 'GROSHOP');
 
   List<Widget> _fields() {
     void clear(String _) {

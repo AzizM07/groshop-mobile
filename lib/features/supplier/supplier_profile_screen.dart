@@ -163,7 +163,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
       if (!mounted) return;
       if (e.response?.statusCode == 401) {
         setState(() => _contacting = false);
-        if (await askLogin(context, reason: 'contact', image: sp?.store.logoUrl, expired: true) && mounted) return _contact();
+        if (await askLogin(context, reason: 'contact', expired: true) && mounted) return _contact();
       } else {
         _snack("Impossible d'ouvrir la messagerie pour le moment.");
       }
@@ -176,7 +176,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
 
   /// Pas connecté : il se connecte sur place, puis la boutique est suivie.
   Future<void> _followAfterLogin({bool expired = false}) async {
-    if (!await askLogin(context, reason: 'follow', image: _sp?.store.logoUrl, expired: expired) || !mounted) return;
+    if (!await askLogin(context, reason: 'follow', expired: expired) || !mounted) return;
     try {
       await ref.read(accountApiProvider).followShop(_sp!.id);
       if (!mounted) return;

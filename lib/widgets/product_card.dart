@@ -170,7 +170,7 @@ class ProductCard extends StatelessWidget {
                     if (search)
                       Positioned(right: 0, bottom: 0, child: QuickCartButton(product: p))
                     else
-                      PositionedDirectional(end: 0, bottom: 0, child: FavoriteHeart(productId: p.id.toString(), image: p.primaryImage)),
+                      PositionedDirectional(end: 0, bottom: 0, child: FavoriteHeart(productId: p.id.toString())),
                   ]),
                 ),
               ),
@@ -597,10 +597,9 @@ class _OrderPillState extends ConsumerState<OrderPill> with _QuickAdd {
 /// FAV_HEART_V36 : cœur des favoris en bas de la photo (comme le site).
 /// Visiteur → il se connecte sur place, puis le favori est ajouté. Caché pour les comptes fournisseurs.
 class FavoriteHeart extends ConsumerWidget {
-  const FavoriteHeart({super.key, required this.productId, this.image});
+  const FavoriteHeart({super.key, required this.productId});
 
   final String productId;
-  final String? image;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -618,7 +617,7 @@ class FavoriteHeart extends ConsumerWidget {
           if (!logged) {
             final box = ProviderScope.containerOf(context, listen: false);
             final messenger = ScaffoldMessenger.maybeOf(context);
-            if (!await askLogin(context, reason: 'fav', image: image)) return;
+            if (!await askLogin(context, reason: 'fav')) return;
             final ok = await box.read(favoritesProvider.notifier).addAfterLogin(productId);
             saySaved(messenger, ok ? 'Ajouté à vos favoris' : 'Une erreur est survenue. Réessayez.');
             return;

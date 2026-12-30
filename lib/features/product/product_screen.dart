@@ -375,7 +375,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       );
       return;
     }
-    if (!await askLogin(context, reason: 'contact', image: _imgOverride ?? (p.images.isNotEmpty ? p.images.first : null)) || !mounted) return;
+    if (!await askLogin(context, reason: 'contact') || !mounted) return;
     _trackEvent('contact_supplier');
     final old = _oldPrice;
     context.push('/messages/new', extra: ChatDraft(
@@ -397,7 +397,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   Future<void> _openCustomize() async {
     final p = _p;
     if (p == null) return;
-    if (!await askLogin(context, reason: 'quote', image: _imgOverride ?? (p.images.isNotEmpty ? p.images.first : null)) || !mounted) return;
+    if (!await askLogin(context, reason: 'quote') || !mounted) return;
     _trackEvent('open_customize');
     final added = await CustomizationSheet.show(
       context,
@@ -428,7 +428,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   Future<void> _likeAfterLogin({bool expired = false}) async {
     final p = _p!;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (!await askLogin(context, reason: 'fav', image: _imgOverride ?? (p.images.isNotEmpty ? p.images.first : null), expired: expired) || !mounted) return;
+    if (!await askLogin(context, reason: 'fav', expired: expired) || !mounted) return;
     final ok = await ref.read(favoritesProvider.notifier).addAfterLogin(p.id.toString());
     if (ok && mounted) setState(() => _wishlisted = true);
     saySaved(messenger, ok ? 'Ajouté à vos favoris' : 'Une erreur est survenue. Réessayez.');
