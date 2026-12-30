@@ -1,6 +1,7 @@
 import '../../state/account_data.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../product_feed.dart';
 import '../models/product.dart';
 import '../models/product_detail.dart';
 import '../models/category.dart';
@@ -111,6 +112,17 @@ class ProductsApi {
     if (includeDescendants) qp['include_descendants'] = 1;
     if (pageSize != null) qp['page_size'] = pageSize;
     return _parseList((await _dio.get('/products/', queryParameters: qp)).data);
+  }
+
+  /// Une page de produits d'une catégorie (sous-catégories comprises). `page` commence à 1.
+  Future<({List<Product> items, bool hasMore})> categoryPage(String categoryId, {int page = 1, int size = 30}) async {
+    final offset = (page - 1) * size;
+    final d = (await _dio.get('/products/', queryParameters: {
+      'category_id': categoryId, 'include_descendants': 1, 'limit': size, 'offset': offset,
+    }))
+        .data;
+    final total = d is Map ? int.tryParse('${d['total'] ?? ''}') ?? 0 : 0;
+    return (items: _parseList(d), hasMore: offset + size < total);
   }
 
   // Recherche texte — équivalent web productsApi.search(query, { category_id, include_descendants }).
@@ -226,7 +238,11 @@ final recommendedProvider =
     FutureProvider.autoDispose<List<Product>>((ref) => forAccount(ref, () => ref.read(productsApiProvider).recommended()));
 final trendingProvider = FutureProvider<List<Product>>((ref) => ref.read(productsApiProvider).trending());
 final categoriesProvider = FutureProvider<List<Category>>((ref) => ref.read(productsApiProvider).categories());
-final categoryProductsProvider = FutureProvider.family<List<Product>, String?>((ref, catId) {
+/// Produits sans fin d'une catégorie ; `null` = le fil « Pour vous ». Gardés en mémoire : y revenir est instantané.
+final categoryFeedProvider = Provider.autoDispose.family<ProductFeed, String?>((ref, catId) {
+  keepForAccount(ref);
   final api = ref.read(productsApiProvider);
-  return catId == null ? api.recommended() : api.list(categoryId: catId, includeDescendants: true, pageSize: 20);
+  final feed = ProductFeed((page) => catId == null ? api.recommendedPage(page: page) : api.categoryPage(catId, page: page));
+  ref.onDispose(feed.dispose);
+  return feed;
 });

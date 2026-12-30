@@ -12,7 +12,9 @@ import '../../core/resellers.dart';
 import '../../core/theme.dart';
 import '../../data/api/business_api.dart';
 import '../../data/models/product.dart';
+import '../../data/product_feed.dart';
 import '../../state/auth_provider.dart';
+import '../../widgets/endless_products.dart';
 import '../../widgets/neutral_refresh.dart';
 import '../../widgets/product_card.dart';
 import '../../widgets/search_header.dart';
@@ -31,70 +33,48 @@ class ResellerScreen extends ConsumerStatefulWidget {
 
 class _ResellerScreenState extends ConsumerState<ResellerScreen> {
   late String _brand = resellerShops.any((s) => s.slug == widget.initialBrand) ? widget.initialBrand! : '';
-  final List<Product> _items = [];
-  int _offset = 0;
-  bool _more = false;
-  bool _loading = false;
-  bool _error = false;
-  int _gen = 0; // ignore les réponses d'un ancien onglet
+  late ProductFeed _feed = _open();
 
   @override
-  void initState() {
-    super.initState();
-    _reload();
+  void dispose() {
+    _feed.dispose();
+    super.dispose();
   }
 
-  List<String> get _slugs => _brand.isEmpty ? resellerShops.map((s) => s.slug).toList() : [_brand];
-
-  Future<void> _reload() async {
-    _gen++;
-    setState(() {
-      _items.clear();
-      _offset = 0;
-      _more = false;
-      _error = false;
-    });
-    await _next();
-  }
-
-  /// Lot suivant : Lexical 1, Florence 1, DSP 1, Lexical 2… (marques mélangées).
-  Future<void> _next() async {
-    if (_loading) return;
-    final gen = _gen;
-    final slugs = _slugs;
+  /// Marques mélangées : Lexical 1, Florence 1, DSP 1, Lexical 2…
+  ProductFeed _open() {
+    final slugs = _brand.isEmpty ? resellerShops.map((s) => s.slug).toList() : [_brand];
     final limit = (_page / slugs.length).ceil();
-    setState(() => _loading = true);
     final api = ref.read(businessApiProvider);
-    final res = await Future.wait(slugs.map((s) async {
-      try {
-        return await api.shopProducts(s, limit: limit, offset: _offset);
-      } catch (_) {
-        return null;
-      }
-    }));
-    if (!mounted || gen != _gen) return;
-    final ok = res.whereType<({List<Product> items, int total})>().toList();
-    setState(() {
-      _loading = false;
-      if (ok.isEmpty) {
-        _error = _items.isEmpty;
-        return;
-      }
-      final seen = {for (final p in _items) p.id};
-      final maxLen = ok.fold<int>(0, (m, r) => r.items.length > m ? r.items.length : m);
-      for (var i = 0; i < maxLen; i++) {
-        for (final r in ok) {
-          if (i < r.items.length && seen.add(r.items[i].id)) _items.add(r.items[i]);
+    return ProductFeed((page) async {
+      final offset = (page - 1) * limit;
+      final res = await Future.wait(slugs.map((s) async {
+        try {
+          return await api.shopProducts(s, limit: limit, offset: offset);
+        } catch (_) {
+          return null;
         }
-      }
-      _more = ok.any((r) => r.total > _offset + limit);
-      _offset += limit;
+      }));
+      final ok = res.whereType<({List<Product> items, int total})>().toList();
+      if (ok.isEmpty) throw Exception('réseau');
+      final longest = ok.fold<int>(0, (m, r) => r.items.length > m ? r.items.length : m);
+      return (
+        items: [for (var i = 0; i < longest; i++) for (final r in ok) if (i < r.items.length) r.items[i]],
+        hasMore: ok.any((r) => r.total > offset + limit),
+      );
     });
+  }
+
+  void _reload() {
+    final old = _feed;
+    setState(() => _feed = _open());
+    // après l'affichage de la nouvelle liste, qui n'écoute alors plus l'ancienne
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
   void _pickBrand(String slug) {
     if (slug == _brand) return;
-    setState(() => _brand = slug);
+    _brand = slug;
     _reload();
   }
 
@@ -140,17 +120,14 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
           Expanded(child: NeutralRefresh(
           onRefresh: () async {
             ref.invalidate(proStatusProvider);
-            await _reload();
+            _reload();
           },
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (n) {
-              if (_more && !_loading && n.metrics.extentAfter < 600) _next();
-              return false;
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(14, 18, 14, 40),
-              children: [
+          child: EndlessView(
+            feeds: [_feed],
+            slivers: (_) => [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(14, 18, 14, 0),
+                sliver: SliverList.list(children: [
                 Text('Espace revendeurs',
                     style: AppTheme.body(size: 30, weight: FontWeight.w700, color: _ink).copyWith(height: 1.08, letterSpacing: -0.9)),
                 const SizedBox(height: 12),
@@ -168,14 +145,10 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
                   ]),
                 ),
                 const SizedBox(height: 18),
-                _grid(),
-                if (_loading && _items.isNotEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 18),
-                    child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: _orange))),
-                  ),
-              ],
-            ),
+                ]),
+              ),
+              _grid(),
+            ],
           ),
         ))]),
       ),
@@ -202,28 +175,10 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
   }
 
   Widget _grid() {
-    if (_error) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 60),
-        child: Column(children: [
-          Text('Impossible de charger les produits.', textAlign: TextAlign.center, style: AppTheme.body(size: 16, color: _sub)),
-          const SizedBox(height: 14),
-          OutlinedButton(
-            onPressed: _reload,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _ink,
-              minimumSize: const Size(0, 50),
-              padding: const EdgeInsets.symmetric(horizontal: 28),
-              shape: const StadiumBorder(),
-              side: const BorderSide(color: Color(0xFFC9CED6)),
-            ),
-            child: Text('Réessayer', style: AppTheme.body(size: 16.5, weight: FontWeight.w700, color: _ink)),
-          ),
-        ]),
-      );
-    }
-    if (_items.isEmpty && _loading) {
-      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    const pad = EdgeInsets.symmetric(horizontal: 14);
+    if (_feed.items.isEmpty && !_feed.done) {
+      if (_feed.failed) return const SliverToBoxAdapter(child: SizedBox(height: 60));   // « Réessayer » s'affiche dessous
+      return SliverPadding(padding: pad, sliver: SliverToBoxAdapter(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         for (var c = 0; c < 2; c++) ...[
           if (c == 1) const SizedBox(width: 10),
           Expanded(
@@ -237,25 +192,16 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
             ]),
           ),
         ],
-      ]);
+      ])));
     }
-    if (_items.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 60),
-        child: Text('Aucun produit pour cette marque.', textAlign: TextAlign.center, style: AppTheme.body(size: 16, color: _sub)),
+    if (_feed.items.isEmpty) {
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 60),
+          child: Text('Aucun produit pour cette marque.', textAlign: TextAlign.center, style: AppTheme.body(size: 16, color: _sub)),
+        ),
       );
     }
-    final left = <Widget>[], right = <Widget>[];
-    for (var i = 0; i < _items.length; i++) {
-      (i.isEven ? left : right).add(Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: ProductCard(product: _items[i]),
-      ));
-    }
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: left)),
-      const SizedBox(width: 10),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: right)),
-    ]);
+    return ProductGridSliver(items: _feed.items, card: (p) => ProductCard(product: p), rowGap: 12, padding: pad);
   }
 }

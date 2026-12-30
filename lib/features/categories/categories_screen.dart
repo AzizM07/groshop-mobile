@@ -11,6 +11,8 @@ import '../../core/theme.dart';
 import '../../data/api/products_api.dart';
 import '../../data/models/category.dart';
 import '../../data/models/product.dart';
+import '../../data/product_feed.dart';
+import '../../widgets/endless_products.dart';
 import '../../widgets/page_tracker.dart';
 import '../../widgets/product_card.dart';
 import '../home/widgets/home_spaces.dart';
@@ -46,7 +48,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
   @override
   Widget build(BuildContext context) {
     final cats = ref.watch(categoriesProvider).valueOrNull ?? const <Category>[];
-    final products = ref.watch(categoryProductsProvider(_activeId));
+    // Catégorie ouverte (tous ses produits), puis le fil « Pour vous » : le panneau n'est jamais vide.
+    final own = _activeId == null ? null : ref.watch(categoryFeedProvider(_activeId));
+    final forYou = ref.watch(categoryFeedProvider(null));
 
     Category? activeCat;
     if (_activeId != null) {
@@ -98,14 +102,17 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                     child: NeutralRefresh(
                       onRefresh: () async {
                         ref.invalidate(categoriesProvider);
-                        ref.invalidate(categoryProductsProvider(_activeId));
+                        if (_activeId != null) ref.invalidate(categoryFeedProvider(_activeId));
+                        ref.invalidate(categoryFeedProvider(null));
                         await ref.read(categoriesProvider.future);
                       },
-                      child: ListView(
+                      child: EndlessView(
                       key: ValueKey(_activeId), // remonte en haut à chaque changement de catégorie
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(10, 12, 10, 24),
-                      children: [
+                      feeds: [if (own != null) own, forYou],
+                      slivers: (context) => [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(10, 12, 10, 0),
+                          sliver: SliverList.list(children: [
                         if (rightTitle != null)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 16),
@@ -149,25 +156,10 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                             },
                           ),
 
-                        // Produits
-                        products.when(
-                          loading: () => const Padding(
-                            padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator(color: _orange))),
-                          error: (_, __) => const SizedBox.shrink(),
-                          data: (all) {
-                            final items = all.take(12).toList();
-                            if (items.isEmpty) return const SizedBox.shrink();
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Container(height: 1, color: const Color(0xFFF0F0F0), margin: const EdgeInsets.fromLTRB(0, 20, 0, 16)),
-                                Text(sectionTitle, style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
-                                const SizedBox(height: 12),
-                                _masonry([for (final p in items) _card(p)]),
-                              ],
-                            );
-                          },
+                          ]),
                         ),
+                        ..._products(sectionTitle, own ?? forYou, const []),
+                        if (own != null && own.done) ..._products('Vous aimerez aussi', forYou, own.items),
                       ],
                     ),
                     ),
@@ -183,21 +175,24 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
 
   Widget _card(Product p) => ProductCard(product: p, promoTab: true, orderButton: true);
 
-  /// 2 colonnes en alternance, chaque tuile à sa hauteur naturelle.
-  Widget _masonry(List<Widget> tiles) {
-    final left = <Widget>[];
-    final right = <Widget>[];
-    for (var i = 0; i < tiles.length; i++) {
-      (i.isEven ? left : right).add(Padding(padding: const EdgeInsets.only(bottom: 14), child: tiles[i]));
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: left)),
-        const SizedBox(width: 10),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: right)),
-      ],
-    );
+  /// Titre + grille. [shown] : produits déjà affichés plus haut.
+  List<Widget> _products(String title, ProductFeed feed, List<Product> shown) {
+    final seen = {for (final p in shown) p.id};
+    final items = seen.isEmpty ? feed.items : [for (final p in feed.items) if (!seen.contains(p.id)) p];
+    if (items.isEmpty) return const [];
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(height: 1, color: const Color(0xFFF0F0F0), margin: const EdgeInsets.fromLTRB(0, 20, 0, 16)),
+            Text(title, style: AppTheme.body(size: 14, weight: FontWeight.w700, color: _ink)),
+            const SizedBox(height: 12),
+          ]),
+        ),
+      ),
+      ProductGridSliver(items: items, card: _card, padding: const EdgeInsets.symmetric(horizontal: 10)),
+    ];
   }
 
   // ── Item de la sidebar ──

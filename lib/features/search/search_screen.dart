@@ -9,7 +9,6 @@ import 'package:groshop/core/scroll_idle.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/config.dart';
 import '../../core/app_links.dart';
@@ -18,6 +17,8 @@ import '../../data/api/api_client.dart' show dioProvider;
 import '../../data/api/products_api.dart';
 import '../../data/models/product.dart';
 import '../../data/models/category.dart';
+import '../../data/product_feed.dart';
+import '../../widgets/endless_products.dart';
 import '../../widgets/product_card.dart';
 import '../../widgets/search_header.dart';
 import '../shell/bottom_bar.dart';
@@ -40,7 +41,9 @@ final searchResultsProvider =
     if (q.isNotEmpty) {
       return await api.search(q, categoryId: cat, includeDescendants: cat != null);
     }
-    return SearchBatch(items: await api.list(categoryId: cat, includeDescendants: true, pageSize: 60));
+    if (cat == null) return const SearchBatch(items: []);
+    final first = await api.categoryPage(cat, size: _catPage);
+    return SearchBatch(items: first.items, hasMore: first.hasMore);
   } catch (_) {
     link?.close();
     rethrow;
@@ -57,6 +60,9 @@ final searchBannerProvider = FutureProvider.autoDispose.family<CategoryBanner?, 
     return null;
   }
 });
+
+/// Produits demandés à la fois dans une catégorie.
+const _catPage = 40;
 
 // ─────────────────────────── Bannière (même source que le web) ───────────────────────────
 
@@ -382,18 +388,15 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
   bool _sortBySold = false;     // catégorie de 1er niveau (barre simple)
   String _sort = 'relevance';   // recherche / sous-catégorie (barre filtres)
   _Facets _facets = _Facets();
-  // Pages suivantes de la recherche (« Voir plus de résultats »)
+  // Pages suivantes de la recherche ou de la catégorie, chargées toutes seules avant la fin
   final List<Product> _more = [];
   SearchBatch? _batch;
   int _page = 1;
   bool _hasMore = false;
-  bool _loadingMore = false;
+  bool _loadingMore = false, _moreFailed = false;
   // Produits sans fin sous une recherche vide ou terminée (fil « Pour vous »)
-  final List<Product> _feed = [];
-  int _feedPage = 0;
-  bool _feedMore = true, _feedLoading = false, _feedFailed = false;
+  late ProductFeed _feed = ref.read(categoryFeedProvider(null));
   bool _feedOn = false;         // l'écran affiché a besoin du fil
-  static const _feedAhead = 3500.0;
   List<Product>? _facetSource;  // pour réinitialiser les facettes si les résultats changent
 
   @override
@@ -406,74 +409,45 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
         _scrolled = s;
         widget.onScrolled?.call(s);
       }
-      if (!_feedFailed) _feedIfNear();
+      _nearEnd();
     });
+    _feed.addListener(_feedChanged);
   }
 
-  /// Page suivante du fil dès qu'on approche du bas (ou que l'écran n'est pas rempli).
-  void _feedIfNear() {
-    if (!mounted || !_feedOn || !_scroll.hasClients) return;
-    if (_scroll.position.pixels > _scroll.position.maxScrollExtent - _feedAhead) _loadFeed();
+  void _feedChanged() {
+    if (mounted && _feedOn) setState(() {});
   }
 
-  Future<void> _loadFeed() async {
-    if (_feedLoading || !_feedMore) return;
-    _feedLoading = true;
-    if (_feedFailed) setState(() => _feedFailed = false);
-    try {
-      final res = await ref.read(productsApiProvider).recommendedPage(page: _feedPage + 1, pageSize: 30);
-      if (!mounted) return;
-      final seen = {for (final p in _feed) p.id};
-      final fresh = res.items.where((p) => seen.add(p.id)).toList();
-      setState(() {
-        _feedPage += 1;
-        _feed.addAll(fresh);
-        _feedMore = res.hasMore && fresh.isNotEmpty;
-        _feedLoading = false;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) => _feedIfNear());
-    } catch (_) {
-      if (mounted) setState(() { _feedLoading = false; _feedFailed = true; });
+  /// On approche du bas (ou l'écran n'est pas rempli) : suite des résultats, sinon suite du fil.
+  void _nearEnd() {
+    if (!mounted || !_scroll.hasClients || _scroll.position.extentAfter > endlessAhead) return;
+    if (_batch != null && _hasMore) {
+      if (!_moreFailed) _loadMore();
+    } else if (_feedOn && !_feed.failed) {
+      _feed.next();
     }
   }
+
+  Widget _card(Product p) => ProductCard(product: p, style: CardStyle.search);
 
   /// Titre + grille des produits proposés, sans fin. `shown` : déjà affichés plus haut.
   List<Widget> _endless(String title, List<Product> first, List<Product> shown) {
     _feedOn = true;
-    if (_feedPage == 0 && !_feedLoading && !_feedFailed) {
-      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadFeed(); });
-    }
     final seen = {for (final p in shown) p.id};
-    final items = [for (final p in [...first, ..._feed]) if (seen.add(p.id)) p];
+    final items = [for (final p in [...first, ..._feed.items]) if (seen.add(p.id)) p];
     return [
       if (items.isNotEmpty) ...[
         SliverPadding(
           padding: EdgeInsets.fromLTRB(12, shown.isEmpty ? 4 : 22, 12, 10),
           sliver: SliverToBoxAdapter(child: Text(title, style: AppTheme.body(size: 15, weight: FontWeight.w600, color: _ink))),
         ),
-        SliverPadding(
+        ProductGridSliver(
+          items: items, card: _card, gap: 8,
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          sliver: SliverMasonryGrid.count(
-            crossAxisCount: 2,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 14,
-            childCount: items.length,
-            itemBuilder: (_, i) => ProductCard(key: ValueKey(items[i].id), product: items[i], style: CardStyle.search),
-          ),
         ),
       ],
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 20, 12, 40),
-          child: Center(
-            child: _feedFailed
-                ? _ExtraChip(label: 'Réessayer', onTap: _loadFeed)
-                : _feedMore
-                    ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4, color: Color(0xFFFF8A00)))
-                    : const SizedBox.shrink(),
-          ),
-        ),
-      ),
+      SliverToBoxAdapter(child: EndlessTail(active: !_feed.done, failed: _feed.failed, onRetry: _feed.next)),
+      const SliverToBoxAdapter(child: SizedBox(height: 24)),
     ];
   }
 
@@ -491,6 +465,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
 
   @override
   void dispose() {
+    _feed.removeListener(_feedChanged);
     _scroll.dispose();
     super.dispose();
   }
@@ -503,6 +478,12 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
 
   @override
   Widget build(BuildContext context) {
+    final feed = ref.watch(categoryFeedProvider(null));
+    if (!identical(feed, _feed)) {               // langue ou compte changé : nouveau fil
+      _feed.removeListener(_feedChanged);
+      _feed = feed..addListener(_feedChanged);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());   // écran pas encore rempli
     final categories = ref.watch(categoriesProvider).valueOrNull ?? const <Category>[];
     final q = widget.query?.trim() ?? '';
     final cat = (widget.categoryId?.isNotEmpty ?? false) ? widget.categoryId : null;
@@ -567,6 +548,7 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
                 _more.clear();
                 _page = 1;
                 _hasMore = batch.hasMore;
+                _moreFailed = false;
                 _facets = _Facets();
               }
               return _results(_more.isEmpty ? batch.items : [...batch.items, ..._more], q, catObj, subs, activeSubObj,
@@ -681,7 +663,9 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
           ),
         ),
 
-      if (list.isEmpty)
+      if (list.isEmpty && _hasMore)
+        const SliverToBoxAdapter(child: SizedBox(height: 40))   // on cherche encore dans les pages suivantes
+      else if (list.isEmpty)
         SliverToBoxAdapter(child: _EmptyState(
           icon: q.isNotEmpty ? '🔍' : '📦',
           title: 'Aucun résultat',
@@ -692,37 +676,20 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
                   : q.isNotEmpty
                       ? 'Aucun produit ne correspond à « $q ».'
                       : 'Aucun produit dans cette catégorie pour le moment.',
-          wanted: q.isNotEmpty && raw.isEmpty,
+          wanted: raw.isEmpty ? q : '',
           action: raw.isNotEmpty && showFilterBar && _facets.activeCount(bounds) > 0
               ? ('Effacer les filtres', () => setState(() => _facets = _Facets()))
-              : q.isNotEmpty
-                  ? ('Demander ce produit aux fournisseurs',
-                      () => context.push('/je-cherche?nouveau=1&q=${Uri.encodeQueryComponent(q)}'))
-                  : null,
+              : null,
         ))
       else
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(8, 8, 8, q.isEmpty ? 40 : _hasMore ? 18 : 0),
-          sliver: SliverMasonryGrid.count(
-            crossAxisCount: 2,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 14,
-            childCount: list.length,
-            itemBuilder: (_, i) => ProductCard(product: list[i], style: CardStyle.search),
-          ),
-        ),
+        ProductGridSliver(items: list, card: _card, gap: 8, padding: const EdgeInsets.all(8)),
 
-      if (q.isNotEmpty && list.isNotEmpty && _hasMore)
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 60),
-            child: Center(child: _ExtraChip(label: _loadingMore ? 'Chargement…' : 'Voir plus de résultats', onTap: () => _loadMore(q))),
-          ),
-        ),
+      if (_hasMore)
+        SliverToBoxAdapter(child: EndlessTail(active: true, failed: _moreFailed, onRetry: _loadMore)),
 
       if (raw.isEmpty)
         ..._fallback()
-      else if (q.isNotEmpty && !_hasMore)
+      else if (!_hasMore)
         ..._endless('Vous aimerez aussi', const [], raw),
     ];
   }
@@ -750,26 +717,33 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
     ];
   }
 
-  Future<void> _loadMore(String q) async {
-    if (_loadingMore || !_hasMore || q.isEmpty) return;
+  Future<void> _loadMore() async {
     final batch = _batch;
-    setState(() => _loadingMore = true);
+    if (_loadingMore || !_hasMore || batch == null) return;
+    _loadingMore = true;
+    if (_moreFailed) setState(() => _moreFailed = false);
     try {
-      final cat = widget.categoryId;
-      final next = await ref.read(productsApiProvider).search(q,
-          categoryId: cat, includeDescendants: cat != null, page: _page + 1);
-      if (!mounted || !identical(batch, _batch)) return;
-      final seen = {for (final p in batch!.items) p.id, for (final p in _more) p.id};
-      _more.addAll(next.items.where((p) => seen.add(p.id)));
-      _page += 1;
-      _hasMore = next.hasMore;
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Connexion impossible. Réessayez.')));
+      final q = widget.query?.trim() ?? '', cat = widget.categoryId ?? '';
+      final api = ref.read(productsApiProvider);
+      final List<Product> items;
+      final bool more;
+      if (q.isEmpty) {
+        final r = await api.categoryPage(cat, page: _page + 1, size: _catPage);
+        (items, more) = (r.items, r.hasMore);
+      } else {
+        final r = await api.search(q, categoryId: cat.isEmpty ? null : cat, includeDescendants: cat.isNotEmpty, page: _page + 1);
+        (items, more) = (r.items, r.hasMore);
       }
+      if (!mounted || !identical(batch, _batch)) return;   // autre recherche entre-temps
+      final seen = {for (final p in batch.items) p.id, for (final p in _more) p.id};
+      _more.addAll(items.where((p) => seen.add(p.id)));
+      _page += 1;
+      _hasMore = more;
+    } catch (_) {
+      if (identical(batch, _batch)) _moreFailed = true;
     } finally {
-      if (mounted) setState(() => _loadingMore = false);
+      _loadingMore = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -1257,8 +1231,8 @@ class _EmptyState extends StatelessWidget {
   final String title;
   final String text;
   final (String, VoidCallback)? action;
-  final bool wanted; // petit label vers « Je cherche »
-  const _EmptyState({required this.icon, required this.title, required this.text, this.action, this.wanted = false});
+  final String wanted; // produit cherché : bouton vers « Je cherche », déjà rempli
+  const _EmptyState({required this.icon, required this.title, required this.text, this.action, this.wanted = ''});
 
   @override
   Widget build(BuildContext context) {
@@ -1290,9 +1264,9 @@ class _EmptyState extends StatelessWidget {
                 style: AppTheme.body(size: 14, weight: FontWeight.w700, color: Colors.white)),
           ),
         ],
-        if (wanted) ...[
+        if (wanted.isNotEmpty) ...[
           const SizedBox(height: 12),
-          WantedLabel(onTap: () => context.push('/je-cherche')),
+          WantedLabel(onTap: () => context.push('/je-cherche?nouveau=1&q=${Uri.encodeQueryComponent(wanted)}')),
         ],
       ]),
     );

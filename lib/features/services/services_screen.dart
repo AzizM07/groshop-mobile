@@ -54,7 +54,7 @@ class _ServicesScreenState extends ConsumerState<ServicesScreen> {
     super.initState();
     _load();
     _scroll.addListener(() {
-      if (_scroll.position.extentAfter < 700) _more();
+      if (_scroll.position.extentAfter < 2400) _more();
     });
   }
 

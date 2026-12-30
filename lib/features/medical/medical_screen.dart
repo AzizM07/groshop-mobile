@@ -117,7 +117,7 @@ class _MedicalScreenState extends ConsumerState<MedicalScreen> {
     _load();
     if (!_browsing) _loadNews();
     _scroll.addListener(() {
-      if (_scroll.position.extentAfter < 700) _more();
+      if (_scroll.position.extentAfter < 2400) _more();
     });
     if (widget.typing) WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   }

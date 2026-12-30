@@ -63,7 +63,7 @@ class _LangRebuilderState extends State<_LangRebuilder> {
       c.invalidate(recommendedProvider);
       c.invalidate(trendingProvider);
       c.invalidate(categoriesProvider);
-      c.invalidate(categoryProductsProvider);
+      c.invalidate(categoryFeedProvider);
       c.invalidate(plansProvider);
       c.invalidate(mySubscriptionProvider);
       c.invalidate(notifInboxProvider);
