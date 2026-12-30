@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/app_ping.dart';
 import 'core/app_update.dart';
+import 'core/bugs.dart';
 import 'core/i18n/i18n.dart';
 import 'core/push_service.dart';
 import 'data/api/api_client.dart';
@@ -19,6 +20,7 @@ import 'routing/app_router.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Bugs.watch(); // BUGS_V1 : les erreurs arrivent dans l'admin (Publicités → Bugs)
   // Cache d'images plus grand : les photos déjà vues se réaffichent sans retélécharger.
   PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024;
   PaintingBinding.instance.imageCache.maximumSize = 1500;
@@ -53,6 +55,8 @@ Future<void> main() async {
     dioProvider.overrideWithValue(dio),
     sharedPreferencesProvider.overrideWithValue(prefs),
   ]);
+
+  Bugs.start(dio, prefs, () => container.read(routerProvider).routerDelegate.currentConfiguration.uri.path);
 
   // Notifications prêtes quand Firebase l'est (sans bloquer le premier écran).
   final pushReady = firebaseF.then((ok) async {

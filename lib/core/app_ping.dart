@@ -27,16 +27,22 @@ class AppPing {
     return List.generate(32, (_) => r.nextInt(16).toRadixString(16)).join();
   }
 
+  /// Numéro au hasard de ce téléphone, créé une seule fois.
+  static Future<String> deviceId(SharedPreferences prefs) async {
+    var id = prefs.getString(_kId);
+    if (id == null || id.length < 16) {
+      id = _newId();
+      await prefs.setString(_kId, id);
+    }
+    return id;
+  }
+
   static Future<void> ping(Dio dio, SharedPreferences prefs, {int seconds = 0}) async {
     if (seconds > 0) prefs.setInt(_kSec, (prefs.getInt(_kSec) ?? 0) + seconds);
     if (_busy) return; // un envoi est déjà en cours : ce temps partira avec le suivant
     _busy = true;
     try {
-      var id = prefs.getString(_kId);
-      if (id == null || id.length < 16) {
-        id = _newId();
-        await prefs.setString(_kId, id);
-      }
+      final id = await deviceId(prefs);
       final sent = min(prefs.getInt(_kSec) ?? 0, 3600);
       await dio.post('/analytics/app-ping/', data: {
         'install_id': id,
