@@ -91,6 +91,8 @@ class _SnowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Toute première image : le téléphone n'a pas encore donné la taille de l'écran (0 x 0), rien à dessiner.
+    if (size.isEmpty) return;
     final t = time.value;
     final h = size.height + 20;
     for (final f in flakes) {
