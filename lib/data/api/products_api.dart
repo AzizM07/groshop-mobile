@@ -114,6 +114,10 @@ class ProductsApi {
     return _parseList((await _dio.get('/products/', queryParameters: qp)).data);
   }
 
+  /// Premiers produits d'une boutique.
+  Future<List<Product>> ofSupplier(String slug, {int limit = 8}) async =>
+      _parseList((await _dio.get('/products/', queryParameters: {'supplier': slug, 'limit': limit})).data);
+
   /// Une page de produits d'une catégorie (sous-catégories comprises). `page` commence à 1.
   Future<({List<Product> items, bool hasMore})> categoryPage(String categoryId, {int page = 1, int size = 30}) async {
     final offset = (page - 1) * size;
@@ -238,6 +242,16 @@ final recommendedProvider =
     FutureProvider.autoDispose<List<Product>>((ref) => forAccount(ref, () => ref.read(productsApiProvider).recommended()));
 final trendingProvider = FutureProvider<List<Product>>((ref) => ref.read(productsApiProvider).trending());
 final categoriesProvider = FutureProvider<List<Category>>((ref) => ref.read(productsApiProvider).categories());
+/// Produits des fournisseurs du panier (noms courts séparés par « , »), un de chaque à tour de rôle : une seule page.
+final cartSuppliersFeedProvider = Provider.autoDispose.family<ProductFeed, String>((ref, slugs) {
+  final api = ref.read(productsApiProvider);
+  final feed = ProductFeed((_) async {
+    final lists = await Future.wait(slugs.split(',').where((s) => s.isNotEmpty).map((s) => api.ofSupplier(s).catchError((_) => <Product>[])));
+    return (items: [for (var i = 0; i < 8; i++) for (final l in lists) if (i < l.length) l[i]], hasMore: false);
+  });
+  ref.onDispose(feed.dispose);
+  return feed;
+});
 /// Produits sans fin d'une catégorie ; `null` = le fil « Pour vous ». Gardés en mémoire : y revenir est instantané.
 final categoryFeedProvider = Provider.autoDispose.family<ProductFeed, String?>((ref, catId) {
   keepForAccount(ref);

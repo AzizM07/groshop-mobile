@@ -6,16 +6,17 @@ import 'package:groshop/core/i18n/i18n.dart';
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/dates.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
 import '../auth/ask_login.dart';
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart' show dioProvider;
-import '../../data/api/products_api.dart' show recommendedProvider;
+import '../../data/api/products_api.dart' show cartSuppliersFeedProvider, categoryFeedProvider;
 import '../../data/models/cart.dart';
 import '../../state/auth_provider.dart';
 import '../../state/cart_provider.dart';
+import '../../data/models/product.dart';
+import '../../widgets/endless_products.dart';
 import '../../widgets/product_card.dart';
 import '../checkout/checkout_screen.dart' show CheckoutLine;
 import '../../widgets/neutral_refresh.dart';
@@ -78,6 +79,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   // « Tout » décoché + ajout d'un produit ne recoche donc PAS les anciens articles.
   static final Set<String> _selected = {};
   static final Set<String> _known = {};
+
+  // « Vous aimerez aussi » : ce qui était dans le panier à l'ouverture. Un produit ajouté d'ici ne disparaît pas sous le doigt.
+  Set<String>? _inCart;
+  String _slugs = '';
 
   void _syncSelection(List<CartItem> items) {
     // Les nouveaux articles sont sélectionnés par défaut ; ceux que
@@ -143,6 +148,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       return const Scaffold(backgroundColor: _bg, body: Center(child: CircularProgressIndicator(color: _orange)));
     }
     if (cart.items.isEmpty) {
+      _inCart = null;
       return _EmptyCart(
         isGuest: false,
         onLogin: () => askLogin(context, reason: 'cart'),
@@ -152,6 +158,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
 
     _syncSelection(cart.items);
+    if (_inCart == null) {
+      _inCart = {for (final i in cart.items) i.productId};
+      _slugs = {for (final i in cart.items) if ((i.supplier?.slug ?? '').isNotEmpty) i.supplier!.slug!}.take(3).join(',');
+    }
+    final same = ref.watch(cartSuppliersFeedProvider(_slugs)), forYou = ref.watch(categoryFeedProvider(null));
 
     // groupe par fournisseur
     final groups = <String, List<CartItem>>{};
@@ -175,12 +186,18 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 ref.invalidate(_deliveryAddressProvider);
                 return ref.read(cartProvider.notifier).refresh();
               },
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-                children: [
-                  if (isGuestUser) _guestBand() else _addressLine(),
-                  for (final e in groups.entries) _supplierGroup(e.value, ship),
+              child: EndlessView(
+                feeds: [same, forYou],
+                bottom: 16,
+                slivers: (_) => [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+                    sliver: SliverList.list(children: [
+                      if (isGuestUser) _guestBand() else _addressLine(),
+                      for (final e in groups.entries) _supplierGroup(e.value, ship),
+                    ]),
+                  ),
+                  ..._alsoLike(_moreFor(same.items, forYou.items, _inCart!)),
                 ],
               ),
             ),
@@ -595,12 +612,37 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       );
 }
 
+/// Sans doublon, et sans ce qui est déjà dans le panier.
+List<Product> _moreFor(List<Product> same, List<Product> forYou, Set<String> skip) {
+  final seen = {...skip};
+  return [for (final p in same.followedBy(forYou)) if (seen.add(p.id)) p];
+}
+
+/// Titre et grille « Vous aimerez aussi », construite au fil du défilement.
+List<Widget> _alsoLike(List<Product> products) => [
+      if (products.isNotEmpty) ...[
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
+            child: Text('Vous aimerez aussi', style: AppTheme.body(size: 16, weight: FontWeight.w600, color: _ink)),
+          ),
+        ),
+        ProductGridSliver(
+          items: products,
+          gap: 8,
+          rowGap: 8,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          card: (p) => ProductCard(product: p),
+        ),
+      ],
+    ];
+
 // ═══════════════════════ Panier vide (comme le web) ═══════════════════════
 /// • Invité : animation, « Votre panier est vide », message de connexion,
 ///   boutons « Se connecter » + « Créer un compte ».
 /// • Connecté sans article : même écran avec « Découvrir les produits ».
 /// • En dessous : « Vous aimerez aussi » — même provider que l'accueil
-///   (recommendedProvider), donc affichage instantané si l'accueil est chargé.
+///   (categoryFeedProvider), sans fin : la suite se charge avant d'arriver au bout.
 class _EmptyCart extends ConsumerWidget {
   final bool isGuest;
   final VoidCallback onLogin;
@@ -615,8 +657,7 @@ class _EmptyCart extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final reco = ref.watch(recommendedProvider);
-    final products = reco.valueOrNull ?? const [];
+    final forYou = ref.watch(categoryFeedProvider(null));
 
     return Scaffold(
       backgroundColor: _bg,
@@ -636,9 +677,9 @@ class _EmptyCart extends ConsumerWidget {
           Expanded(
             child: NeutralRefresh(
               onRefresh: () => ref.read(cartProvider.notifier).refresh(),
-              child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
+              child: EndlessView(
+              feeds: [forYou],
+              slivers: (_) => [
                 SliverToBoxAdapter(
                   child: Container(
                   decoration: const BoxDecoration(
@@ -697,32 +738,7 @@ class _EmptyCart extends ConsumerWidget {
                 ),
                 ),
 
-                // ── « Vous aimerez aussi » ──
-                if (products.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
-                      child: Text('Vous aimerez aussi',
-                          style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _ink)),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                    sliver: SliverMasonryGrid.count(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      childCount: products.length,
-                      itemBuilder: (_, i) => ProductCard(product: products[i]),
-                    ),
-                  ),
-                ] else if (reco.isLoading)
-                  const SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Center(child: CircularProgressIndicator(color: _orange)),
-                    ),
-                  ),
+                ..._alsoLike(forYou.items),
               ],
               ),
             ),
