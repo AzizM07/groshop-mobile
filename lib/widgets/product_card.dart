@@ -14,6 +14,7 @@ import '../data/tracking/ads_tracker.dart';
 import '../state/auth_provider.dart';
 import '../state/cart_provider.dart';
 import '../state/favorites_provider.dart';
+import '../features/auth/ask_login.dart';
 
 const _orange = Color(0xFFFF7A2B); // médailles (orange du logo)
 const _ink = Color(0xFF0F1419);
@@ -169,7 +170,7 @@ class ProductCard extends StatelessWidget {
                     if (search)
                       Positioned(right: 0, bottom: 0, child: QuickCartButton(product: p))
                     else
-                      PositionedDirectional(end: 0, bottom: 0, child: FavoriteHeart(productId: p.id.toString())),
+                      PositionedDirectional(end: 0, bottom: 0, child: FavoriteHeart(productId: p.id.toString(), image: p.primaryImage)),
                   ]),
                 ),
               ),
@@ -594,11 +595,12 @@ class _OrderPillState extends ConsumerState<OrderPill> with _QuickAdd {
 }
 
 /// FAV_HEART_V36 : cœur des favoris en bas de la photo (comme le site).
-/// Visiteur → page de connexion. Caché pour les comptes fournisseurs.
+/// Visiteur → il se connecte sur place, puis le favori est ajouté. Caché pour les comptes fournisseurs.
 class FavoriteHeart extends ConsumerWidget {
-  const FavoriteHeart({super.key, required this.productId});
+  const FavoriteHeart({super.key, required this.productId, this.image});
 
   final String productId;
+  final String? image;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -612,9 +614,13 @@ class FavoriteHeart extends ConsumerWidget {
       label: tr('Favori'),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () {
+        onTap: () async {
           if (!logged) {
-            context.push('/login');
+            final box = ProviderScope.containerOf(context, listen: false);
+            final messenger = ScaffoldMessenger.maybeOf(context);
+            if (!await askLogin(context, reason: 'fav', image: image)) return;
+            final ok = await box.read(favoritesProvider.notifier).addAfterLogin(productId);
+            saySaved(messenger, ok ? 'Ajouté à vos favoris' : 'Une erreur est survenue. Réessayez.');
             return;
           }
           ref.read(favoritesProvider.notifier).toggle(productId);

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme.dart';
+import '../../auth/ask_login.dart';
 import '../../../data/api/customization_api.dart';
 import '../../../data/models/product_detail.dart';
 import '../../../state/cart_provider.dart';
@@ -212,8 +213,8 @@ class _CustomizationSheetState extends ConsumerState<CustomizationSheet> {
       }
     } catch (e) {
       if (e is DioException && e.response?.statusCode == 401) {
-        nav.pop(false);
-        router.push('/login');
+        // Session finie : il se reconnecte par-dessus, ce qu'il a rempli reste là, et la demande repart
+        if (mounted && await askLogin(context, reason: 'quote', expired: true) && mounted) return _submit();
         return;
       }
       if (mounted) setState(() => _error = apiErrorMessage(e, 'Une erreur est survenue.'));

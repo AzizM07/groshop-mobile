@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:groshop/core/i18n/text.dart';
 
 import '../../core/resellers.dart';
+import '../auth/ask_login.dart';
 import '../../core/theme.dart';
 import '../../data/api/business_api.dart';
 import '../../data/models/product.dart';
@@ -98,7 +99,9 @@ class _ResellerScreenState extends ConsumerState<ResellerScreen> {
       head = SizedBox(
         height: 50,
         child: ElevatedButton(
-          onPressed: () => context.push(user == null ? '/login' : proVerifyPath),
+          onPressed: () async {
+            if (await askLogin(context, reason: 'pro') && context.mounted) context.push(proVerifyPath);
+          },
           style: ElevatedButton.styleFrom(
             elevation: 0,
             backgroundColor: _orange,

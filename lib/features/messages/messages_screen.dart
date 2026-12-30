@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:groshop/core/gs_icons.dart';
 import 'package:groshop/core/i18n/text.dart';
 import '../../core/theme.dart';
+import '../auth/ask_login.dart';
 import '../../data/models/messaging_models.dart';
 import '../../state/auth_provider.dart';
 import '../../state/conversation_provider.dart';
@@ -34,7 +35,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
             const SizedBox(height: 12),
             Text('Connectez-vous pour voir vos messages.', style: AppTheme.body(size: 14, color: chatMute)),
             const SizedBox(height: 14),
-            ElevatedButton(onPressed: () => context.push('/login'), child: const Text('Se connecter')),
+            ElevatedButton(onPressed: () => askLogin(context, reason: 'messages'), child: const Text('Se connecter')),
           ]),
         ),
       );

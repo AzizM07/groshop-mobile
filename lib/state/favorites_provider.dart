@@ -49,6 +49,20 @@ class FavoritesNotifier extends Notifier<Set<String>> {
     state = next;
   }
 
+  /// Ajouté juste après la connexion : le cœur se remplit et la liste du compte est relue. Faux si refusé.
+  Future<bool> addAfterLogin(String id) async {
+    try {
+      await ref.read(productsApiProvider).addFavorite(id);
+    } catch (_) {
+      return false;
+    }
+    setLocal(id, true);
+    _at = DateTime.fromMillisecondsSinceEpoch(0);
+    _loading = false;
+    refresh();
+    return true;
+  }
+
   Future<void> toggle(String id) async {
     final add = !state.contains(id);
     final uid = _uid;

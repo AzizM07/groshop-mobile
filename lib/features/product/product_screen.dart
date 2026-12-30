@@ -1,6 +1,7 @@
 import 'package:groshop/core/gs_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:groshop/core/app_image_cache.dart';
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:groshop/core/i18n/content_direction.dart';
@@ -19,6 +20,7 @@ import '../../data/api/supplier_api.dart';
 import '../../state/auth_provider.dart';
 import '../../state/cart_provider.dart';
 import '../../state/favorites_provider.dart'; // FAV_HEART_V36
+import '../auth/ask_login.dart';
 import '../../data/models/product.dart';
 import '../../data/models/product_detail.dart';
 import '../../widgets/page_tracker.dart';
@@ -363,7 +365,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   /// « Contacter la boutique » : ouvre le fil BROUILLON (comme le web).
   /// Rien n'est créé en base ici : si une conversation existe déjà pour ce
   /// produit, le brouillon bascule dessus ; sinon elle naît au 1er message.
-  void _contactSupplier() {
+  Future<void> _contactSupplier() async {
     final p = _p;
     if (p == null) return;
     final slug = p.supplierSlug;
@@ -373,11 +375,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
       );
       return;
     }
-    final user = ref.read(authProvider).valueOrNull?.user;
-    if (user == null) {
-      context.push('/login');
-      return;
-    }
+    if (!await askLogin(context, reason: 'contact', image: _imgOverride ?? (p.images.isNotEmpty ? p.images.first : null)) || !mounted) return;
     _trackEvent('contact_supplier');
     final old = _oldPrice;
     context.push('/messages/new', extra: ChatDraft(
@@ -399,11 +397,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
   Future<void> _openCustomize() async {
     final p = _p;
     if (p == null) return;
-    final user = ref.read(authProvider).valueOrNull?.user;
-    if (user == null) {
-      context.push('/login');
-      return;
-    }
+    if (!await askLogin(context, reason: 'quote', image: _imgOverride ?? (p.images.isNotEmpty ? p.images.first : null)) || !mounted) return;
     _trackEvent('open_customize');
     final added = await CustomizationSheet.show(
       context,
@@ -430,15 +424,28 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
     );
   }
 
+  /// Pas connecté : il se connecte sur place, puis le favori est ajouté.
+  Future<void> _likeAfterLogin({bool expired = false}) async {
+    final p = _p!;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (!await askLogin(context, reason: 'fav', image: _imgOverride ?? (p.images.isNotEmpty ? p.images.first : null), expired: expired) || !mounted) return;
+    final ok = await ref.read(favoritesProvider.notifier).addAfterLogin(p.id.toString());
+    if (ok && mounted) setState(() => _wishlisted = true);
+    saySaved(messenger, ok ? 'Ajouté à vos favoris' : 'Une erreur est survenue. Réessayez.');
+  }
+
   Future<void> _toggleWishlist() async {
+    if (ref.read(authProvider).valueOrNull?.user == null) return _likeAfterLogin();
     final next = !_wishlisted;
     setState(() => _wishlisted = next);
     try {
       final api = ref.read(productsApiProvider);
       next ? await api.addFavorite(_p!.id) : await api.removeFavorite(_p!.id);
       ref.read(favoritesProvider.notifier).setLocal(_p!.id.toString(), next); // cœur des cartes à jour
-    } catch (_) {
-      if (mounted) setState(() => _wishlisted = !next);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _wishlisted = !next);
+      if (next && e is DioException && e.response?.statusCode == 401) _likeAfterLogin(expired: true);
     }
   }
 
@@ -1298,11 +1305,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
 
   /// « Voir le prix » : connexion d'abord si besoin, puis la vérification du compte pro.
   Future<void> _openProVerification() async {
-    final user = ref.read(authProvider).valueOrNull?.user;
-    if (user == null) {
-      context.push('/login');
-      return;
-    }
+    if (!await askLogin(context, reason: 'pro') || !mounted) return;
     await context.push(proVerifyPath);
     if (!mounted) return;
     ref.invalidate(proStatusProvider);
@@ -1905,17 +1908,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
             )),
       );
 
-  void _reportReview(String reviewId) {
-    final loggedIn = ref.read(authProvider).valueOrNull?.isAuthenticated ?? false;
-    if (!loggedIn) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Connexion requise.'),
-          action: SnackBarAction(label: tr('Se connecter'), onPressed: () => context.push('/login')),
-        ),
-      );
-      return;
-    }
+  Future<void> _reportReview(String reviewId) async {
+    if (!await askLogin(context) || !mounted) return;
     showReportSheet(context, targetType: 'review', targetId: reviewId, title: 'Signaler cet avis');
   }
 

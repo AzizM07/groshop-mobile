@@ -61,6 +61,7 @@ import '../widgets/page_tracker.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   final Ref _ref;
+  bool _wasIn = false;
   _RouterNotifier(this._ref) {
     _ref.listen(authProvider, (_, __) => notifyListeners());
   }
@@ -98,9 +99,13 @@ class _RouterNotifier extends ChangeNotifier {
 
     if (!loggedIn) {
       if (supplierBrowsing.value) Future.microtask(() => supplierBrowsing.value = false);
+      final leaving = _wasIn; // vient de se déconnecter : la page d'avant n'est pas à rouvrir
+      _wasIn = false;
+      if (protected && !leaving) AfterLogin.remember(state.uri.toString());
       return protected ? '/login' : null;
     }
 
+    _wasIn = true;
     if (isSupplier && !supplierBrowsing.value && (loc == '/' || loc.startsWith('/dashboard'))) return '/supplier';
 
     if (loc.startsWith('/supplier')) {

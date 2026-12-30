@@ -4,10 +4,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:groshop/core/i18n/text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
 import '../../../data/api/questions_api.dart';
 import '../../../state/auth_provider.dart';
+import '../../auth/ask_login.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
 const _orange = Color(0xFFFF7A2B);
@@ -102,18 +102,14 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
   bool get _loggedIn =>
       ref.read(authProvider).valueOrNull?.isAuthenticated ?? false;
 
-  void _promptLogin() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Connexion requise.'),
-        action: SnackBarAction(label: tr('Se connecter'), onPressed: () => context.push('/login')),
-      ),
-    );
+  /// Connexion sur place, puis [then] (ouvrir le champ, « utile »…).
+  Future<void> _promptLogin([VoidCallback? then, bool expired = false]) async {
+    if (await askLogin(context, reason: 'question', expired: expired) && mounted) then?.call();
   }
 
   void _onError(Object e) {
     if (e is DioException && e.response?.statusCode == 401) {
-      _promptLogin();
+      _promptLogin(null, true);
       return;
     }
     if (mounted) {
@@ -380,7 +376,7 @@ class _QuestionsSectionState extends ConsumerState<QuestionsSection> {
               width: double.infinity,
               child: OutlinedButton(
                 onPressed: () {
-                  if (!loggedIn) { _promptLogin(); return; }
+                  if (!loggedIn) { _promptLogin(() => setState(() => _askOpen = true)); return; }
                   setState(() => _askOpen = true);
                 },
                 style: OutlinedButton.styleFrom(
@@ -416,7 +412,7 @@ class _QuestionCard extends StatefulWidget {
   final QQuestion question;
   final bool isTop;
   final bool loggedIn;
-  final VoidCallback onGoLogin;
+  final ValueChanged<VoidCallback> onGoLogin;
   final VoidCallback onLikeQuestion;
   final ValueChanged<QAnswer> onLikeAnswer;
   final VoidCallback onReportQuestion;
@@ -480,7 +476,7 @@ class _QuestionCardState extends State<_QuestionCard> {
             isMine: q.isMine,
             liked: q.hasLiked,
             likes: q.likesCount,
-            onLike: () => widget.loggedIn ? widget.onLikeQuestion() : widget.onGoLogin(),
+            onLike: () => widget.loggedIn ? widget.onLikeQuestion() : widget.onGoLogin(widget.onLikeQuestion),
             onReport: widget.onReportQuestion,
             onDelete: widget.onDeleteQuestion,
           ),
@@ -508,7 +504,7 @@ class _QuestionCardState extends State<_QuestionCard> {
                     padding: const EdgeInsetsDirectional.only(top: 10, start: 18),
                     child: OutlinedButton(
                       onPressed: () {
-                        if (!widget.loggedIn) { widget.onGoLogin(); return; }
+                        if (!widget.loggedIn) { widget.onGoLogin(() { if (mounted) setState(() => _replyOpen = true); }); return; }
                         setState(() => _replyOpen = true);
                       },
                       style: OutlinedButton.styleFrom(
@@ -574,7 +570,7 @@ class _QuestionCardState extends State<_QuestionCard> {
             _likeBtn(
               liked: a.hasLiked,
               likes: a.likesCount,
-              onTap: () => widget.loggedIn ? widget.onLikeAnswer(a) : widget.onGoLogin(),
+              onTap: () => widget.loggedIn ? widget.onLikeAnswer(a) : widget.onGoLogin(() => widget.onLikeAnswer(a)),
             ),
             if (a.isMine)
               IconButton(

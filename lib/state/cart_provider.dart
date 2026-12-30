@@ -29,8 +29,11 @@ class CartNotifier extends Notifier<CartState> {
         state = const CartState(loading: true);
       }
       if (logged && !was) {
-        try { await _api.merge(); } catch (_) {}
-        await refresh();
+        final job = merged = () async {
+          try { await _api.merge(); } catch (_) {}
+          await refresh();
+        }();
+        await job;
       } else if (!logged && was) {
         state = const CartState();
         await refresh();
@@ -41,6 +44,9 @@ class CartNotifier extends Notifier<CartState> {
     Future.microtask(refresh);
     return const CartState(loading: true);
   }
+
+  /// Fini quand le panier invité est passé dans celui du compte (juste après une connexion).
+  Future<void> merged = Future.value();
 
   final _qty = <String, Timer>{};
   CartApi get _api => ref.read(cartApiProvider);

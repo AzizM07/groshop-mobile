@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/after_login.dart';
 import '../../core/config.dart';
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart' show cookieStoreProvider;
@@ -30,7 +31,7 @@ import 'package:groshop/core/i18n/i18n.dart';
 /// Vérifie si un compte existe pour cet email.
 /// true / false, ou null si l'endpoint n'existe pas ou échoue
 /// → on passe alors simplement à l'étape mot de passe (comme le web).
-Future<bool?> _checkEmailExists(String email) async {
+Future<bool?> checkEmailExists(String email) async {
   try {
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 8),
@@ -47,6 +48,16 @@ Future<bool?> _checkEmailExists(String email) async {
     return null;
   }
 }
+
+/// « Mot de passe oublié » : aussi ouvert depuis ask_login.dart.
+Future<void> showForgotSheet(BuildContext context, String email) => showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => _ForgotSheet(initialEmail: email),
+    );
 
 enum _Step { email, password, newAccount }
 
@@ -134,6 +145,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   /// Bouton X : écran précédent s'il existe, sinon accueil.
   void _close() {
+    AfterLogin.forget();
     if (context.canPop()) {
       context.pop();
     } else {
@@ -195,7 +207,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _error = null;
       _checking = true;
     });
-    final exists = await _checkEmailExists(value);
+    final exists = await checkEmailExists(value);
     if (!mounted) return;
     setState(() => _checking = false);
     _goStep(exists == false ? _Step.newAccount : _Step.password);
@@ -240,14 +252,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   void _openForgot() {
     FocusScope.of(context).unfocus();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => _ForgotSheet(initialEmail: _email.text.trim()),
-    );
+    showForgotSheet(context, _email.text.trim());
   }
 
   // ─────────────── UI ───────────────

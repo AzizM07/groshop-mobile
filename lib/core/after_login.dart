@@ -9,10 +9,18 @@ class AfterLogin {
 
   /// Ouvre la connexion ; une fois connecté, l'acheteur revient sur [back].
   static void open(BuildContext context, String back) {
-    _path = back;
-    _at = DateTime.now();
+    remember(back);
     context.push('/login');
   }
+
+  /// Le routeur envoie lui-même vers la connexion (page réservée) : on y reviendra.
+  static void remember(String back) {
+    _path = back;
+    _at = DateTime.now();
+  }
+
+  /// Connexion fermée sans se connecter : la prochaine n'a pas à ramener là.
+  static void forget() => _path = null;
 
   /// Où aller une fois connecté : la page demandée, sinon l'accueil du compte.
   /// (Pas l'espace acheteur pour un fournisseur.)

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/links.dart';
+import '../auth/ask_login.dart';
 import '../../core/theme.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/api/account_api.dart' show accountApiProvider;
@@ -161,7 +162,8 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     } on DioException catch (e) {
       if (!mounted) return;
       if (e.response?.statusCode == 401) {
-        context.push('/login');
+        setState(() => _contacting = false);
+        if (await askLogin(context, reason: 'contact', image: sp?.store.logoUrl, expired: true) && mounted) return _contact();
       } else {
         _snack("Impossible d'ouvrir la messagerie pour le moment.");
       }
@@ -172,14 +174,27 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
     }
   }
 
+  /// Pas connecté : il se connecte sur place, puis la boutique est suivie.
+  Future<void> _followAfterLogin({bool expired = false}) async {
+    if (!await askLogin(context, reason: 'follow', image: _sp?.store.logoUrl, expired: expired) || !mounted) return;
+    try {
+      await ref.read(accountApiProvider).followShop(_sp!.id);
+      if (!mounted) return;
+      setState(() {
+        if (!_following) _followers += 1;
+        _following = true;
+      });
+      _snack('Vous suivez cette boutique');
+    } catch (_) {
+      if (mounted) _snack("Impossible de modifier l'abonnement pour le moment.");
+    }
+  }
+
   Future<void> _toggleFollow() async {
     if (_followBusy || _sp == null) return;
     HapticFeedback.selectionClick();
     // Suivre une boutique : réservé aux utilisateurs connectés.
-    if (!(ref.read(authProvider).valueOrNull?.isAuthenticated ?? false)) {
-      context.push('/login');
-      return;
-    }
+    if (!(ref.read(authProvider).valueOrNull?.isAuthenticated ?? false)) return _followAfterLogin();
     final was = _following;
     setState(() {
       _followBusy = true;
@@ -200,7 +215,7 @@ class _SupplierProfileScreenState extends ConsumerState<SupplierProfileScreen> {
         _followers = (_followers + (was ? 1 : -1)).clamp(0, 1 << 30).toInt();
       });
       if (e.response?.statusCode == 401) {
-        context.push('/login');
+        if (!was) _followAfterLogin(expired: true);
       } else {
         _snack("Impossible de modifier l'abonnement pour le moment.");
       }

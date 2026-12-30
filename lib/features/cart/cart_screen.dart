@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
-import '../../core/after_login.dart';
+import '../auth/ask_login.dart';
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart' show dioProvider;
 import '../../data/api/products_api.dart' show recommendedProvider;
@@ -92,7 +92,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   /// Envoie SEULEMENT les articles cochés vers l'écran de commande.
   /// cart_item_id est transmis pour garder devis / perso / prix négocié.
-  void _goToCheckout(List<CartItem> items) {
+  Future<void> _goToCheckout(List<CartItem> items) async {
     final lines = items
         .where((it) => _selected.contains(it.id))
         .map((it) => CheckoutLine(
@@ -104,7 +104,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     if (lines.isEmpty) return;
     // Invité : il se connecte d'abord ; son panier est fusionné au login.
     if (!(ref.read(authProvider).valueOrNull?.isAuthenticated ?? false)) {
-      AfterLogin.open(context, '/panier');
+      final picked = items.where((it) => _selected.contains(it.id)).toList();
+      if (!await askLogin(context, reason: 'order')) return;
+      await Future<void>.delayed(Duration.zero); // laisse le panier commencer la fusion
+      await ref.read(cartProvider.notifier).merged;
+      if (!mounted) return;
+      // Une ligne réunie avec celle du compte change d'identifiant : même produit, même variante
+      bool same(CartItem a) => picked.any((b) => a.id == b.id || (a.productId == b.productId && a.variantName == b.variantName));
+      final now = ref.read(cartProvider).items.where(same).toList();
+      setState(() {
+        _selected
+          ..clear()
+          ..addAll(now.map((i) => i.id));
+        _known.addAll(ref.read(cartProvider).items.map((i) => i.id));
+      });
+      if (now.isNotEmpty) return _goToCheckout(now);
       return;
     }
     context.push('/checkout', extra: lines);
@@ -120,7 +134,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     if (isGuestUser && cart.items.isEmpty && !cart.loading) {
       return _EmptyCart(
         isGuest: true,
-        onLogin: () => AfterLogin.open(context, '/panier'),
+        onLogin: () => askLogin(context, reason: 'cart'),
         onSignup: () => context.push('/signup'),
         onDiscover: () => context.go('/'),
       );
@@ -131,7 +145,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     if (cart.items.isEmpty) {
       return _EmptyCart(
         isGuest: false,
-        onLogin: () => AfterLogin.open(context, '/panier'),
+        onLogin: () => askLogin(context, reason: 'cart'),
         onSignup: () => context.push('/signup'),
         onDiscover: () => context.go('/'),
       );
@@ -207,7 +221,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 style: AppTheme.body(size: 12, color: const Color(0xFF374151)).copyWith(height: 1.4)),
           ),
           TextButton(
-            onPressed: () => AfterLogin.open(context, '/panier'),
+            onPressed: () => askLogin(context, reason: 'cart'),
             child: Text('Se connecter', style: AppTheme.body(size: 12.5, weight: FontWeight.w700, color: _orange)),
           ),
         ]),
