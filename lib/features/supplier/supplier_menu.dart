@@ -64,7 +64,7 @@ class SupplierTopBar extends ConsumerWidget {
       decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Color(0xFFEEF0F2)))),
       child: Stack(alignment: Alignment.center, children: [
         GestureDetector(
-          onTap: () => context.go('/supplier'),
+          onTap: () => backToSite(context),   // logo : retour à l'accueil de GROSHOP
           child: Image.asset('assets/images/groshop_logo1.png', height: 28, cacheHeight: 112, semanticLabel: 'GROSHOP'),
         ),
         Row(children: [
