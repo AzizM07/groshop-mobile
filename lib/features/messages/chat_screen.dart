@@ -13,6 +13,7 @@ import '../../state/conversation_provider.dart';
 import '../safety/safety_ui.dart';
 import 'access_banner.dart';
 import 'chat_parts.dart';
+import 'chat_presence.dart';
 import 'quote_card.dart';
 
 /// Infos de l'autre personne transmises à l'ouverture (affichées tout de suite,
@@ -59,6 +60,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   ChatProduct? _pending; // produit dont le prochain message va parler
   bool _dismissed = false; // carte fermée : le prochain message ne parle d'aucun produit
   ChatSupplierInfo? _supplier;
+  ChatPresence? _presence; // discussion pas encore créée
   bool _starting = false;
 
   @override
@@ -66,13 +68,35 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     super.initState();
     _id = widget.conversationId;
     _pending = widget.draft?.product;
-    _input.addListener(() => _canSend.value = _input.text.trim().isNotEmpty);
+    _input.addListener(() {
+      _canSend.value = _input.text.trim().isNotEmpty;
+      if (_id != null && _input.text != _typed) ref.read(conversationProvider(_id!).notifier).typing(_input.text);
+      _typed = _input.text;
+    });
     if (widget.draft != null && _id == null) _resolve();
     if (widget.draft == null && _id == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) context.go('/dashboard/messages');
       });
     }
+  }
+
+  String _typed = '';
+
+  /// Appui long ou petit visage : réagir, copier, signaler.
+  Future<void> _menu(ChatMessage m, bool mine) async {
+    final me = ref.read(authProvider).valueOrNull?.user?.id;
+    final emoji = await showMessageMenu(
+      context,
+      message: m,
+      mine: m.reactions.where((r) => r.userId == me).firstOrNull?.emoji ?? '',
+      onReport: mine
+          ? null
+          : () => showReportSheet(context, targetType: 'message', targetId: m.id, title: 'Signaler ce message'),
+    );
+    if (emoji == null || !mounted || _id == null) return;
+    final ok = await ref.read(conversationProvider(_id!).notifier).react(m.id, emoji);
+    if (!ok && mounted) _snack("Échec de l'envoi.");
   }
 
   @override
@@ -92,6 +116,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (!mounted || _id != null) return;
       setState(() {
         _supplier = r.supplier;
+        _presence = r.presence;
         _id = r.id;
       });
     } catch (_) {
@@ -197,18 +222,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final logo = sup
         ? (d?.buyer?.avatarUrl ?? widget.hint?.logoUrl)
         : (d?.supplier?.logoUrl ?? _supplier?.logoUrl ?? widget.hint?.logoUrl);
-    final online = (sup ? d?.buyer?.isOnline : d?.supplier?.isOnline ?? _supplier?.isOnline) ?? false;
+    final presence = st.presence ?? d?.presence ?? _presence;
+    final online =
+        presence?.isOnline ?? (sup ? d?.buyer?.isOnline : d?.supplier?.isOnline ?? _supplier?.isOnline) ?? false;
     final slug = d?.supplierSlug.isNotEmpty == true ? d!.supplierSlug : (widget.hint?.slug ?? widget.draft?.supplierSlug ?? '');
     final city = sup ? (d?.buyer?.city ?? '') : '';
     final pending = sup ? null : _pending ?? (_dismissed ? null : d?.contextProduct);
     // Le produit en attente vient du serveur : l'envoi doit le porter aussi.
     if (_pending == null && pending != null) _pending = pending;
 
+    final away = st.loading || st.failed || d?.blockedByMe == true || d?.blockedMe == true
+        ? null
+        : awayText(presence, name: name, last: st.messages.lastOrNull, me: me, supplierSide: sup);
+
     return Scaffold(
       backgroundColor: chatBg,
       body: SafeArea(
         child: Column(children: [
-          _header(name, logo, slug, online, city, d?.blockedByMe ?? false),
+          _header(name, logo, slug, online, city, d?.blockedByMe ?? false, presence),
           if (sup && d?.buyer?.id != null)
             AccessBanner(userId: d!.buyer!.id!, buyerName: name, productId: d.productId),
           Expanded(
@@ -217,8 +248,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 : st.failed
                     ? ChatLoadError(onRetry: () => ref.read(conversationProvider(id!).notifier).retry())
                     : st.messages.isEmpty
-                        ? _empty(name, logo)
-                        : _list(st, me),
+                        ? _empty(name, logo, away)
+                        : _list(st, me, away),
           ),
           if (d?.blockedByMe == true)
             _blocked(sup ? 'Vous avez bloqué ce client.' : 'Vous avez bloqué ce fournisseur.',
@@ -243,7 +274,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  Widget _header(String name, String? logo, String slug, bool online, String city, bool blocked) {
+  Widget _header(String name, String? logo, String slug, bool online, String city, bool blocked, ChatPresence? presence) {
     final sup = widget.supplierSide;
     return Container(
       decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: chatLine))),
@@ -264,10 +295,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTheme.body(size: 15.5, weight: FontWeight.w600, color: chatInk)),
-                  Text.raw('${tr(online ? 'En ligne' : 'Hors ligne')}${city.isEmpty ? '' : ' · $city'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTheme.body(size: 12, color: online ? const Color(0xFF0E9F6E) : chatFaint)),
+                  PresenceLines(presence, extra: city),
                 ]),
               ),
             ]),
@@ -305,7 +333,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   /// Liste inversée : elle reste collée en bas (nouveau message, clavier) sans calcul de défilement.
-  Widget _list(ConvState st, String? me) {
+  Widget _list(ConvState st, String? me, String? away) {
     final msgs = st.messages;
     // La carte du produit n'apparaît que lorsqu'on change de produit.
     final cards = <String>{};
@@ -324,9 +352,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       controller: _scroll,
       reverse: true,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-      itemCount: msgs.length,
-      itemBuilder: (_, r) {
-        final i = msgs.length - 1 - r;
+      itemCount: msgs.length + 1,
+      itemBuilder: (_, k) {
+        if (k == 0) return away == null ? const SizedBox.shrink() : AwayNote(away);
+        final i = msgs.length - k;
         final m = msgs[i];
         final prev = i > 0 ? msgs[i - 1] : null;
         final newDay = m.createdAt != null &&
@@ -361,26 +390,48 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             padding: const EdgeInsets.only(bottom: 10),
             child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
               if (card && m.product != null) ChatProductCard(product: m.product!),
-              GestureDetector(
-                onLongPress: mine || m.local != null
-                    ? null
-                    : () => showReportSheet(context,
-                        targetType: 'message', targetId: m.id, title: 'Signaler ce message'),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-                  decoration: BoxDecoration(
-                    color: mine ? chatMine : Colors.white,
-                    border: mine ? null : Border.all(color: chatLine),
-                    borderRadius: BorderRadiusDirectional.only(
-                      topStart: const Radius.circular(16),
-                      topEnd: const Radius.circular(16),
-                      bottomStart: Radius.circular(mine ? 16 : 4),
-                      bottomEnd: Radius.circular(mine ? 4 : 16),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Padding(
+                      padding: EdgeInsets.only(bottom: m.reactions.isEmpty ? 0 : 15),
+                      child: GestureDetector(
+                        onLongPress: m.local != null ? null : () => _menu(m, mine),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: mine ? chatMine : Colors.white,
+                            border: mine ? null : Border.all(color: chatLine),
+                            borderRadius: BorderRadiusDirectional.only(
+                              topStart: const Radius.circular(16),
+                              topEnd: const Radius.circular(16),
+                              bottomStart: Radius.circular(mine ? 16 : 4),
+                              bottomEnd: Radius.circular(mine ? 4 : 16),
+                            ),
+                          ),
+                          child: Text.raw(m.content, style: AppTheme.body(size: 14.5, color: chatInk).copyWith(height: 1.45)),
+                        ),
+                      ),
                     ),
-                  ),
-                  child: Text.raw(m.content, style: AppTheme.body(size: 14.5, color: chatInk).copyWith(height: 1.45)),
+                    if (m.reactions.isNotEmpty)
+                      PositionedDirectional(
+                        bottom: 0,
+                        start: mine ? null : 8,
+                        end: mine ? 8 : null,
+                        child: ReactionChips(m.reactions, onTap: () => _menu(m, mine)),
+                      ),
+                  ]),
                 ),
-              ),
+                if (!mine)
+                  IconButton(
+                    tooltip: tr('Réagir'),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.add_reaction_outlined, size: 18, color: chatFaint),
+                    onPressed: () => _menu(m, mine),
+                  ),
+              ]),
               const SizedBox(height: 3),
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Text.raw(chatTime(m.createdAt), style: AppTheme.body(size: 11.5, color: chatFaint)),
@@ -391,7 +442,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ),
       );
 
-  Widget _empty(String name, String? logo) => Center(
+  Widget _empty(String name, String? logo, String? away) => Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(children: [
@@ -401,6 +452,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             const SizedBox(height: 4),
             Text(widget.supplierSide ? 'Aucun message. Envoyez le premier !' : 'Démarrez la conversation avec ce fournisseur.',
                 textAlign: TextAlign.center, style: AppTheme.body(size: 13.5, color: chatMute)),
+            if (away != null) Padding(padding: const EdgeInsets.only(top: 12), child: AwayNote(away)),
             if (!widget.supplierSide) ...[
               const SizedBox(height: 18),
               for (final q in _quick)

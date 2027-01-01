@@ -68,10 +68,15 @@ class ConvState {
   final List<ChatMessage> messages;
   final DateTime? deliveredAt;
   final bool loading;
+  final ChatPresence? presence;
   final bool failed; // rien à afficher et serveur injoignable
-  const ConvState({this.detail, this.messages = const [], this.deliveredAt, this.loading = true, this.failed = false});
+  const ConvState(
+      {this.detail, this.messages = const [], this.deliveredAt, this.presence, this.loading = true, this.failed = false});
 
-  ConvState copyWith({ConversationDetail? detail, List<ChatMessage>? messages, DateTime? deliveredAt}) => ConvState(
+  ConvState copyWith(
+          {ConversationDetail? detail, List<ChatMessage>? messages, DateTime? deliveredAt, ChatPresence? presence}) =>
+      ConvState(
+        presence: presence ?? this.presence,
         detail: detail ?? this.detail,
         messages: messages ?? this.messages,
         deliveredAt: deliveredAt ?? this.deliveredAt,
@@ -88,6 +93,21 @@ class ConversationNotifier extends AutoDisposeFamilyNotifier<ConvState, String> 
   DateTime? _cursor;
   bool _polling = false, _dead = false;
   int _tick = 0, _temp = 0;
+
+  /// « En train d'écrire… » : dit à l'autre tant que j'écris.
+  DateTime _typingUntil = DateTime(2000);
+  void typing(String text) =>
+      _typingUntil = text.trim().isEmpty ? DateTime(2000) : DateTime.now().add(const Duration(seconds: 4));
+
+  /// Réactions que je viens d'envoyer : une réponse du serveur partie avant ne les efface pas.
+  final _reacted = <String, DateTime>{};
+
+  List<ChatMessage> _keepMine(List<ChatMessage> l, DateTime started) => [
+        for (final m in l)
+          (_reacted[m.id]?.isAfter(started) ?? false)
+              ? m.copyWith(reactions: state.messages.where((x) => x.id == m.id).firstOrNull?.reactions)
+              : m,
+      ];
 
   @override
   ConvState build(String conversationId) {
@@ -129,6 +149,7 @@ class ConversationNotifier extends AutoDisposeFamilyNotifier<ConvState, String> 
   }
 
   Future<void> _boot() async {
+    final started = DateTime.now();
     try {
       final d = await _api.conversation(arg);
       if (_dead) return;
@@ -138,7 +159,11 @@ class ConversationNotifier extends AutoDisposeFamilyNotifier<ConvState, String> 
       }
       _cursor = d.serverTime;
       _set(ConvState(
-          detail: d, messages: _merge(state.messages, d.messages, full: true), deliveredAt: d.deliveredAt, loading: false));
+          detail: d,
+          messages: _keepMine(_merge(state.messages, d.messages, full: true), started),
+          deliveredAt: d.deliveredAt,
+          presence: d.presence,
+          loading: false));
     } catch (_) {
       if (_dead) return;
       if (state.detail == null) state = const ConvState(loading: false, failed: true);
@@ -155,28 +180,41 @@ class ConversationNotifier extends AutoDisposeFamilyNotifier<ConvState, String> 
   Future<void> _poll() async {
     if (_polling || _dead) return;
     _polling = true;
+    final started = DateTime.now();
+    final typingNow = started.isBefore(_typingUntil);
     try {
-      if (state.detail == null || ++_tick % 6 == 0) {
+      if (state.detail == null || (++_tick % 6 == 0 && !typingNow)) {
         // ≈ toutes les 17 s : statut en ligne, blocage…
         final d = await _api.conversation(arg);
         if (d != null) {
           _cursor = d.serverTime ?? _cursor;
           _set(ConvState(
-              detail: d, messages: _merge(state.messages, d.messages, full: true), deliveredAt: d.deliveredAt, loading: false));
+              detail: d,
+              messages: _keepMine(_merge(state.messages, d.messages, full: true), started),
+              deliveredAt: d.deliveredAt,
+              presence: d.presence,
+              loading: false));
         }
       } else {
-        final res = await _api.poll(arg, after: _cursor);
+        final res = await _api.poll(arg, after: _cursor, typing: typingNow);
         if (_dead) return;
         if (res.serverTime != null) _cursor = res.serverTime;
         final read = res.readIds.toSet();
         final known = {for (final m in state.messages) m.id};
-        final changed = res.messages.any((m) => !known.contains(m.id)) ||
+        bool moved(ChatMessage m) =>
+            res.reactions != null &&
+            !(_reacted[m.id]?.isAfter(started) ?? false) &&
+            !ChatReaction.same(m.reactions, res.reactions![m.id] ?? const []);
+        final changed = state.messages.any(moved) ||
+            (res.presence != null && !res.presence!.same(state.presence)) ||
+            res.messages.any((m) => !known.contains(m.id)) ||
             state.messages.any((m) => !m.isRead && read.contains(m.id)) ||
             (res.deliveredAt != null && res.deliveredAt != state.deliveredAt);
         if (changed) {
           var msgs = _merge(state.messages, res.messages);
           if (read.isNotEmpty) msgs = [for (final m in msgs) read.contains(m.id) && !m.isRead ? m.copyWith(isRead: true) : m];
-          _set(state.copyWith(messages: msgs, deliveredAt: res.deliveredAt));
+          msgs = [for (final m in msgs) moved(m) ? m.copyWith(reactions: res.reactions![m.id] ?? const []) : m];
+          _set(state.copyWith(messages: msgs, deliveredAt: res.deliveredAt, presence: res.presence));
         }
       }
     } catch (_) {
@@ -186,9 +224,35 @@ class ConversationNotifier extends AutoDisposeFamilyNotifier<ConvState, String> 
     }
   }
 
+  /// Ma réaction s'affiche tout de suite ; en cas d'échec, on remet l'ancienne. false = échec.
+  Future<bool> react(String messageId, String emoji) async {
+    final me = ref.read(authProvider).valueOrNull?.user?.id ?? '';
+    void put(List<ChatReaction> Function(List<ChatReaction> now) f) => _set(state.copyWith(messages: [
+          for (final m in state.messages) m.id == messageId ? m.copyWith(reactions: f(m.reactions)) : m,
+        ]));
+    final before = state.messages.where((m) => m.id == messageId).firstOrNull?.reactions ?? const <ChatReaction>[];
+    _reacted[messageId] = DateTime(2100);
+    put((l) => [
+          for (final r in l)
+            if (r.userId != me) r,
+          if (emoji.isNotEmpty) ChatReaction(me, emoji),
+        ]);
+    var ok = true;
+    try {
+      final now = await _api.react(arg, messageId, emoji);
+      if (!_dead) put((_) => now);
+    } catch (_) {
+      ok = false;
+      if (!_dead) put((_) => before);
+    }
+    _reacted[messageId] = DateTime.now();
+    return ok;
+  }
+
   /// Le message apparaît tout de suite (« Envoi… »). Renvoie null si tout va bien,
   /// sinon la raison du refus ('' = réseau).
   Future<String?> send(String content, {ChatProduct? product, bool supplier = false}) async {
+    typing('');
     final tmp = ChatMessage(
       id: 'tmp-${++_temp}',
       senderId: ref.read(authProvider).valueOrNull?.user?.id ?? '',

@@ -41,11 +41,20 @@ class MessagingApi {
   }
 
   // GET /messaging/{id}/poll/?after=&mark_read=
-  Future<PollResult> poll(String id, {DateTime? after, bool markRead = true}) async {
+  Future<PollResult> poll(String id, {DateTime? after, bool markRead = true, bool typing = false}) async {
     final qp = <String, dynamic>{'mark_read': markRead ? '1' : '0'};
+    if (typing) qp['typing'] = '1';
     if (after != null) qp['after'] = after.toUtc().toIso8601String();
     final d = _decode((await _dio.get('/messaging/$id/poll/', queryParameters: qp)).data);
     return (d is Map) ? PollResult.fromJson(d) : const PollResult();
+  }
+
+  /// Ma réaction à un message ; '' = je la retire. Renvoie toutes les réactions du message.
+  Future<List<ChatReaction>> react(String id, String messageId, String emoji) async {
+    final r = await _dio.post('/messaging/$id/react/$messageId/', data: {'emoji': emoji});
+    final d = _decode(r.data);
+    if (d is Map && d['reactions'] is List) return ChatReaction.list(d['reactions']);
+    throw MessageRefused(d is Map ? (d['error'] ?? d['detail'])?.toString() : null);
   }
 
   /// POST /messaging/{id}/send/ — [product] : le produit dont parle ce message (null = aucun).
@@ -62,15 +71,16 @@ class MessagingApi {
   }
 
   /// Discussion avec cette boutique, si elle existe déjà (une seule par fournisseur).
-  Future<({String? id, ChatSupplierInfo? supplier})> resolve(String slug, {String? productId}) async {
+  Future<({String? id, ChatSupplierInfo? supplier, ChatPresence? presence})> resolve(String slug, {String? productId}) async {
     final d = _decode((await _dio.get('/messaging/resolve/$slug/',
             queryParameters: {if (productId != null) 'product_id': productId}))
         .data);
-    if (d is! Map) return (id: null, supplier: null);
+    if (d is! Map) return (id: null, supplier: null, presence: null);
     final id = d['id'] ?? d['conversation_id'];
     return (
       id: id == null ? null : '$id',
       supplier: d['supplier'] is Map ? ChatSupplierInfo.fromJson(d['supplier'] as Map) : null,
+      presence: ChatPresence.from(d['presence']),
     );
   }
 

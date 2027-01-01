@@ -11,6 +11,46 @@ int _i(dynamic v) {
 bool _b(dynamic v) => v == true;
 DateTime? _dt(dynamic v) => v == null ? null : DateTime.tryParse(v.toString());
 
+/// CHAT_PRESENCE_V1 : l'autre personne — en ligne, dernière connexion, temps de réponse habituel, « écrit… ».
+class ChatPresence {
+  final bool isOnline, typing;
+  final DateTime? lastSeen;
+  final int? replyMinutes;
+  const ChatPresence({this.isOnline = false, this.typing = false, this.lastSeen, this.replyMinutes});
+
+  static ChatPresence? from(dynamic j) => j is Map
+      ? ChatPresence(
+          isOnline: _b(j['is_online']),
+          typing: _b(j['typing']),
+          lastSeen: _dt(j['last_seen']),
+          replyMinutes: j['reply_minutes'] == null ? null : _i(j['reply_minutes']),
+        )
+      : null;
+
+  bool same(ChatPresence? o) =>
+      o != null && o.isOnline == isOnline && o.typing == typing && o.replyMinutes == replyMinutes && o.lastSeen == lastSeen;
+}
+
+/// Une réaction à un message (une par personne).
+class ChatReaction {
+  final String userId, emoji;
+  const ChatReaction(this.userId, this.emoji);
+
+  static const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+  static List<ChatReaction> list(dynamic j) => j is List
+      ? [for (final r in j.whereType<Map>()) ChatReaction('${r['user_id']}', '${r['emoji'] ?? ''}')]
+      : const [];
+
+  static bool same(List<ChatReaction> a, List<ChatReaction> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].userId != b[i].userId || a[i].emoji != b[i].emoji) return false;
+    }
+    return true;
+  }
+}
+
 class ChatSupplierInfo {
   final String? name, slug, logoUrl;
   final bool isOnline;
@@ -66,6 +106,7 @@ class ChatMessage {
   final SendStatus? local; // sending / failed : pas encore confirmé par le serveur
   final String id, senderId, content;
   final String? attachmentUrl, messageType;
+  final List<ChatReaction> reactions;
   final Map<String, dynamic>? quote; // devis (demande de personnalisation)
   final bool isRead;
   final DateTime? createdAt;
@@ -81,6 +122,7 @@ class ChatMessage {
     this.product,
     this.local,
     this.quote,
+    this.reactions = const [],
   });
 
   SendStatus status(DateTime? deliveredAt) =>
@@ -93,7 +135,8 @@ class ChatMessage {
 
   bool get isText => messageType == null || messageType == 'text';
 
-  ChatMessage copyWith({bool? isRead, SendStatus? local}) => ChatMessage(
+  ChatMessage copyWith({bool? isRead, SendStatus? local, List<ChatReaction>? reactions}) => ChatMessage(
+        reactions: reactions ?? this.reactions,
         product: product, quote: quote, local: local ?? this.local,
         id: id, senderId: senderId, content: content,
         attachmentUrl: attachmentUrl, messageType: messageType,
@@ -109,6 +152,7 @@ class ChatMessage {
         isRead: _b(j['is_read']),
         createdAt: _dt(j['created_at']),
         product: ChatProduct.from(j['product']),
+        reactions: ChatReaction.list(j['reactions']),
         quote: j['quote'] is Map ? (j['quote'] as Map).cast<String, dynamic>() : null,
       );
 }
@@ -194,6 +238,7 @@ class ConversationDetail {
   final DateTime? serverTime;
   /// ⭐ Déc. 2026 : j'ai bloqué l'autre personne / elle m'a bloqué.
   final bool blockedByMe, blockedMe;
+  final ChatPresence? presence;
 
   const ConversationDetail({
     required this.id,
@@ -210,6 +255,7 @@ class ConversationDetail {
     this.deliveredAt,
     this.blockedByMe = false,
     this.blockedMe = false,
+    this.presence,
   });
 
   factory ConversationDetail.fromJson(Map j) {
@@ -232,6 +278,7 @@ class ConversationDetail {
       deliveredAt: _dt(j['delivered_at']),
       blockedByMe: j['blocked_by_me'] == true,
       blockedMe: j['blocked_me'] == true,
+      presence: ChatPresence.from(j['presence']),
     );
   }
 }
@@ -240,7 +287,12 @@ class PollResult {
   final List<ChatMessage> messages;
   final List<String> readIds;
   final DateTime? serverTime, deliveredAt;
-  const PollResult({this.messages = const [], this.readIds = const [], this.serverTime, this.deliveredAt});
+  final ChatPresence? presence;
+
+  /// Message → ses réactions, pour toute la discussion (null : serveur pas encore à jour).
+  final Map<String, List<ChatReaction>>? reactions;
+  const PollResult(
+      {this.messages = const [], this.readIds = const [], this.serverTime, this.deliveredAt, this.presence, this.reactions});
 
   factory PollResult.fromJson(Map j) => PollResult(
         messages: (j['messages'] is List)
@@ -248,6 +300,10 @@ class PollResult {
             : const [],
         readIds: (j['read_ids'] is List) ? (j['read_ids'] as List).map((e) => '$e').toList() : const [],
         deliveredAt: _dt(j['delivered_at']),
+        presence: ChatPresence.from(j['presence']),
+        reactions: j['reactions'] is Map
+            ? {for (final e in (j['reactions'] as Map).entries) '${e.key}': ChatReaction.list(e.value)}
+            : null,
         serverTime: _dt(j['server_time']),
       );
 }
