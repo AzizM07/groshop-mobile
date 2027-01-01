@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/config.dart';
@@ -85,25 +86,54 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
   /// Connexion sociale (Facebook…) : échange du code reçu par lien.
   Future<bool> exchangeSocialCode(String code) => signIn((api) => api.exchangeSocialCode(code));
 
+  /// « Choisissez votre boutique » (branché par main.dart). Renvoie l'identifiant choisi.
+  static Future<String?> Function(List<ShopChoice> shops)? chooseShop;
+
   /// Connexion ou inscription ; une erreur (mauvais mot de passe…) remonte à l'écran.
   /// Si un compte était en cours d'ajout, c'est lui qui s'ouvre ; l'ancien reste connecté à côté.
   /// false = la personne a quitté la page entre-temps : rien ne change.
   Future<bool> signIn(Future<User> Function(AuthApi api) call) async {
     final store = ref.read(cookieStoreProvider), api = ref.read(authApiProvider), slot = store.loginSlot;
+    final accounts = ref.container.read(accountsProvider.notifier);
     bool left() {
       if (store.loginSlot == slot) return false;
       if (store.slot != slot) store.drop(slot);
       return true;
     }
 
-    final user = await call(api);
+    api.takeOffer();
+    var user = await call(api);
     if (left()) return false;
+    var at = slot;
+    final offer = api.takeOffer(); // MULTI_SHOPS_V1 : plusieurs boutiques pour cet e-mail
+    if (offer != null) {
+      final id = await chooseShop?.call(offer.shops);
+      if (left()) return false;
+      if (id != null && id != user.id) {
+        at = store.newSlot();
+        try {
+          user = await api.openTicket(offer.ticket, id, at);
+        } catch (_) {
+          await store.drop(at);
+          await store.clear(slot: slot);
+          rethrow;
+        }
+        if (left()) {
+          store.drop(at);
+          return false;
+        }
+      }
+    }
     Supplier? sup;
     if (user.isSupplier) {
-      try { sup = await api.supplierMe(slot: slot); } catch (_) {}
-      if (left()) return false;
+      try { sup = await api.supplierMe(slot: at); } catch (_) {}
+      if (left()) {
+        if (at != slot) store.drop(at);
+        return false;
+      }
     }
-    await _enter(slot, AuthState(user: user, supplier: sup));
+    await _enter(at, AuthState(user: user, supplier: sup));
+    if (offer != null) accounts.addShops(offer, slot, user.id).ignore();
     return true;
   }
 

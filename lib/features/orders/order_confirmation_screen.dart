@@ -19,6 +19,7 @@ import 'package:lottie/lottie.dart';
 
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart' show dioProvider;
+import '../../state/accounts_provider.dart';
 import '../../state/auth_provider.dart';
 import 'package:groshop/core/i18n/i18n.dart';
 
@@ -141,7 +142,7 @@ class _OrderConfirmationScreenState extends ConsumerState<OrderConfirmationScree
                   : _Content(
                       order: _order!,
                       firstName: _firstName(),
-                      email: ref.watch(authProvider).valueOrNull?.user?.email ?? '',
+                      email: shownEmail(ref.watch(authProvider).valueOrNull?.user?.email ?? ''),
                     ),
         ),
       ),

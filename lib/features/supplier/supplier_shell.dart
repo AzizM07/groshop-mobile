@@ -187,6 +187,10 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
     _hide?.cancel();
     setState(() => _notice = null);
     final link = (n.link ?? '').trim();
+    if (PushService.instance.isOther(n.account)) {
+      PushService.instance.openLink(link, account: n.account); // une autre de ses boutiques
+      return;
+    }
     if (link.isEmpty) return;
     // Lien d'un onglet de l'espace fournisseur : on y va directement.
     final path = Uri.tryParse(link)?.path ?? link;

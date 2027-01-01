@@ -85,7 +85,7 @@ class _SheetState extends ConsumerState<_Sheet> {
           if (list.length > 1)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-              child: Text('Les notifications arrivent pour le compte ouvert.', style: AppTheme.body(size: 12.5, color: kMute)),
+              child: Text('Les notifications de tous ces comptes arrivent sur ce téléphone.', style: AppTheme.body(size: 12.5, color: kMute)),
             ),
         ]),
       ),
@@ -125,7 +125,7 @@ class _AccountListState extends ConsumerState<AccountList> {
         // Depuis la page de connexion, le routeur ouvre tout seul la bonne page.
         if (widget.sheet) router.go(a.isSupplier ? '/supplier' : '/');
       case SwitchResult.expired:
-        router.push('/login?ajout=1&email=${Uri.encodeQueryComponent(a.email)}');
+        router.push('/login?ajout=1&email=${Uri.encodeQueryComponent(shownEmail(a.email))}');
       case SwitchResult.offline:
         if (mounted) setState(() => _error = 'Connexion impossible. Vérifiez votre internet et réessayez.');
     }
@@ -166,7 +166,7 @@ class _AccountListState extends ConsumerState<AccountList> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text.raw(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 15.5, weight: FontWeight.w500, color: kInk)),
-                Text.raw(a.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 13, color: kMute)),
+                Text.raw(shownEmail(a.email), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.body(size: 13, color: kMute)),
                 Text(a.expired && !on ? 'À reconnecter' : a.isSupplier ? 'Boutique' : 'Compte client',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

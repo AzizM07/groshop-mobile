@@ -13,6 +13,7 @@ import '../../core/theme.dart';
 import '../../data/api/account_api.dart';
 import '../../data/api/business_api.dart' show proStatusProvider;
 import '../../data/models/user.dart';
+import '../../state/accounts_provider.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/page_kit.dart';
 import '../../widgets/saved_list_kit.dart' show SavedColors;
@@ -71,7 +72,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (done != true) return;
     await ref.read(authProvider.notifier).clearSession();
     try {
-      await FirebaseMessaging.instance.deleteToken();
+      if (ref.read(accountsProvider).isEmpty) await FirebaseMessaging.instance.deleteToken(); // d'autres comptes sonnent encore ici
     } catch (_) {}
     messenger.showSnackBar(const SnackBar(content: Text('Votre compte a été supprimé.')));
     router.go('/login');
@@ -86,7 +87,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // plus recevoir de notifications ici. Un nouveau jeton sera créé au
       // prochain login. Best-effort : un échec ne bloque pas la déconnexion.
       try {
-        await FirebaseMessaging.instance.deleteToken();
+        if (ref.read(accountsProvider).isEmpty) await FirebaseMessaging.instance.deleteToken(); // d'autres comptes sonnent encore ici
       } catch (_) {}
       if (mounted) context.go('/login');
     } catch (_) {

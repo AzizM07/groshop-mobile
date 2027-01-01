@@ -15,6 +15,7 @@ import '../../data/api/network_error.dart';
 import '../../data/api/subscriptions_api.dart';
 import '../../data/api/supplier_api.dart';
 import '../../data/models/supplier_models.dart';
+import '../../state/accounts_provider.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/no_connection_view.dart';
 import '../../widgets/neutral_refresh.dart';
@@ -193,7 +194,7 @@ class SupplierSettingsScreen extends ConsumerWidget {
                 _RowData(GsIcons.users, _orange, _orangeSoft, 'Changer de compte', '', onTap: () => showAccountSwitcher(context)),
                 _RowData(GsIcons.lock, _violet, _violetSoft, 'Mot de passe', '',
                     onTap: () => showChangePasswordDialog(context)),
-                _RowData(GsIcons.mail, _blue, _blueSoft, 'Adresse e-mail', _maskEmail(p.email),
+                _RowData(GsIcons.mail, _blue, _blueSoft, 'Adresse e-mail', _maskEmail(shownEmail(p.email)),
                     onTap: () => showChangeEmailDialog(context)),
                 _RowData(GsIcons.phone, _green, _greenSoft, 'Téléphone',
                     p.phone?.isNotEmpty == true ? p.phone! : '—'),
@@ -490,7 +491,7 @@ class _Hero extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        _chip(GsIcons.mail, _maskEmail(p.email)),
+                        _chip(GsIcons.mail, _maskEmail(shownEmail(p.email))),
                         GestureDetector(
                           onTap: onCopyId,
                           child: _chip(GsIcons.copy, 'ID $shortId'),

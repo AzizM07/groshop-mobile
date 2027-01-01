@@ -19,6 +19,30 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
+/// MULTI_SHOPS_V1 : un e-mail et un mot de passe qui ouvrent plusieurs boutiques.
+class ShopChoice {
+  final String id, name, role, email;
+  final String? photo;
+  const ShopChoice({required this.id, required this.name, required this.role, required this.email, this.photo});
+}
+
+class ShopOffer {
+  /// Compte déjà ouvert par la connexion ; les autres s'ouvrent avec [ticket] (valable 5 minutes).
+  final String first, ticket;
+  final List<ShopChoice> shops;
+  const ShopOffer(this.first, this.ticket, this.shops);
+
+  static ShopOffer? of(Map d) {
+    final l = d['shops'];
+    if (l is! List || l.length < 2 || d['ticket'] == null || d['user'] is! Map) return null;
+    return ShopOffer('${(d['user'] as Map)['id']}', '${d['ticket']}', [
+      for (final s in l.whereType<Map>())
+        ShopChoice(
+            id: '${s['id']}', name: '${s['name'] ?? ''}', role: '${s['role'] ?? 'buyer'}', email: '${s['email'] ?? ''}', photo: s['photo']?.toString()),
+    ]);
+  }
+}
+
 class AuthApi {
   final Dio _dio;
   final CookieStore _store;
@@ -26,16 +50,34 @@ class AuthApi {
 
   /// Une connexion se range dans le casier du compte ajouté, sinon dans celui du compte ouvert.
   Options get _login => Options(extra: {'slot': _store.loginSlot});
+
+  ShopOffer? _offer;
+
+  /// Boutiques à proposer après la dernière connexion (lu une seule fois).
+  ShopOffer? takeOffer() {
+    final o = _offer;
+    _offer = null;
+    return o;
+  }
+
+  /// Ouvre une autre boutique du même e-mail dans son propre casier.
+  Future<User> openTicket(String ticket, String id, String slot) async {
+    final r = await _dio.post('/auth/accounts/ticket/', data: {'ticket': ticket, 'id': id}, options: _in(slot));
+    if (r.statusCode != 200 || r.data is! Map) _throwFrom(r, fallback: 'Connexion impossible.');
+    return User.fromJson(((r.data as Map)['user'] as Map).cast<String, dynamic>());
+  }
+
   Options _in(String? slot) => Options(extra: {if (slot != null) 'slot': slot});
 
   /// Login par cookies : /auth/login/ pose access_token/refresh_token/csrftoken
   /// (gérés par le CookieManager) et renvoie { user } dans le corps.
   Future<User> login(String email, String password) async {
-    final r = await _dio.post('/auth/login/', data: {'email': email, 'password': password}, options: _login);
+    final r = await _dio.post('/auth/login/', data: {'email': email, 'password': password, 'multi': 'app'}, options: _login);
     if (r.statusCode != 200) {
       _throwFrom(r, fallback: 'Identifiants invalides');
     }
     final d = (r.data as Map).cast<String, dynamic>();
+    _offer = ShopOffer.of(d);
     return User.fromJson(d['user'] ?? d);
   }
 
@@ -43,11 +85,12 @@ class AuthApi {
   /// l'idToken au même endpoint que le web (/auth/google/), qui vérifie déjà
   /// l'audience contre GOOGLE_CLIENT_ID côté Django.
   Future<User> googleNativeSignIn(String idToken) async {
-    final r = await _dio.post('/auth/google/', data: {'credential': idToken}, options: _login);
+    final r = await _dio.post('/auth/google/', data: {'credential': idToken, 'multi': 'app'}, options: _login);
     if (r.statusCode != 200) {
       _throwFrom(r, fallback: 'Connexion Google impossible');
     }
     final d = (r.data as Map).cast<String, dynamic>();
+    _offer = ShopOffer.of(d);
     return User.fromJson(d['user'] ?? d);
   }
 
@@ -92,11 +135,12 @@ class AuthApi {
   /// (groshop://auth-callback?code=...) contre une session — le backend pose
   /// les mêmes cookies JWT que login()/registerBuyer(), captés par le CookieJar.
   Future<User> exchangeSocialCode(String code) async {
-    final r = await _dio.post('/auth/mobile/exchange/', data: {'code': code}, options: _login);
+    final r = await _dio.post('/auth/mobile/exchange/', data: {'code': code, 'multi': 'app'}, options: _login);
     if (r.statusCode != 200) {
       _throwFrom(r, fallback: 'Connexion impossible');
     }
     final d = (r.data as Map).cast<String, dynamic>();
+    _offer = ShopOffer.of(d);
     return User.fromJson(d['user'] ?? d);
   }
 

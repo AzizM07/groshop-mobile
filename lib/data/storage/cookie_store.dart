@@ -72,8 +72,11 @@ class CookieStore {
     } catch (_) {}
   }
 
+  int _n = 0;
+  String newSlot() => '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_n++}';
+
   /// Prépare un casier vide pour ajouter un compte.
-  String beginAdd() => adding = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+  String beginAdd() => adding = newSlot();
 
   /// Ajout abandonné (seulement si c'est bien celui-là qui est en cours).
   void cancelAdd(String s) {

@@ -46,7 +46,27 @@ class PushService {
   final ValueNotifier<InAppNotice?> inApp = ValueNotifier<InAppNotice?>(null);
 
   /// Ouvre le lien d'une notification (bandeau dans l'app).
-  void openLink(String? link) => _open(link);
+  void openLink(String? link, {String? account}) => _openFor(account, link);
+
+  /// MULTI_PUSH_V1 (branché par main.dart) : compte ouvert, et ouverture d'un autre compte de ce téléphone.
+  String? Function() currentAccount = () => null;
+  Future<bool> Function(String account) switchAccount = (_) async => false;
+
+  bool isOther(String? account) => account != null && account.isNotEmpty && account != currentAccount();
+
+  /// Notification d'une autre boutique → son compte s'ouvre d'abord, puis la page.
+  Future<void> _openFor(String? account, String? link) async {
+    if (_onSplash()) {
+      _pendingAccount = account;
+      _open(link);
+      return;
+    }
+    if (isOther(account)) {
+      if (!await switchAccount(account!)) return;
+      await Future.delayed(const Duration(milliseconds: 350));
+    }
+    _open(link);
+  }
 
   bool _inSupplierSpace() {
     try {
@@ -118,13 +138,16 @@ class PushService {
     _fm.onTokenRefresh.listen((t) {
       _token = t;
       _send(t);
+      _sendOthers(t);
     });
   }
 
   /// À appeler juste APRÈS la connexion (ou au démarrage si déjà connecté).
   /// Demande la permission (Android 13+ / iOS) puis enregistre le token.
-  Future<void> register(Dio dio) async {
+  /// [others] : casier → identifiant des autres comptes connectés ici ; ils sonnent aussi.
+  Future<void> register(Dio dio, {Map<String, String> others = const {}}) async {
     _dio = dio;
+    _others = others;
     final settings = await _fm.requestPermission(alert: true, badge: true, sound: true);
     if (settings.authorizationStatus == AuthorizationStatus.denied) {
       debugPrint('🔕 Notifications refusées par l’utilisateur');
@@ -135,6 +158,21 @@ class PushService {
     _token = t;
     debugPrint('🔔 Token FCM : $t'); // pratique pour un test depuis la console Firebase
     await _send(t);
+    await _sendOthers(t);
+  }
+
+  Map<String, String> _others = const {};
+
+  Future<void> _sendOthers(String token) async {
+    final d = _dio, now = _others;
+    if (d == null) return;
+    for (final slot in now.keys) {
+      if (!identical(now, _others)) return; // la liste vient de changer : le nouvel envoi s'en occupe
+      try {
+        await d.post('/notifications/register/',
+            data: {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android', 'also': true}, options: Options(extra: {'slot': slot}));
+      } catch (_) {}
+    }
   }
 
   /// À appeler AVANT la déconnexion : l'appareil ne reçoit plus les
@@ -154,6 +192,8 @@ class PushService {
       final r = await d.post('/notifications/register/', data: {
         'token': token,
         'platform': Platform.isIOS ? 'ios' : 'android',
+        'multi': true,
+        'accounts': _others.values.toList(),
       });
       debugPrint('🔔 Enregistrement token → HTTP ${r.statusCode}');
     } catch (e) {
@@ -182,20 +222,22 @@ class PushService {
     ticks.value++;
     final n = m.notification;
     if (n == null) return;
-    if (_isViewingLink(m.data['link'])) return; // déjà dans cette conversation : pas de bannière en double
+    final account = m.data['account']?.toString();
+    if (!isOther(account) && _isViewingLink(m.data['link'])) return; // déjà dans cette conversation : pas de bannière en double
     if (_inSupplierSpace()) {
       inApp.value = InAppNotice(
         title: n.title ?? '',
         body: n.body ?? '',
         link: m.data['link']?.toString(),
+        account: account,
         kind: InAppNotice.classify('${m.data['type'] ?? ''} ${m.data['kind'] ?? ''} ${m.data['event'] ?? ''} ${n.title ?? ''}'),
       );
       return;
     }
     if (Platform.isIOS) return; // iOS l'affiche déjà (presentation options)
     final imgPath = await _downloadImage(n.android?.imageUrl);
-    // payload = « link|push_id » (le push_id sert à compter les ouvertures)
-    final payload = '${m.data['link'] ?? ''}|${m.data['push_id'] ?? ''}';
+    // payload = « link|push_id », puis le compte concerné à la ligne (le push_id sert à compter les ouvertures)
+    final payload = '${m.data['link'] ?? ''}|${m.data['push_id'] ?? ''}\n${account ?? ''}';
     _local.show(
       id: m.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
       title: n.title,
@@ -244,17 +286,18 @@ class PushService {
   /// Tap sur un message FCM (arrière-plan / app fermée).
   void _openMessage(RemoteMessage m) {
     _trackOpened(m.data['push_id']);
-    _open(m.data['link']);
+    _openFor(m.data['account']?.toString(), m.data['link']);
   }
 
   /// Tap sur une notification locale (app ouverte) : payload « link|push_id ».
-  void _openPayload(String? payload) {
-    if (payload == null || payload.isEmpty) return;
+  void _openPayload(String? raw) {
+    if (raw == null || raw.isEmpty) return;
+    final parts = raw.split('\n'), payload = parts.first;
     final i = payload.lastIndexOf('|');
     final link = i < 0 ? payload : payload.substring(0, i);
     final pushId = i < 0 ? null : payload.substring(i + 1);
     _trackOpened(pushId);
-    _open(link);
+    _openFor(parts.length > 1 ? parts[1] : null, link);
   }
 
   /// Dit au serveur que la notification a été ouverte (statistiques + relances).
@@ -332,7 +375,7 @@ class PushService {
     _pushPath(path, link);
   }
 
-  String? _pending;
+  String? _pending, _pendingAccount;
 
   bool _onSplash() {
     try {
@@ -355,10 +398,16 @@ class PushService {
   /// Appelé par le splash juste après son context.go : ouvre la page visée par
   /// la notification (produit, commande…) au lieu de rester sur l'accueil.
   void openPendingLink() {
-    final path = _pending;
-    if (path == null) return;
-    _pending = null;
-    Future.delayed(const Duration(milliseconds: 350), () => _pushPath(path));
+    final path = _pending, account = _pendingAccount;
+    _pending = _pendingAccount = null;
+    if (path == null && !isOther(account)) return;
+    Future.delayed(const Duration(milliseconds: 350), () async {
+      if (isOther(account)) {
+        if (!await switchAccount(account!)) return;
+        await Future.delayed(const Duration(milliseconds: 350));
+      }
+      if (path != null) _pushPath(path);
+    });
   }
 }
 
@@ -367,10 +416,13 @@ class InAppNotice {
   final String title;
   final String body;
   final String? link;
+
+  /// Compte concerné (une autre boutique de ce téléphone, peut-être).
+  final String? account;
   /// ok (validation) · cmd (commande) · msg (message) · ko (refus) · info
   final String kind;
   final DateTime at;
-  InAppNotice({required this.title, required this.body, this.link, this.kind = 'info', DateTime? at})
+  InAppNotice({required this.title, required this.body, this.link, this.account, this.kind = 'info', DateTime? at})
       : at = at ?? DateTime.now();
 
   /// Même classement que le site (SupplierNotifyContext.classify).

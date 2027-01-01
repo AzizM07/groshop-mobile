@@ -38,6 +38,10 @@ class SavedAccount {
       renewed: (j['renewed'] as num?)?.toInt() ?? 0);
 }
 
+/// Plusieurs boutiques, une seule boîte mail : « nom+boutique@gmail.com » s'affiche « nom@gmail.com ».
+String shownEmail(String email) =>
+    email.replaceFirst(RegExp(r'\+[^@]*(?=@(gmail|googlemail|outlook|hotmail|live|icloud|me|proton|protonmail|fastmail)\.)'), '');
+
 enum SwitchResult { done, expired, offline }
 
 /// Les comptes connectés sur ce téléphone, dans l'ordre d'ajout.
@@ -89,6 +93,34 @@ class AccountsNotifier extends Notifier<List<SavedAccount>> {
     }
     final rest = [for (final a in state) if (a.slot != store.slot || a.userId == u.id) a];
     _save(old == null ? [...rest, now] : [for (final a in rest) a.userId == u.id ? now : a]);
+  }
+
+  /// MULTI_SHOPS_V1 : les autres boutiques du même e-mail restent connectées sur ce téléphone.
+  /// [firstSlot] = casier de la connexion, [opened] = la boutique choisie.
+  Future<void> addShops(ShopOffer offer, String firstSlot, String opened) async {
+    final store = ref.read(cookieStoreProvider), api = ref.read(authApiProvider);
+    for (final s in offer.shops) {
+      if (s.id == opened) continue;
+      SavedAccount? find() => state.where((a) => a.userId == s.id).firstOrNull;
+      final known = find();
+      var slot = firstSlot;
+      if (s.id != offer.first) {
+        if (known != null && !known.expired) continue;
+        slot = store.newSlot();
+        try {
+          await api.openTicket(offer.ticket, s.id, slot);
+        } catch (_) {
+          await store.drop(slot);
+          continue;
+        }
+      }
+      final old = find();
+      if (old != null && old.slot != slot && old.slot != store.slot) store.drop(old.slot);
+      final now = SavedAccount(
+          slot: slot, userId: s.id, email: s.email, name: s.name, role: s.role, photo: s.photo, renewed: DateTime.now().millisecondsSinceEpoch);
+      final rest = [for (final a in state) if (a.slot != slot || a.userId == s.id) a];
+      _save(old == null ? [...rest, now] : [for (final a in rest) a.userId == s.id ? now : a]);
+    }
   }
 
   /// Le compte ouvert se déconnecte : il quitte la liste.

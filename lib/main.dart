@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,7 @@ import 'state/auth_provider.dart';
 // ⚠️ Fichier où est déclaré `routerProvider` : adapte le nom s'il diffère
 // (dans VS Code : Ctrl+Shift+F → « final routerProvider »).
 import 'routing/app_router.dart';
+import 'features/auth/choose_shop.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -89,7 +91,8 @@ class _PushGate extends ConsumerStatefulWidget {
 }
 
 class _PushGateState extends ConsumerState<_PushGate> {
-  String? _uid; // compte pour lequel ce téléphone reçoit les notifications
+  String? _uid, _sent; // comptes pour lesquels ce téléphone reçoit les notifications
+  Timer? _later;
   late final AppLifecycleListener _life;
 
   @override
@@ -97,6 +100,13 @@ class _PushGateState extends ConsumerState<_PushGate> {
     super.initState();
     // Comptes connectés sur ce téléphone : la liste suit le compte ouvert, les autres sessions restent valides.
     ref.read(accountsProvider);
+    AuthNotifier.chooseShop = (shops) async {
+      final root = ref.read(routerProvider).routerDelegate.navigatorKey.currentContext;
+      return root == null || !root.mounted ? null : chooseShopPage(root, shops);
+    };
+    PushService.instance
+      ..currentAccount = (() => ref.read(authProvider).valueOrNull?.user?.id)
+      ..switchAccount = _openAccount;
     _life = AppLifecycleListener(onResume: _keepAlive);
     Future.delayed(const Duration(seconds: 8), _keepAlive);
     widget.ready.then((ok) {
@@ -111,20 +121,53 @@ class _PushGateState extends ConsumerState<_PushGate> {
   @override
   void dispose() {
     _life.dispose();
+    _later?.cancel();
     super.dispose();
   }
 
+  /// Une notification concerne un autre compte de ce téléphone : on l'ouvre. Faux = ne pas ouvrir la page.
+  Future<bool> _openAccount(String id) async {
+    final a = ref.read(accountsProvider).where((x) => x.userId == id).firstOrNull;
+    if (a == null) return false; // retiré de ce téléphone
+    final router = ref.read(routerProvider);
+    final r = await ref.read(accountsProvider.notifier).open(a);
+    if (!mounted) return false;
+    if (r == SwitchResult.done) router.go(a.isSupplier ? '/supplier' : '/');
+    if (r == SwitchResult.expired) router.push('/login?ajout=1&email=${Uri.encodeQueryComponent(shownEmail(a.email))}');
+    return r == SwitchResult.done;
+  }
+
   void _listen() {
+    ref.listenManual(accountsProvider, (_, __) => _syncPush());
     ref.listenManual(authProvider, (prev, next) {
       final uid = next.valueOrNull?.user?.id;
       if (uid == _uid || next.isLoading) return;
       _uid = uid;
-      if (uid != null) {
-        PushService.instance.register(ref.read(dioProvider)); // autre compte : le téléphone passe au nouveau
-      } else {
-        PushService.instance.unregister();
-      }
+      _syncPush();
     }, fireImmediately: true);
+  }
+
+  /// MULTI_PUSH_V1 : ce téléphone sonne pour le compte ouvert ET pour les autres comptes connectés.
+  /// Petite attente : à la connexion, le compte et la liste changent l'un après l'autre.
+  void _syncPush() {
+    _later?.cancel();
+    _later = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted) return;
+      if (ref.read(authProvider).isLoading) return _syncPush();
+      final uid = ref.read(authProvider).valueOrNull?.user?.id, open = ref.read(cookieStoreProvider).slot;
+      final others = {
+        for (final a in ref.read(accountsProvider))
+          if (!a.expired && a.userId != uid && a.slot != open) a.slot: a.userId,
+      };
+      final key = '$uid|${(others.values.toList()..sort()).join(',')}';
+      if (key == _sent) return;
+      _sent = key;
+      if (uid == null && others.isEmpty) {
+        PushService.instance.unregister();
+      } else {
+        PushService.instance.register(ref.read(dioProvider), others: others);
+      }
+    });
   }
 
   @override
