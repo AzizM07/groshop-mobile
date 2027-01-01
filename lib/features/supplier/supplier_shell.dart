@@ -234,6 +234,7 @@ class _SupplierShellState extends ConsumerState<SupplierShell> with WidgetsBindi
               child: Column(children: [
                 SupplierTopBar(dot: unread > 0),
                 AccessBar(button: widget.child is! SupplierPlanScreen),
+                PayWindow(enabled: widget.child is! SupplierPlanScreen), // PAY_LOCK_V1
                 Expanded(child: widget.child),
               ]),
             ),
