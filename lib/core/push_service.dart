@@ -83,7 +83,7 @@ class PushService {
     }
   }
 
-  final FirebaseMessaging _fm = FirebaseMessaging.instance;
+  FirebaseMessaging get _fm => FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
 
   GoRouter? _router;
