@@ -25,7 +25,9 @@ class AppUpdate {
 
   /// Numéro affiché dans les stores (ex. 1.1.7), vide si inconnu.
   static String version = '';
-  static String storeUrl = 'https://play.google.com/store/apps/details?id=tn.groshop.groshop';
+  static String storeUrl = Platform.isIOS
+      ? 'https://apps.apple.com/tn/app/groshop/id6846834301'
+      : 'https://play.google.com/store/apps/details?id=tn.groshop.groshop';
   static final ValueNotifier<UpdateLevel> level = ValueNotifier(UpdateLevel.none);
 
   static DateTime? _lastCheck;

@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config.dart';
@@ -91,6 +93,7 @@ class _CsrfRefreshInterceptor extends QueuedInterceptor {
     if (csrf != null) options.headers['X-CSRFToken'] = csrf;
     options.headers['X-Lang'] = I18n.lang.value;
     if (AppUpdate.build > 0) options.headers['X-App-Version'] = '${AppUpdate.build}';
+    options.headers['X-App-Platform'] = Platform.isIOS ? 'ios' : 'android'; // les numéros de build diffèrent
     handler.next(options);
   }
 
