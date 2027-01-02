@@ -46,6 +46,19 @@ workflows:
           flutter build ipa --release \
             --build-number=$PROJECT_BUILD_NUMBER \
             --export-options-plist=/Users/builder/export_options.plist
+      - name: Controle des notifications iPhone
+        script: |
+          set -e
+          rm -rf /tmp/ipa && mkdir /tmp/ipa
+          unzip -q build/ios/ipa/*.ipa -d /tmp/ipa
+          codesign -d --entitlements - --xml /tmp/ipa/Payload/*.app > /tmp/ipa/droits.plist 2>/dev/null
+          if grep -q "aps-environment" /tmp/ipa/droits.plist; then
+            echo "OK : l'app a le droit de recevoir des notifications."
+          else
+            echo "STOP : le profil Apple ne contient pas Push Notifications."
+            echo "Activez Push Notifications sur l'identifiant tn.groshop.groshop, recreez le profil App Store, puis rechargez-le dans Codemagic."
+            exit 1
+          fi
     artifacts:
       - build/ios/ipa/*.ipa
     publishing:

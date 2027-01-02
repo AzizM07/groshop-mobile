@@ -153,8 +153,8 @@ class PushService {
       debugPrint('🔕 Notifications refusées par l’utilisateur');
       return;
     }
-    final t = await _fm.getToken();
-    if (t == null) return;
+    final t = await _deviceToken();
+    if (t == null) return; // onTokenRefresh l'enverra dès qu'il existe
     _token = t;
     debugPrint('🔔 Token FCM : $t'); // pratique pour un test depuis la console Firebase
     await _send(t);
@@ -198,6 +198,25 @@ class PushService {
       debugPrint('🔔 Enregistrement token → HTTP ${r.statusCode}');
     } catch (e) {
       debugPrint('🔔 Enregistrement token échoué : $e');
+    }
+  }
+
+  /// iPhone : Apple donne son jeton quelques secondes après l'ouverture, et Firebase refuse de répondre avant.
+  Future<String?> _deviceToken() async {
+    try {
+      if (Platform.isIOS) {
+        for (var i = 0; await _fm.getAPNSToken() == null; i++) {
+          if (i == 20) {
+            debugPrint('🔕 Pas de jeton Apple : réseau, ou autorisation « Push Notifications » absente du profil');
+            return null;
+          }
+          await Future.delayed(const Duration(seconds: 1));
+        }
+      }
+      return await _fm.getToken();
+    } catch (e) {
+      debugPrint('🔕 Jeton indisponible : $e');
+      return null;
     }
   }
 
