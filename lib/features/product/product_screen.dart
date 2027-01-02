@@ -1006,7 +1006,11 @@ class _ProductScreenState extends ConsumerState<ProductScreen> with LangReload<P
                         .copyWith(decoration: TextDecoration.lineThrough, decorationColor: _faint)),
                 if (_disc > 0) ...[
                   const SizedBox(width: 8),
-                  Text.raw('−$_disc %', style: AppTheme.body(size: 16, weight: FontWeight.w700, color: _valueOrange)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                    decoration: BoxDecoration(color: const Color(0xFFFF0F5B), borderRadius: BorderRadius.circular(5)),
+                    child: Text.raw('\u200E−$_disc %', style: AppTheme.body(size: 15, weight: FontWeight.w700, color: Colors.white)),
+                  ),
                 ],
               ],
             ],

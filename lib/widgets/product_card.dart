@@ -30,7 +30,6 @@ const _tagShipping = Color(0xFF00A85A);
 const _tagTop = Color(0xFFFF8A00);
 const _tagOut = Color(0xFF8A94A0);
 const _tagRetail = Color(0xFF6D3EF5); // RETAIL_V129 : « Détail » (violet)
-const _tagPhotoDiscount = Color(0xFFE5322D); // CARD_V36 : réduction posée sur la photo
 const _heartOn = Color(0xFFE5322D);
 
 /// RETAIL_V129 : onglet « DÉTAIL » collé en haut à gauche de la photo.
@@ -53,7 +52,7 @@ class _RetailTab extends StatelessWidget {
 const _maxTitleBadges = 2;
 const _star = Color(0xFFFFCE00);
 const _starOff = Color(0xFFE3E6EA);
-const _dealRed = Color(0xFFF0401E); // remise par quantité (accueil)
+const _dealRed = _tagPromo; // remise par quantité (accueil)
 
 /// Espacement vertical entre les lignes d'infos (avant : 3).
 const _gap = 2.0;
@@ -163,7 +162,7 @@ class ProductCard extends StatelessWidget {
                         start: 7,
                         child: choiceOnPhoto
                             ? _tag('Choix', _tagChoice, 12.5, plus: true)
-                            : _tag('−${p.discount} %', _tagPhotoDiscount, 12.5),
+                            : _tag('−${p.discount} %', _tagPromo, 12.5),
                       ),
                     if (search && p.isNew && !p.isRetail && !p.sponsored)
                       Positioned(top: 6, left: 6, child: _tag('Nouveau', _tagShipping, 10.5)),
@@ -223,16 +222,11 @@ class ProductCard extends StatelessWidget {
                   .copyWith(height: 1.1, letterSpacing: home || search ? 0 : (p.isPriceRange ? -0.3 : -0.38)),
               children: [TextSpan(text: 'TND', style: AppTheme.body(size: 10.5, weight: FontWeight.w600, color: _ink))],
             )),
-            if (home && hasDiscount)
-              Text.rich(TextSpan(children: [
-                TextSpan(
-                    text: '${_price(p.oldPrice!)} TND',
-                    style: AppTheme.body(size: 13, color: _mute).copyWith(decoration: TextDecoration.lineThrough, height: _lh)),
-                TextSpan(
-                    text: ' -${p.discount}%',
-                    style: AppTheme.body(size: 13, weight: FontWeight.w700, color: _dealRed).copyWith(height: _lh)),
-              ]))
-            else if (!home) ...[
+            if (home && hasDiscount) ...[
+              Text('${_price(p.oldPrice!)} TND',
+                  style: AppTheme.body(size: 13, color: _mute).copyWith(decoration: TextDecoration.lineThrough, height: _lh)),
+              _tag('−${p.discount} %', _tagPromo, 11.5),
+            ] else if (!home) ...[
               if (p.oldPrice != null && p.oldPrice! > mn)
                 Text('${_price(p.oldPrice!)} TND',
                     style: AppTheme.body(size: 11, color: _faint).copyWith(decoration: TextDecoration.lineThrough, height: _lh)),
